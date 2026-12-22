@@ -1,0 +1,56 @@
+name: Typeset probe
+
+on:
+  push:
+    branches: [experiment/typeset-probe]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: compnerd/gha-setup-swift@v0.5.1
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Build the Swift library
+        run: |
+          $build = '-c', 'release', '--package-path', 'external/glassine/Core', '--product', 'GlassineMarkdownC', '--scratch-path', '.build/swift'
+          swift build @build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "GlassineNativeDir=$(swift build @build --show-bin-path)" >> $env:GITHUB_ENV
+
+      - name: Check the WebView2 runtime
+        run: |
+          $id = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $version = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\$id", "HKCU:\Software\Microsoft\EdgeUpdate\Clients\$id" |
+            Where-Object { Test-Path $_ } | ForEach-Object { (Get-ItemProperty $_).pv } | Select-Object -First 1
+          if ($version) { "Already installed: $version"; exit 0 }
+          'Not installed; fetching the Evergreen bootstrapper.'
+          Invoke-WebRequest https://go.microsoft.com/fwlink/p/?LinkId=2124703 -OutFile "$env:RUNNER_TEMP\webview2.exe"
+          Start-Process "$env:RUNNER_TEMP\webview2.exe" '/silent /install' -Wait
+
+      - name: Build the probe
+        run: dotnet build experiments/TypesetProbe -c Release
+
+      - name: Run the probe
+        timeout-minutes: 25
+        run: dotnet run --project experiments/TypesetProbe -c Release --no-build -- run artifacts/probe/out
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: probe
+          path: artifacts/probe/out
+          retention-days: 5
