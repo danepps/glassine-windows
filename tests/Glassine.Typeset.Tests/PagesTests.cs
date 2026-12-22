@@ -150,8 +150,36 @@ public sealed partial class PagesTests(TypesetterFixture shared, ITestOutputHelp
         Assert.Equal([(0, @"Tides (潮汐) \ 港"), (1, "Straight to three: é 🚢"), (1, "Two")], pdf.Bookmarks().Select(b => (b.Depth, b.Title)));
     }
 
-    // At a scale of 1 Chromium clips this border away. At the Mac's it does not,
-    // so the page needs no Windows-only CSS.
+    public static TheoryData<string, MarkdownLayout, double, double> TablePages()
+    {
+        var pages = new TheoryData<string, MarkdownLayout, double, double>();
+        foreach (var style in new[] { "manuscript", "antique", "ink", "academic", "modern", "github" })
+            foreach (var layout in new[] { MarkdownLayout.Pages, MarkdownLayout.Continuous })
+            {
+                pages.Add(style, layout, 612, 792);
+                pages.Add(style, layout, 595.28, 841.89);
+            }
+        return pages;
+    }
+
+    // Left alone, Chromium cuts this border off. The memo's table hides that,
+    // being too wide for the page; this one fills the text's width exactly.
+    [Theory]
+    [MemberData(nameof(TablePages))]
+    public async Task ATableAsWideAsTheTextKeepsItsRightBorder(string style, MarkdownLayout layout, double width, double height)
+    {
+        var words = string.Concat(Enumerable.Repeat("the lamp and the tide ", 8));
+        var table = "| Night | Remark |\n|---|---|\n" + string.Concat(Enumerable.Range(1, 12).Select(i => $"| {i} | {words}|\n"));
+        var result = await typesetter.TypesetAsync(Render(table, layout, style), new() { Layout = layout, PageWidth = width, PageHeight = height });
+        Assert.Equal(layout, result.Layout);
+        using var pdf = new PdfReader(result.Pdf);
+        var left = pdf.DarkestColumn(0, 60, 90, 200, 300);
+        var right = pdf.DarkestColumn(0, width - 90, width - 60, 200, 300);
+        output.WriteLine($"left {left}, right {right} (255 is no line)");
+        Assert.InRange(left, 0, 240);
+        Assert.InRange(right, 0, 240);
+    }
+
     [Theory]
     [InlineData("manuscript", 612, 792, 72)]
     [InlineData("github", 612, 792, 72)]

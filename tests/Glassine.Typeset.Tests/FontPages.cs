@@ -1,31 +1,17 @@
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Text.RegularExpressions;
 using Glassine.Markdown;
 
 namespace Glassine.Typeset.Tests;
 
 /// <summary>
 /// Not a test but a way to choose fonts: one sample in every built-in style,
-/// as it is and with Windows fonts named first. The Font pages workflow runs
+/// with the fonts the shared stylesheets name and with the Windows ones. The Font pages workflow runs
 /// it. It does nothing unless GLASSINE_FONT_PAGES names a folder to write to.
 /// </summary>
 [Trait("Category", "FontPages")]
 public sealed partial class FontPages(ITestOutputHelper output)
 {
-    private const string Code = "'Cascadia Mono', Consolas, monospace";
-
-    /// <summary>The style, and the fonts proposed for its body and headings. Null keeps the style's own.</summary>
-    private static readonly (string Style, string? Text)[] Proposals =
-    [
-        ("manuscript", "'Sitka Text', Georgia, serif"),
-        ("antique", "Constantia, Georgia, serif"),
-        ("ink", "'Palatino Linotype', 'Times New Roman', serif"),
-        ("academic", null),
-        ("modern", "'Segoe UI Variable Text', 'Segoe UI', sans-serif"),
-        ("github", "'Segoe UI', sans-serif"),
-    ];
-
     private static readonly string[] Candidates =
     [
         "Sitka Text", "Sitka", "Constantia", "Palatino Linotype", "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI",
@@ -121,13 +107,6 @@ public sealed partial class FontPages(ITestOutputHelper output)
         return found;
     }
 
-    /// <summary>
-    /// Chromium draws a variable font's letters as procedures (Type 3), and
-    /// PDFium has no name for those. The font's descriptor still has one.
-    /// </summary>
-    private static IEnumerable<string> NamesIn(byte[] pdf) =>
-        Regex.Matches(Encoding.Latin1.GetString(pdf), @"/FontName\s*/[A-Z]{6}\+([^\s/<>\[\]()]+)").Select(match => match.Groups[1].Value).Distinct().Order();
-
     [Fact]
     public async Task Print()
     {
@@ -138,26 +117,19 @@ public sealed partial class FontPages(ITestOutputHelper output)
             .Append("\n\n| Style | Fonts | Pages | Heading | Body | Code | Every font, with its characters | Named in the file |\n|---|---|---:|---|---|---|---|---|\n");
         await using var typesetter = new MarkdownTypesetter(new() { UserDataFolder = TypesetterFixture.NewFolder("fonts") });
 
-        foreach (var (style, text) in Proposals)
+        foreach (var style in new[] { "manuscript", "antique", "ink", "academic", "modern", "github" })
         {
-            var current = new MarkdownOptions { StyleId = style, Title = $"{style}, current" };
-            var html = MarkdownRenderer.Render(Sample, current).Html;
-            // The style is the page's second stylesheet, after the one all styles share.
-            var css = html.Split("<style>")[2].Split("</style>")[0];
-            Assert.Contains("--body-font", css);
-            Assert.Equal(html, MarkdownRenderer.Render(Sample, current with { StyleId = null, Css = css }).Html);
-
-            var fonts = text is null ? "" : $"--body-font: {text}; --heading-font: {text}; ";
-            var proposed = new MarkdownOptions { Css = $"{css}\n:root {{ {fonts}--mono-font: {Code}; }}", Title = $"{style}, proposed" };
-            foreach (var (name, options) in new[] { ("current", current), ("proposed", proposed) })
+            var windows = MarkdownRenderer.Render(Sample, new() { StyleId = style, Title = $"{style}, Windows fonts" });
+            var shared = MarkdownRenderer.Render(Sample, new() { StyleId = style, Title = $"{style}, shared fonts" }) with { StyleId = null };
+            foreach (var (name, page) in new[] { ("shared", shared), ("windows", windows) })
             {
-                var result = await typesetter.TypesetAsync(Sample, options);
+                var result = await typesetter.TypesetAsync(page);
                 await File.WriteAllBytesAsync(Path.Combine(folder, $"{style}-{name}.pdf"), result.Pdf);
                 using var pdf = new PdfReader(result.Pdf);
-                var code = Enumerable.Range(0, pdf.PageCount).First(page => pdf.Text(page).Contains(CodeLine));
+                var code = Enumerable.Range(0, pdf.PageCount).First(index => pdf.Text(index).Contains(CodeLine));
                 report.Append($"| {style} | {name} | {result.PageCount} | {pdf.FontName(0, Heading)} | {pdf.FontName(0, Body)} | {pdf.FontName(code, CodeLine)} | ")
                     .AppendJoin(", ", pdf.FontCounts().OrderByDescending(font => font.Value).Select(font => $"{font.Key} {font.Value}"))
-                    .Append(" | ").AppendJoin(", ", NamesIn(result.Pdf)).Append(" |\n");
+                    .Append(" | ").AppendJoin(", ", pdf.FontNames()).Append(" |\n");
             }
         }
         output.WriteLine(report.ToString());

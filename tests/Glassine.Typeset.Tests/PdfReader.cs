@@ -1,4 +1,6 @@
+using System.IO.Compression;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.RegularExpressions;
 using Glassine.Pdf;
 
@@ -25,6 +27,46 @@ internal sealed unsafe partial class PdfReader(byte[] file) : IDisposable
     private readonly PdfDocument document = PdfDocument.Open(file);
 
     public int PageCount => document.PageCount;
+
+    /// <summary>
+    /// The fonts in the file, by the names in their descriptors. Chromium draws
+    /// a variable font's letters as procedures (Type 3), and PDFium has no name
+    /// for those.
+    /// </summary>
+    public IReadOnlyList<string> FontNames() => [.. FontNamePattern().Matches(Encoding.Latin1.GetString(file)).Select(match => match.Groups[1].Value).Distinct().Order()];
+
+    [GeneratedRegex(@"/FontName\s*/[A-Z]{6}\+([^\s/<>\[\]()]+)")] private static partial Regex FontNamePattern();
+
+    /// <summary>
+    /// The tables that say which characters the fonts' glyphs stand for, as
+    /// the file has them. PDFium's own text will not do for finding joined
+    /// letters: it takes U+FB03 apart into 'ffi', where other readers do not.
+    /// </summary>
+    public IReadOnlyList<string> CharacterMaps()
+    {
+        var found = new List<string>();
+        ReadOnlySpan<byte> mark = "stream"u8;
+        for (var at = 0; file.AsSpan(at).IndexOf(mark) is >= 0 and var next;)
+        {
+            at += next + mark.Length;
+            var start = at + (file[at] == '\r' ? 2 : 1);
+            if (start >= file.Length) break;
+            var text = Inflate(start);
+            if (text?.Contains("beginbf") == true) found.Add(text);
+        }
+        return found;
+    }
+
+    private string? Inflate(int start)
+    {
+        try
+        {
+            using var zlib = new ZLibStream(new MemoryStream(file, start, file.Length - start), CompressionMode.Decompress);
+            using var text = new StreamReader(zlib, Encoding.Latin1);
+            return text.ReadToEnd();
+        }
+        catch (InvalidDataException) { return null; }
+    }
 
     public (double Width, double Height) Size(int index) => document.ReadPageSizes()[index];
 

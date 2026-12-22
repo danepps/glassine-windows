@@ -1,6 +1,6 @@
-# Prints one sample in every built-in Markdown style, with the fonts it names
-# now and with the Windows fonts proposed for it. For choosing fonts, so it
-# runs only when asked.
+# Prints one sample in every built-in Markdown style, with the fonts the shared
+# stylesheets name and with the Windows ones. For choosing fonts, so it runs
+# only when asked.
 name: Font pages
 
 on:

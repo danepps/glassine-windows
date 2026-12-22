@@ -79,7 +79,8 @@ public sealed class MarkdownTypesetter : IAsyncDisposable
     private async Task<TypesetResult> PrintAndFinishAsync(MarkdownResult rendered, TypesetOptions page, CancellationToken stop)
     {
         var address = new PageAddress(page.BaseDirectory);
-        var (printed, layout) = await TakeTurnAsync(token => PrintAsync(rendered.Html, address, page, token), stop).ConfigureAwait(false);
+        var html = WindowsStyle.Apply(rendered);
+        var (printed, layout) = await TakeTurnAsync(token => PrintAsync(html, address, page, token), stop).ConfigureAwait(false);
         return await Task.Run(() => PrintedPdf.Finish(printed, layout, rendered.Headings, page, address), stop).ConfigureAwait(false);
     }
 
@@ -257,7 +258,7 @@ public sealed class MarkdownTypesetter : IAsyncDisposable
         await loop.Value.StopAsync().ConfigureAwait(false);
     }
 
-    /// <summary>For tests: the file as Chromium wrote it.</summary>
+    /// <summary>For tests: the file as Chromium writes it, from the page as rendered.</summary>
     internal Task<Print> PrintOnlyAsync(MarkdownResult rendered, TypesetOptions page) =>
         TakeTurnAsync(token => PrintAsync(rendered.Html, new(page.BaseDirectory), page, token), default);
 
