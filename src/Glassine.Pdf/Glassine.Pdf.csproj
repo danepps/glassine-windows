@@ -18,6 +18,9 @@
   <ItemGroup>
     <ProjectReference Include="..\Glassine.Core\Glassine.Core.csproj" />
     <InternalsVisibleTo Include="Glassine.Pdf.Tests" />
+    <!-- The typesetter finishes its files with this library, so that PDFium has one lock in the process. -->
+    <InternalsVisibleTo Include="Glassine.Typeset" />
+    <InternalsVisibleTo Include="Glassine.Typeset.Tests" />
   </ItemGroup>
 
 </Project>

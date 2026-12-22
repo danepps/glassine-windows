@@ -483,6 +483,10 @@ def main():
     subprocess.run(["qpdf", "--encrypt", "reader", "owner", "256", "--extract=n", "--modify=none", "--",
                     plain, locked], check=True)
     print(f"locked.pdf: {os.path.getsize(locked)} bytes")
+    compressed = os.path.join(HERE, "compressed.pdf")
+    subprocess.run(["qpdf", "--object-streams=generate", "--deterministic-id",
+                    os.path.join(HERE, "almanac.pdf"), compressed], check=True)
+    print(f"compressed.pdf: {os.path.getsize(compressed)} bytes")
 
 
 if __name__ == "__main__":

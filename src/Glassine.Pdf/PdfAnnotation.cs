@@ -55,7 +55,7 @@ public readonly record struct PdfQuad(PdfPoint TopLeft, PdfPoint TopRight, PdfPo
 /// <param name="Color">Null when the file gives none.</param>
 /// <param name="Opacity">From 0 to 1.</param>
 /// <param name="Contents">The note; empty when there is none.</param>
-/// <param name="Author">Null when the file gives none.</param>
+/// <param name="Author">Null when the file gives none, and for form fields, screens and films, which have a title there instead.</param>
 /// <param name="Name">The unique name some programs give their annotations.</param>
 public sealed record PdfAnnotation(int Id, int PageIndex, PdfAnnotationKind Kind, PdfRect Bounds, IReadOnlyList<PdfQuad> Quads,
     PdfColor? Color, double Opacity, string Contents, string? Author, DateTimeOffset? Modified, DateTimeOffset? Created,
@@ -75,8 +75,7 @@ public sealed record PdfAnnotation(int Id, int PageIndex, PdfAnnotationKind Kind
 /// <summary>A highlight, underline or strikethrough to be made.</summary>
 /// <param name="Rects">One per printed line, in page space and reading order.</param>
 /// <param name="Author">
-/// The Mac's PDFKit always writes the account's full name here. This library
-/// writes only what it is given.
+/// Written exactly as given. When null or empty the file says nothing of an author.
 /// </param>
 /// <param name="Modified">Now, when null.</param>
 public sealed record PdfMarkup(PdfAnnotationKind Kind, IReadOnlyList<PdfRect> Rects, PdfColor Color,

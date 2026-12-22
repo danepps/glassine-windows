@@ -8,13 +8,19 @@ public enum TypesetFailure
     /// <summary>The browser could not start, or one of its processes ended or hung.</summary>
     BrowserFailed,
 
-    /// <summary>The page did not load or could not be measured.</summary>
+    /// <summary>The page did not load.</summary>
     LoadFailed,
 
     /// <summary>The browser reported that it could not print, or produced no readable PDF.</summary>
     PrintFailed,
 
     TimedOut,
+
+    /// <summary>
+    /// A newer call for the same <see cref="TypesetOptions.DocumentId"/> took this one's
+    /// place. Nothing is wrong, and nothing needs saying to the reader.
+    /// </summary>
+    Superseded,
 }
 
 /// <summary>A document could not be typeset. The typesetter itself stays usable.</summary>

@@ -19,7 +19,18 @@ public enum PdfSaveMode
 public sealed partial class PdfDocument
 {
     /// <summary>The document as it now is, as the bytes of a file.</summary>
-    public unsafe byte[] ToBytes(PdfSaveMode mode = PdfSaveMode.Full)
+    /// <remarks>
+    /// After <see cref="RemoveAuthors"/> the file is always written in full:
+    /// an incremental save begins with the original, names and all.
+    /// </remarks>
+    public byte[] ToBytes(PdfSaveMode mode = PdfSaveMode.Full)
+    {
+        if (!authorsRemoved) return Write(mode);
+        // The names are gone already. If this cannot take away what held them, an empty name is left, which does no harm.
+        return PdfPostProcessor.RemoveEmptyAuthors(Write(PdfSaveMode.Full)).Bytes;
+    }
+
+    private unsafe byte[] Write(PdfSaveMode mode)
     {
         using var memory = new MemoryStream(handle.Bytes.Length);
         var output = new Output(memory);

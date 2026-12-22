@@ -15,8 +15,23 @@ public sealed record TypesetterOptions
     /// <summary>A folder holding a fixed-version WebView2 runtime. Null uses the installed one.</summary>
     public string? BrowserFolder { get; init; }
 
-    /// <summary>The longest one document may take, and the longest the browser may take to start.</summary>
+    /// <summary>
+    /// The longest one document may take, and the longest the browser may take
+    /// to start. A document that takes longer is tried once more.
+    /// </summary>
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// How long the browser stays when it has nothing to do. The Mac's time is
+    /// the default; <see cref="System.Threading.Timeout.InfiniteTimeSpan"/> keeps it for good.
+    /// </summary>
+    public TimeSpan IdleTime { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>For tests: waited for before each attempt at a document, with the attempt's number from 1.</summary>
+    internal Func<int, Task>? BeforeAttempt { get; init; }
+
+    /// <summary>For tests: told how long each start and close of the browser took.</summary>
+    internal Action<string>? Trace { get; init; }
 }
 
 /// <summary>Points between the edge of the paper and the text.</summary>
@@ -46,10 +61,10 @@ public sealed record TypesetOptions
     /// <summary>US Letter.</summary>
     public double PageWidth { get; init; } = 612;
 
-    /// <summary>US Letter. A continuous page is as tall as its content instead.</summary>
+    /// <summary>US Letter. A continuous page is as tall as its content instead, unless that cannot be measured.</summary>
     public double PageHeight { get; init; } = 792;
 
-    /// <summary>Not used for a continuous page.</summary>
+    /// <summary>Not used for a continuous page, unless its content cannot be measured.</summary>
     public PageMargins Margins { get; init; } = new(72);
 
     public double Scale { get; init; } = MacScale;
@@ -60,8 +75,19 @@ public sealed record TypesetOptions
     /// </summary>
     public string? BaseDirectory { get; init; }
 
+    /// <summary>
+    /// Names the document this is a version of. A newer call with the same
+    /// name ends an older one still waiting or running, with
+    /// <see cref="TypesetFailure.Superseded"/>. Give an export or a print a
+    /// name of its own, so that the next save does not end it. Null never ends another.
+    /// </summary>
+    public string? DocumentId { get; init; }
+
     /// <summary>Content taller than this goes on several tall pages. Tests raise it to make a print fail.</summary>
     internal double ContinuousLimit { get; init; } = 65000;
+
+    /// <summary>Gives the height of the content in CSS pixels. Tests replace it to make measuring fail.</summary>
+    internal string HeightScript { get; init; } = "document.documentElement.scrollHeight";
 
     internal void Validate()
     {

@@ -1,15 +1,28 @@
 using Glassine.Core;
+using Glassine.Markdown;
 
 namespace Glassine.Typeset;
 
-/// <param name="Pdf">The file. It has no bookmarks of its own: they are in <paramref name="Outline"/>.</param>
+/// <param name="Pdf">The finished file, with <paramref name="Outline"/> as its bookmarks. See <see cref="Problem"/>.</param>
 /// <param name="Outline">Every heading, in document order.</param>
-/// <param name="InternalLinks">
-/// The links within the document. Use these targets, not the ones in the file:
-/// Chromium stores a destination without the page margin or the print scale.
-/// </param>
+/// <param name="InternalLinks">The links within the document, which the file has too.</param>
 public sealed record TypesetResult(
-    byte[] Pdf, int PageCount, IReadOnlyList<OutlineEntry> Outline, IReadOnlyList<InternalLink> InternalLinks);
+    byte[] Pdf, int PageCount, IReadOnlyList<OutlineEntry> Outline, IReadOnlyList<InternalLink> InternalLinks)
+{
+    /// <summary>
+    /// The layout of the file. Pages, though a continuous page was asked for,
+    /// when the content's height could not be measured.
+    /// </summary>
+    public MarkdownLayout Layout { get; init; }
+
+    /// <summary>
+    /// Why the file could not be finished, for a log; null when it was. Such a
+    /// file can be read and printed, but has no bookmarks, and its internal links lead
+    /// to the wrong height. <see cref="Outline"/> and <see cref="InternalLinks"/>
+    /// are right even so.
+    /// </summary>
+    public string? Problem { get; init; }
+}
 
 /// <param name="Level">1 to 6.</param>
 /// <param name="Ordinal">Zero-based position among the document's headings.</param>

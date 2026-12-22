@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 using Glassine.Markdown;
 using static Glassine.Typeset.Tests.TypesetterFixture;
@@ -48,6 +49,14 @@ public sealed partial class PagesTests(TypesetterFixture shared, ITestOutputHelp
         var summaries = result.Outline.Where(o => o.Text == "Summary").ToList();
         Assert.Equal(2, summaries.Count);
         Assert.NotEqual((summaries[0].PageIndex, summaries[0].Y), (summaries[1].PageIndex, summaries[1].Y));
+
+        // The file has the same outline as its bookmarks, nested as on the Mac and closed.
+        Assert.Null(result.Problem);
+        Assert.Equal(layout, result.Layout);
+        var bookmarks = pdf.Bookmarks();
+        Assert.Equal(result.Outline.Select(o => (o.Text, o.PageIndex, Math.Round(o.Y, 2))), bookmarks.Select(b => (b.Title, b.Page, Math.Round(b.Y, 2))));
+        Assert.Equal(result.Outline.Select(o => o.Level - 1), bookmarks.Select(b => b.Depth)); // the memo skips no level
+        Assert.All(bookmarks, b => Assert.False(b.IsOpen));
 
         // The markers have done their work, and the reader must not find them.
         Assert.DoesNotContain(pdf.Links(), l => l.Uri?.StartsWith("glassine-outline", StringComparison.OrdinalIgnoreCase) == true);
@@ -105,14 +114,72 @@ public sealed partial class PagesTests(TypesetterFixture shared, ITestOutputHelp
             Assert.Contains(note, below[..Math.Min(below.Length, 60)]);
         }
 
-        // The file keeps Chromium's own numbers. If this fails, Chromium has changed and the correction must go.
-        var stored = pdf.Links().First(l => l.TargetPage is not null);
-        output.WriteLine($"stored in the file: y {stored.TargetY:0.0}");
-        Assert.True(Math.Abs(stored.TargetY!.Value - method.TargetY) > 5);
+        // The file says the same. A heading starts at the left edge of the text.
+        Assert.Null(result.Problem);
+        var stored = pdf.Links().Where(l => l.TargetPage is not null).ToList();
+        Assert.Equal(result.InternalLinks.Select(l => (l.PageIndex, (int?)l.TargetPageIndex)), stored.Select(l => (l.Page, l.TargetPage)));
+        foreach (var (link, file) in result.InternalLinks.Zip(stored)) Assert.Equal(link.TargetY, file.TargetY!.Value, 0.01);
+        Assert.Equal(result.Layout == MarkdownLayout.Continuous ? 72 * 0.8 / 0.75 : 72, stored[0].TargetX!.Value, 1.0);
     }
 
-    // At a scale of 1 Chromium clips this border away. At the Mac's it does not,
-    // so the page needs no Windows-only CSS.
+    /// <summary>
+    /// What the correction rests on. If this fails, Chromium has changed what it
+    /// writes, and <see cref="PrintedPdf.Corrected"/> must change or go.
+    /// </summary>
+    [Fact]
+    public async Task ChromiumStillLeavesTheMarginAndTheScaleOut()
+    {
+        var printed = await typesetter.PrintOnlyAsync(Render("# One\n\n[to two](#two)\n\n## Two"), new());
+        using var pdf = new PdfReader(printed.Pdf);
+        using var finished = new PdfReader((await typesetter.TypesetAsync(Render("# One\n\n[to two](#two)\n\n## Two"))).Pdf);
+        double raw = pdf.Links().Single(l => l.TargetPage is not null).TargetY!.Value, right = finished.Links().Single().TargetY!.Value;
+        output.WriteLine($"{raw} as printed, {right} corrected");
+        Assert.Equal(792 - (72 + (792 - raw) * TypesetOptions.MacScale), right, 0.01);
+        Assert.Contains("Two", finished.TextBelow(0, right + 2));
+        Assert.DoesNotContain("to two", finished.TextBelow(0, right + 2));
+        // The file is Chromium's with a section after it, and not one PDFium had to mend.
+        Assert.StartsWith("%PDF-1.4", Encoding.ASCII.GetString(printed.Pdf, 0, 8));
+    }
+
+    [Fact]
+    public async Task TitlesInEveryScriptBecomeBookmarks()
+    {
+        var result = await typesetter.TypesetAsync("# Tides (潮汐) \\ 港\n\n### Straight to three: *é* 🚢\n\n## Two\n\n[there](#two)", new());
+        Assert.Null(result.Problem);
+        using var pdf = new PdfReader(result.Pdf);
+        Assert.Equal([(0, @"Tides (潮汐) \ 港"), (1, "Straight to three: é 🚢"), (1, "Two")], pdf.Bookmarks().Select(b => (b.Depth, b.Title)));
+    }
+
+    public static TheoryData<string, MarkdownLayout, double, double> TablePages()
+    {
+        var pages = new TheoryData<string, MarkdownLayout, double, double>();
+        foreach (var style in new[] { "manuscript", "antique", "ink", "academic", "modern", "github" })
+            foreach (var layout in new[] { MarkdownLayout.Pages, MarkdownLayout.Continuous })
+            {
+                pages.Add(style, layout, 612, 792);
+                pages.Add(style, layout, 595.28, 841.89);
+            }
+        return pages;
+    }
+
+    // Left alone, Chromium cuts this border off. The memo's table hides that,
+    // being too wide for the page; this one fills the text's width exactly.
+    [Theory]
+    [MemberData(nameof(TablePages))]
+    public async Task ATableAsWideAsTheTextKeepsItsRightBorder(string style, MarkdownLayout layout, double width, double height)
+    {
+        var words = string.Concat(Enumerable.Repeat("the lamp and the tide ", 8));
+        var table = "| Night | Remark |\n|---|---|\n" + string.Concat(Enumerable.Range(1, 12).Select(i => $"| {i} | {words}|\n"));
+        var result = await typesetter.TypesetAsync(Render(table, layout, style), new() { Layout = layout, PageWidth = width, PageHeight = height });
+        Assert.Equal(layout, result.Layout);
+        using var pdf = new PdfReader(result.Pdf);
+        var left = pdf.DarkestColumn(0, 60, 90, 200, 300);
+        var right = pdf.DarkestColumn(0, width - 90, width - 60, 200, 300);
+        output.WriteLine($"left {left}, right {right} (255 is no line)");
+        Assert.InRange(left, 0, 240);
+        Assert.InRange(right, 0, 240);
+    }
+
     [Theory]
     [InlineData("manuscript", 612, 792, 72)]
     [InlineData("github", 612, 792, 72)]
