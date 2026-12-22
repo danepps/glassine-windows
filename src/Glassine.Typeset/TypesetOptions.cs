@@ -29,6 +29,9 @@ public sealed record TypesetterOptions
 
     /// <summary>For tests: waited for before each attempt at a document, with the attempt's number from 1.</summary>
     internal Func<int, Task>? BeforeAttempt { get; init; }
+
+    /// <summary>For tests: told how long each start and close of the browser took.</summary>
+    internal Action<string>? Trace { get; init; }
 }
 
 /// <summary>Points between the edge of the paper and the text.</summary>

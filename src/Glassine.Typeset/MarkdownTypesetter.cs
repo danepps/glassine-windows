@@ -158,7 +158,7 @@ public sealed class MarkdownTypesetter : IAsyncDisposable
         {
             // Whatever state it is in, do not give it to the next document.
             browser = null;
-            await current.CloseAsync();
+            await CloseAsync(current);
             if (e is TimeoutException) throw new TypesetException(TypesetFailure.TimedOut, "Typesetting took too long.", e);
             throw;
         }
@@ -175,11 +175,14 @@ public sealed class MarkdownTypesetter : IAsyncDisposable
         if (browser is { HasFailed: true } failed)
         {
             browser = null;
-            await failed.CloseAsync();
+            await CloseAsync(failed);
         }
         if (browser is { } ready) return ready;
         BrowsersStarted++;
-        return browser = await Browser.StartAsync(options, loop.Value.HostWindow);
+        var start = Environment.TickCount64;
+        browser = await Browser.StartAsync(options, loop.Value.HostWindow);
+        options.Trace?.Invoke($"started in {Environment.TickCount64 - start} ms");
+        return browser;
     }
 
     private async Task<T> TakeTurnAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellation)
@@ -229,8 +232,15 @@ public sealed class MarkdownTypesetter : IAsyncDisposable
     {
         if (browser is not { } last) return false;
         browser = null;
-        await last.CloseAsync();
+        await CloseAsync(last);
         return true;
+    }
+
+    private async Task CloseAsync(Browser old)
+    {
+        var start = Environment.TickCount64;
+        await old.CloseAsync();
+        options.Trace?.Invoke($"closed in {Environment.TickCount64 - start} ms");
     }
 
     /// <summary>Abandons any work, closes the browser and waits for its processes to end.</summary>

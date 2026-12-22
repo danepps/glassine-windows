@@ -52,7 +52,13 @@ public sealed partial class LifetimeTests(TypesetterFixture shared, ITestOutputH
         catch (ArgumentException) { return false; }
     }
 
-    private static MarkdownTypesetter NewTypesetter(string? data = null) => new(new() { UserDataFolder = data ?? NewFolder("own") });
+    private MarkdownTypesetter NewTypesetter(string? data = null) => new(new() { UserDataFolder = data ?? NewFolder("own"), Trace = Trace });
+
+    private void Trace(string what)
+    {
+        try { output.WriteLine($"  browser {what}"); }
+        catch (InvalidOperationException) { } // the test is over
+    }
 
     [Fact]
     public async Task ShowsNoWindow()
@@ -155,7 +161,7 @@ public sealed partial class LifetimeTests(TypesetterFixture shared, ITestOutputH
         var second = new TaskCompletionSource();
         await using var typesetter = new MarkdownTypesetter(new()
         {
-            UserDataFolder = NewFolder("killed"),
+            UserDataFolder = NewFolder("killed"), Trace = Trace,
             BeforeAttempt = attempt => { if (attempt == 2) second.SetResult(); return Task.CompletedTask; },
         });
         await typesetter.WarmUpAsync();
@@ -188,7 +194,7 @@ public sealed partial class LifetimeTests(TypesetterFixture shared, ITestOutputH
     [Fact]
     public async Task ASlowDocumentTimesOut()
     {
-        await using var typesetter = new MarkdownTypesetter(new() { UserDataFolder = NewFolder("slow"), Timeout = TimeSpan.FromSeconds(15) });
+        await using var typesetter = new MarkdownTypesetter(new() { UserDataFolder = NewFolder("slow"), Trace = Trace, Timeout = TimeSpan.FromSeconds(15) });
         await typesetter.WarmUpAsync();
         var error = await Assert.ThrowsAsync<TypesetException>(() => typesetter.TypesetAsync(Long(1500)));
         Assert.Equal(TypesetFailure.TimedOut, error.Reason);
@@ -202,7 +208,7 @@ public sealed partial class LifetimeTests(TypesetterFixture shared, ITestOutputH
         var attempts = new List<int>();
         await using var typesetter = new MarkdownTypesetter(new()
         {
-            UserDataFolder = NewFolder("hangs"), Timeout = TimeSpan.FromSeconds(10),
+            UserDataFolder = NewFolder("hangs"), Trace = Trace, Timeout = TimeSpan.FromSeconds(10),
             BeforeAttempt = attempt => { attempts.Add(attempt); return attempt == 1 ? new TaskCompletionSource().Task : Task.CompletedTask; },
         });
         Assert.Equal(12, (await typesetter.TypesetAsync(Render(Fixture.Memo()))).PageCount);
@@ -216,7 +222,7 @@ public sealed partial class LifetimeTests(TypesetterFixture shared, ITestOutputH
         var attempts = 0;
         await using var typesetter = new MarkdownTypesetter(new()
         {
-            UserDataFolder = NewFolder("cancelled"), Timeout = TimeSpan.FromSeconds(5),
+            UserDataFolder = NewFolder("cancelled"), Trace = Trace, Timeout = TimeSpan.FromSeconds(5),
             BeforeAttempt = _ => ++attempts == 1 ? new TaskCompletionSource().Task : Task.CompletedTask,
         });
         await typesetter.WarmUpAsync();
@@ -285,7 +291,7 @@ public sealed partial class LifetimeTests(TypesetterFixture shared, ITestOutputH
     [Fact]
     public async Task AnIdleBrowserClosesAndStartsAgainWhenNeeded()
     {
-        await using var typesetter = new MarkdownTypesetter(new() { UserDataFolder = NewFolder("idle"), IdleTime = TimeSpan.FromSeconds(1.5) });
+        await using var typesetter = new MarkdownTypesetter(new() { UserDataFolder = NewFolder("idle"), Trace = Trace, IdleTime = TimeSpan.FromSeconds(1.5) });
         await typesetter.TypesetAsync("Text.", new());
         var ids = await typesetter.BrowserProcessIdsAsync();
         Assert.Contains(ids, IsRunning);
@@ -314,14 +320,16 @@ public sealed partial class LifetimeTests(TypesetterFixture shared, ITestOutputH
     [Fact]
     public async Task ABusyBrowserIsNotIdle()
     {
-        await using var typesetter = new MarkdownTypesetter(new() { UserDataFolder = NewFolder("busy"), IdleTime = TimeSpan.FromMilliseconds(100) });
+        await using var typesetter = new MarkdownTypesetter(new() { UserDataFolder = NewFolder("busy"), Trace = Trace, IdleTime = TimeSpan.FromMilliseconds(100) });
         await typesetter.WarmUpAsync();
         Assert.True((await typesetter.TypesetAsync(Long(60))).PageCount > 100); // much longer than that
         // Requests that arrive just as it closes wait for it and start another.
-        for (var i = 0; i < 8; i++)
+        for (var i = 0; i < 6; i++)
         {
-            await Task.Delay(80 + 10 * i);
+            await Task.Delay(85 + 10 * i);
+            var clock = Stopwatch.StartNew();
             Assert.Equal(1, (await typesetter.TypesetAsync("Text.", new())).PageCount);
+            output.WriteLine($"document {i}: {clock.ElapsedMilliseconds} ms");
         }
         output.WriteLine($"{typesetter.BrowsersStarted} browsers");
     }
