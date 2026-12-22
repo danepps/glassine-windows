@@ -120,9 +120,10 @@ public sealed partial class MainWindow : Window
     /// <summary>When a menu closes, the keys go back to the page and not to the menu's name.</summary>
     private void OnMenuGettingFocus(UIElement sender, GettingFocusEventArgs e)
     {
-        ErrorLog.Note($"menu focus: {e.OldFocusedElement?.GetType().Name} -> {e.NewFocusedElement?.GetType().Name}, {e.FocusState}, {e.InputDevice}");
-        if (Environment.GetEnvironmentVariable("GLASSINE_MENU") != "focus") return;
-        if (e.OldFocusedElement is MenuFlyoutItemBase or MenuFlyoutPresenter) DispatcherQueue.TryEnqueue(() => Pages.Focus(FocusState.Programmatic));
+        // An open menu is in a layer of its own, not under this window's root.
+        for (var from = e.OldFocusedElement; from is not null; from = VisualTreeHelper.GetParent(from))
+            if (from == Root) return;
+        if (e.OldFocusedElement is not null) DispatcherQueue.TryEnqueue(() => Pages.Focus(FocusState.Programmatic));
     }
 
     private void OnOutlineClick(object sender, ItemClickEventArgs e)

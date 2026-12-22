@@ -73,10 +73,7 @@ jobs:
           dotnet build tests/Glassine.App.SmokeTests -c Release
           "HARNESS=$PWD\tests\Glassine.App.Automation\bin\Release\net11.0-windows\Glassine.App.Automation.exe" >> $env:GITHUB_ENV
       - run: ./tools/Publish-App.ps1 -Variants aot, trimmed -Destination artifacts/app
-      - name: Menus
-        run: '& $env:HARNESS menus artifacts/app/aot/Glassine.exe artifacts/shots/menus'
       - name: Smoke tests
-        if: always()
         timeout-minutes: 10
         env:
           GLASSINE_APP: ${{ github.workspace }}\artifacts\app\aot\Glassine.exe

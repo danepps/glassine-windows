@@ -83,6 +83,17 @@ public class SmokeTests
     }
 
     [Fact]
+    public void KeysGoToThePageAfterAMenu()
+    {
+        using var app = new AppSession(exe, Sample(12));
+        Expect(app, "PageReadout", "Page 1 of 12");
+        app.Choose("ViewMenu", "Actual Size");
+        app.Press(VirtualKeyShort.DOWN);
+        Expect(app, "PageReadout", "Page 2 of 12");
+        app.Quit();
+    }
+
+    [Fact]
     public void AFileThatIsNotAPdfSaysSo()
     {
         string path = Path.Combine(Path.GetTempPath(), "smoke-not-a.pdf");
