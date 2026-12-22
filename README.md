@@ -44,3 +44,7 @@ macOS (zsh), for working on the library without a PC:
 - `tests/Glassine.Pdf.Tests`: its tests, with PDFs made for them.
 - `tools/Copy-NativeDependencies.ps1`: collects the DLLs `GlassineMarkdownC.dll`
   needs at run time, for shipping.
+- `src/Glassine.Typeset`: turns Markdown into a PDF with an offscreen WebView2.
+  Windows only. A Mac compiles it but cannot run it.
+- `tests/Glassine.Typeset.Tests`: its tests. `dotnet test Glassine.slnx` runs
+  them on Windows and passes over them on a Mac. They need the WebView2 runtime.

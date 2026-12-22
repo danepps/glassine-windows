@@ -1,0 +1,25 @@
+namespace Glassine.Typeset;
+
+public enum TypesetFailure
+{
+    /// <summary>The WebView2 runtime is not installed, or not where it was said to be.</summary>
+    RuntimeMissing,
+
+    /// <summary>The browser could not start, or one of its processes ended or hung.</summary>
+    BrowserFailed,
+
+    /// <summary>The page did not load or could not be measured.</summary>
+    LoadFailed,
+
+    /// <summary>The browser reported that it could not print, or produced no readable PDF.</summary>
+    PrintFailed,
+
+    TimedOut,
+}
+
+/// <summary>A document could not be typeset. The typesetter itself stays usable.</summary>
+public sealed class TypesetException(TypesetFailure reason, string message, Exception? inner = null)
+    : Exception(message, inner)
+{
+    public TypesetFailure Reason { get; } = reason;
+}

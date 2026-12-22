@@ -8,6 +8,8 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    env:
+      SkipTypesetTests: true # they have their own step, last
     steps:
       - uses: compnerd/gha-setup-swift@v0.5.1
         with:
@@ -51,3 +53,17 @@ jobs:
           Copy-Item artifacts/native/*.dll tests/Glassine.Markdown.Tests/bin/Debug/net11.0 -Force
           dotnet test Glassine.slnx --no-build
           exit $LASTEXITCODE
+
+      - name: Test the typesetter
+        timeout-minutes: 20
+        env:
+          SkipTypesetTests: false
+          GLASSINE_TYPESET_OUTPUT: ${{ github.workspace }}/artifacts/typeset
+        run: dotnet test tests/Glassine.Typeset.Tests --logger "console;verbosity=detailed" --blame-hang-timeout 4m --blame-hang-dump-type none
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: typeset
+          path: artifacts/typeset
+          retention-days: 5

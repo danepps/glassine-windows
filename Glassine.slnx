@@ -3,10 +3,12 @@
     <Project Path="src/Glassine.Core/Glassine.Core.csproj" />
     <Project Path="src/Glassine.Markdown/Glassine.Markdown.csproj" />
     <Project Path="src/Glassine.Pdf/Glassine.Pdf.csproj" />
+    <Project Path="src/Glassine.Typeset/Glassine.Typeset.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Glassine.Core.Tests/Glassine.Core.Tests.csproj" />
     <Project Path="tests/Glassine.Markdown.Tests/Glassine.Markdown.Tests.csproj" />
     <Project Path="tests/Glassine.Pdf.Tests/Glassine.Pdf.Tests.csproj" />
+    <Project Path="tests/Glassine.Typeset.Tests/Glassine.Typeset.Tests.csproj" />
   </Folder>
 </Solution>
