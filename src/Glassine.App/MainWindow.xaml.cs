@@ -103,9 +103,16 @@ public sealed partial class MainWindow : Window
                 break;
             case nameof(ReaderModel.Paper):
                 Pages.Paper = Model.Paper;
+                string how = Environment.GetEnvironmentVariable("GLASSINE_MENU") ?? "";
+                if (how == "notheme") break;
+                if (how == "deferred") { DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Theme); break; }
+                if (how == "late") { DispatcherQueue.TryEnqueue(async () => { await Task.Delay(400); Theme(); }); break; }
+                Theme();
+                break;
+                void Theme() {
                 Root.RequestedTheme = Model.Paper is null ? ElementTheme.Default : ElementTheme.Dark;
                 AppWindow.TitleBar.PreferredTheme = Model.Paper is null ? TitleBarTheme.UseDefaultAppMode : TitleBarTheme.Dark;
-                break;
+                }
         }
     }
 

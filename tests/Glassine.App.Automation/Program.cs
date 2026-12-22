@@ -22,6 +22,7 @@ switch (command)
     case "scroll": Scroll(args[2]); break;
     case "shots": Shots(); break;
     case "memo": Memo(); break;
+    case "menus": Menus(); break;
     case "backdrops": Backdrops(); break;
     default: throw new ArgumentException(command);
 }
@@ -121,6 +122,24 @@ void Shots()
         Console.WriteLine($"exit code {app.Quit()}");
     });
     Memo();
+}
+
+void Menus()
+{
+    string[] papers = ["Black Paper", "Charcoal Paper", "Gray Paper", "Original Colors"];
+    foreach (var (how, items) in ((string, string[])[])[("", ["Zoom In", "Zoom In", "Zoom Out"]), ("", ["Sidebar", "Sidebar", "Sidebar"]),
+        ("", ["Original Colors", "Original Colors", "Original Colors"]), ("", papers), ("notheme", papers), ("deferred", papers), ("late", papers)])
+    {
+        using var app = new AppSession(exe, sample, new Dictionary<string, string> { ["MENU"] = how });
+        app.WaitForText("PageReadout", text => text == "Page 1 of 200", "page 1");
+        foreach (string item in items)
+        {
+            string result = "answered";
+            try { app.Choose("ViewMenu", item); }
+            catch (Exception e) { result = e.Message.Split('\n')[0]; app.Press(VirtualKeyShort.ESCAPE); app.Press(VirtualKeyShort.ESCAPE); Thread.Sleep(500); }
+            Console.WriteLine($"MENU [{how}] {item}: {result}");
+        }
+    }
 }
 
 void Memo()
