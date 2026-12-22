@@ -104,8 +104,7 @@ public sealed class AppSession : IDisposable
     public void Choose(string menuId, string item)
     {
         var menu = WaitFor(menuId, () => Find(menuId));
-        if (menu.Patterns.ExpandCollapse.PatternOrDefault is { } opens) opens.Expand();
-        else menu.Click();
+        menu.Click();
         var entry = WaitFor($"the menu item {item}", () => Window.FindFirstDescendant(by => by.ByName(item)), TimeSpan.FromSeconds(10));
         Thread.Sleep(300); // for the menu to finish opening, or the click lands on the item above
         entry.Click(); // with the mouse: asking by accessibility leaves the menu open
@@ -125,8 +124,12 @@ public sealed class AppSession : IDisposable
         var frame = Screen.FrameOf(Window.Properties.NativeWindowHandle.Value);
         Mouse.Position = new(frame.X + frame.Width * 2 / 3, frame.Y + frame.Height / 2);
         VirtualKeyShort[] with = control ? [VirtualKeyShort.CONTROL] : [];
-        using (Keyboard.Pressing(with)) Mouse.Scroll(notches);
         Wait.UntilInputIsProcessed();
+        using (Keyboard.Pressing(with))
+        {
+            Mouse.Scroll(notches);
+            Thread.Sleep(150); // XAML looks at the keys when it gets to the wheel, not as they were when it turned
+        }
     }
 
     public AutomationElement[] OutlineItems() => Find("Outline")?.FindAllDescendants(by => by.ByControlType(ControlType.ListItem)) ?? [];

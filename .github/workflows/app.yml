@@ -141,7 +141,7 @@ jobs:
           foreach ($name in 'Microsoft.WindowsAppRuntime.2', 'Microsoft.WindowsAppRuntime.Main.2', 'Microsoft.WindowsAppRuntime.Singleton.2', 'Microsoft.WindowsAppRuntime.DDLM.2') {
             Add-AppxPackage "$HOME/.nuget/packages/microsoft.windowsappsdk.runtime/2.7.2/tools/MSIX/win10-x64/$name.msix"
           }
-          Get-AppxPackage *WindowsAppRuntime* | Format-Table Name, Version, Architecture
+          Get-AppxPackage *WinAppRuntime* | Format-Table Name, Version, Architecture
       - name: Scroll
         timeout-minutes: 10
         run: foreach ($build in 'aot', 'trimmed') { & $env:HARNESS scroll artifacts/app/$build/Glassine.exe $build artifacts/measured }
@@ -149,7 +149,7 @@ jobs:
         if: always()
         timeout-minutes: 20
         run: |
-          foreach ($build in 'framework', 'trimmed', 'aot', 'aot-framework') { & $env:HARNESS measure artifacts/app/$build/Glassine.exe $build artifacts/measured }
+          foreach ($build in 'aot-framework', 'framework', 'aot', 'trimmed') { & $env:HARNESS measure artifacts/app/$build/Glassine.exe $build artifacts/measured }
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -176,7 +176,7 @@ jobs:
           path: artifacts/native
       - name: Build the package
         run: |
-          dotnet publish src/Glassine.App -c Release -r win-x64 -p:Platform=x64 -p:PublishAot=true -p:WindowsPackageType=MSIX -p:WindowsAppSDKSelfContained=false -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false -p:AppxBundle=Never -p:AppxSymbolPackageEnabled=false -p:DebugType=none -p:CopyOutputSymbolsToPublishDirectory=false "-p:AppxPackageDir=$PWD\artifacts\msix\"
+          dotnet publish src/Glassine.App -c Release -r win-x64 -p:Platform=x64 -p:PublishAot=true -p:WindowsPackageType=MSIX -p:WindowsAppSDKSelfContained=false -p:PublishAppxPackage=true -p:AppxPackageSigningEnabled=false -p:AppxBundle=Never -p:AppxSymbolPackageEnabled=false -p:DebugType=none -p:CopyOutputSymbolsToPublishDirectory=false "-p:AppxPackageDir=$PWD\artifacts\msix\"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-ChildItem artifacts/msix -Recurse -File | Format-Table Length, Name
           $package = Get-ChildItem artifacts/msix -Recurse -Filter Glassine*.msix | Select-Object -First 1

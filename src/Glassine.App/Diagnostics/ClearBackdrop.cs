@@ -18,10 +18,15 @@ internal sealed partial class ClearBackdrop(Window window, bool blurred) : Syste
 {
     [StructLayout(LayoutKind.Sequential)] private struct BlurBehind { public uint Flags; public int Enable; public nint Region; public int OnMaximized; }
 
+    private readonly record struct Area(int Left, int Top, int Right, int Bottom);
+
     [LibraryImport("dwmapi")] private static partial int DwmEnableBlurBehindWindow(nint window, in BlurBehind settings);
     [LibraryImport("dwmapi")] private static partial int DwmSetWindowAttribute(nint window, uint attribute, in int value, int size);
     [LibraryImport("gdi32")] private static partial nint CreateRectRgn(int left, int top, int right, int bottom);
     [LibraryImport("gdi32")] private static partial nint GetStockObject(int what);
+    [LibraryImport("user32")] private static partial nint GetDC(nint window);
+    [LibraryImport("user32")] private static partial int ReleaseDC(nint window, nint context);
+    [LibraryImport("user32")] private static partial int FillRect(nint context, in Area area, nint brush);
     [LibraryImport("user32", EntryPoint = "SetClassLongPtrW")] private static partial nint SetClassLongPtr(nint window, int index, nint value);
 
     private SystemCompositor? compositor;
@@ -34,12 +39,22 @@ internal sealed partial class ClearBackdrop(Window window, bool blurred) : Syste
         var settings = new BlurBehind { Flags = 3, Enable = 1, Region = CreateRectRgn(-2, -2, -1, -1) };
         int first = DwmEnableBlurBehindWindow(handle, settings);
         SetClassLongPtr(handle, -10, GetStockObject(4)); // erase with black, whose alpha is 0
+        Clear(handle);
+        DispatcherQueue.GetForCurrentThread().TryEnqueue(DispatcherQueuePriority.Low, () => Clear(handle));
         int second = DwmSetWindowAttribute(handle, 17, blurred ? 1 : 0, sizeof(int)); // DWMWA_USE_HOSTBACKDROPBRUSH
 
         DispatcherQueue.GetForCurrentThread().EnsureSystemDispatcherQueue();
         compositor = new();
         target.SystemBackdrop = blurred ? compositor.CreateHostBackdropBrush() : compositor.CreateColorBrush(Color.FromArgb(0, 0, 0, 0));
         ErrorLog.Note($"clear backdrop: 0x{first:X8} 0x{second:X8}");
+    }
+
+    /// <summary>Paints out the white that Windows gave the window when it was made.</summary>
+    private static void Clear(nint window)
+    {
+        nint context = GetDC(window);
+        FillRect(context, new Area(0, 0, 10_000, 10_000), GetStockObject(4));
+        ReleaseDC(window, context);
     }
 
     protected override void OnTargetDisconnected(ICompositionSupportsSystemBackdrop target)

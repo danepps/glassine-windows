@@ -19,6 +19,8 @@ public static partial class Launches
 
     private delegate bool WindowCallback(nint window, nint state);
     [DllImport("user32")] private static extern bool EnumWindows(WindowCallback callback, nint state);
+    [DllImport("user32")] private static extern bool EnumChildWindows(nint parent, WindowCallback callback, nint state);
+    [DllImport("user32", CharSet = CharSet.Unicode)] private static extern int GetWindowText(nint window, System.Text.StringBuilder text, int length);
     [LibraryImport("user32")] private static partial uint GetWindowThreadProcessId(nint window, out int process);
     [LibraryImport("user32")] private static partial int IsWindowVisible(nint window);
 
@@ -27,10 +29,10 @@ public static partial class Launches
     /// <summary>Empties Windows' cache of files, so that the next launch reads the disk. Needs an administrator.</summary>
     public static bool DropFileCache()
     {
-        const int memoryList = 80, emptyWorkingSets = 2, flushModified = 3, purgeStandby = 4, profileSingleProcess = 13;
+        const int memoryList = 80, flushModified = 3, purgeStandby = 4, profileSingleProcess = 13;
         if (RtlAdjustPrivilege(profileSingleProcess, 1, 0, out _) < 0) return false;
         bool done = true;
-        foreach (int command in (int[])[emptyWorkingSets, flushModified, purgeStandby])
+        foreach (int command in (int[])[flushModified, purgeStandby])
             done &= NtSetSystemInformation(memoryList, command, sizeof(int)) >= 0;
         Thread.Sleep(1500);
         return done;
@@ -49,7 +51,10 @@ public static partial class Launches
             while (window is null || document is not null && page is null)
             {
                 if (Stopwatch.GetElapsedTime(start) > TimeSpan.FromSeconds(25) || process.HasExited)
+                {
+                    foreach (string line in WindowsOf(process.Id)) Console.WriteLine($"  its window: {line}");
                     throw new TimeoutException($"The launch never showed {(window is null ? "a window" : "its page")}. Exited: {process.HasExited}\n{AppSession.Errors()}");
+                }
                 if (handle == 0 && (handle = VisibleWindow(process.Id)) == 0)
                 {
                     Thread.Sleep(1);
@@ -74,6 +79,27 @@ public static partial class Launches
             if (!process.HasExited) process.Kill();
             process.WaitForExit();
         }
+    }
+
+    /// <summary>The words in a process's windows: what a message box from before the app proper says.</summary>
+    private static List<string> WindowsOf(int process)
+    {
+        List<string> lines = [];
+        void Add(nint window)
+        {
+            var text = new System.Text.StringBuilder(1000);
+            GetWindowText(window, text, text.Capacity);
+            if (text.Length > 0) lines.Add(text.ToString().ReplaceLineEndings(" "));
+        }
+        EnumWindows((window, _) =>
+        {
+            GetWindowThreadProcessId(window, out int owner);
+            if (owner != process || IsWindowVisible(window) == 0) return true;
+            Add(window);
+            EnumChildWindows(window, (child, _) => { Add(child); return true; }, 0);
+            return true;
+        }, 0);
+        return lines;
     }
 
     private static nint VisibleWindow(int process)
