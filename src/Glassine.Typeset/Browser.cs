@@ -13,7 +13,6 @@ namespace Glassine.Typeset;
 /// </summary>
 internal sealed class Browser
 {
-    private const nint MessageOnlyParent = -3; // HWND_MESSAGE: a window that can never be shown
     private static readonly TimeSpan ExitLimit = TimeSpan.FromSeconds(10);
 
     /// <summary>
@@ -22,11 +21,6 @@ internal sealed class Browser
     /// address resolving, there is nothing it can connect to.
     /// </summary>
     private const string Arguments = "--host-resolver-rules=\"MAP * ~NOTFOUND\"";
-
-    // The renderer's page has no hook for Windows-only CSS in the C interface,
-    // so this is added to the HTML. Chromium draws a collapsed table's outer
-    // border half outside its box, where the edge of the page area clips it.
-    private const string TableFix = "<style>table { max-width: calc(100% - 2px); }</style>";
 
     private readonly CoreWebView2Environment environment;
     private readonly CoreWebView2Controller controller;
@@ -49,7 +43,7 @@ internal sealed class Browser
         _ = failure.Task.ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted); // may fail with no one waiting
     }
 
-    public static async Task<Browser> StartAsync(TypesetterOptions options)
+    public static async Task<Browser> StartAsync(TypesetterOptions options, nint hostWindow)
     {
         try
         {
@@ -61,7 +55,7 @@ internal sealed class Browser
                 }).WaitAsync(options.Timeout);
             var controllerOptions = environment.CreateCoreWebView2ControllerOptions();
             controllerOptions.IsInPrivateModeEnabled = true; // no history, cache or other trace on disk
-            var controller = await environment.CreateCoreWebView2ControllerAsync(MessageOnlyParent, controllerOptions)
+            var controller = await environment.CreateCoreWebView2ControllerAsync(hostWindow, controllerOptions)
                 .WaitAsync(options.Timeout);
             var browser = new Browser(environment, controller);
             try
@@ -75,7 +69,7 @@ internal sealed class Browser
                 throw;
             }
         }
-        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        catch (Exception e) when (e is WebView2RuntimeNotFoundException or FileNotFoundException or DirectoryNotFoundException)
         {
             throw new TypesetException(TypesetFailure.RuntimeMissing, "The WebView2 runtime was not found.", e);
         }
@@ -163,8 +157,7 @@ internal sealed class Browser
             var width = (int)Math.Round(options.PageWidth * 4 / 3 / options.Scale);
             controller.Bounds = new Rectangle(0, 0, width, (int)Math.Round(options.PageHeight));
 
-            html = NameUntitled(continuous ? html : AddTableFix(html));
-            await LoadAsync(html, address, cancellation);
+            await LoadAsync(NameUntitled(html), address, cancellation);
             cancellation.ThrowIfCancellationRequested();
             var height = continuous ? await ContinuousHeightAsync(options) : options.PageHeight;
             cancellation.ThrowIfCancellationRequested();
@@ -175,12 +168,6 @@ internal sealed class Browser
             // What calls into a dead browser throw, when they beat its ProcessFailed event.
             throw new TypesetException(TypesetFailure.BrowserFailed, "The browser stopped answering.", e);
         }
-    }
-
-    private static string AddTableFix(string html)
-    {
-        var at = html.IndexOf("</head>", StringComparison.OrdinalIgnoreCase);
-        return at < 0 ? html + TableFix : html.Insert(at, TableFix);
     }
 
     /// <summary>

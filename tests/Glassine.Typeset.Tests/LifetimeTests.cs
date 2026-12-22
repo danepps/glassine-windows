@@ -22,6 +22,9 @@ public sealed partial class LifetimeTests(TypesetterFixture shared, ITestOutputH
     }
 
     [LibraryImport("user32")] private static unsafe partial int GetClassNameW(nint window, char* name, int length);
+    [LibraryImport("user32")] private static partial nint GetAncestor(nint window, uint flags);
+    [LibraryImport("user32")] private static partial nint GetDesktopWindow();
+    [LibraryImport("user32")] private static partial nint GetWindowLongPtrW(nint window, int index);
     [LibraryImport("user32")] private static unsafe partial int GetWindowRect(nint window, int* rect);
 
     private static unsafe string Describe(nint window, uint owner)
@@ -30,7 +33,7 @@ public sealed partial class LifetimeTests(TypesetterFixture shared, ITestOutputH
         var length = GetClassNameW(window, name, 256);
         var r = stackalloc int[4];
         GetWindowRect(window, r);
-        return $"{new string(name, 0, length)} of {(owner == Environment.ProcessId ? "ours" : "the browser")} at {r[0]},{r[1]} to {r[2]},{r[3]}";
+        return $"{new string(name, 0, length)} of {(owner == Environment.ProcessId ? "ours" : "the browser")} at {r[0]},{r[1]} to {r[2]},{r[3]}, on the desktop {GetAncestor(window, 1) == GetDesktopWindow()}, style {GetWindowLongPtrW(window, -16):X}, extended {GetWindowLongPtrW(window, -20):X}";
     }
 
     private static unsafe List<string> VisibleWindows(int[] processes)
@@ -53,6 +56,22 @@ public sealed partial class LifetimeTests(TypesetterFixture shared, ITestOutputH
     }
 
     private static MarkdownTypesetter NewTypesetter(string? data = null) => new(new() { UserDataFolder = data ?? NewFolder("own") });
+
+    [Fact]
+    public async Task TemporaryBareMessageParent()
+    {
+        MarkdownTypesetter.TestHostWindow = -3;
+        try
+        {
+            await using var typesetter = NewTypesetter();
+            await typesetter.WarmUpAsync();
+            int[] processes = [Environment.ProcessId, .. await typesetter.BrowserProcessIdsAsync()];
+            foreach (var w in VisibleWindows(processes)) output.WriteLine("bare: " + w);
+            await typesetter.TypesetAsync("Text.", new());
+            foreach (var w in VisibleWindows(processes)) output.WriteLine("bare after: " + w);
+        }
+        finally { MarkdownTypesetter.TestHostWindow = null; }
+    }
 
     [Fact]
     public async Task ShowsNoWindow()

@@ -19,11 +19,22 @@ internal sealed partial class MessageLoop : SynchronizationContext
     [LibraryImport("user32")] private static partial int TranslateMessage(in Message message);
     [LibraryImport("user32")] private static partial nint DispatchMessageW(in Message message);
     [LibraryImport("user32")] private static partial int PostThreadMessageW(uint thread, uint id, nint w, nint l);
+    [LibraryImport("user32", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial nint CreateWindowExW(uint extendedStyle, string className, string? title, uint style,
+        int x, int y, int width, int height, nint parent, nint menu, nint module, nint parameter);
     [LibraryImport("kernel32")] private static partial uint GetCurrentThreadId();
 
     private readonly ConcurrentQueue<(SendOrPostCallback Work, object? State)> queue = new();
     private readonly TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly uint thread;
+    private const nint MessageOnly = -3; // HWND_MESSAGE
+
+    /// <summary>
+    /// A message-only window for the browser to live in, which can never be on
+    /// screen. It goes when the thread does.
+    /// </summary>
+    public nint HostWindow { get; private set; }
+
     private bool stopping; // used on the loop's thread only
 
     public MessageLoop()
@@ -33,6 +44,7 @@ internal sealed partial class MessageLoop : SynchronizationContext
         var worker = new Thread(() =>
         {
             PeekMessageW(out _, 0, 0, 0, 0); // creates the thread's message queue
+            HostWindow = CreateWindowExW(0, "STATIC", null, 0, 0, 0, 0, 0, MessageOnly, 0, 0, 0);
             id = GetCurrentThreadId();
             ready.Set();
             Run();

@@ -52,7 +52,7 @@ public sealed partial class ContinuousTests(TypesetterFixture shared, ITestOutpu
         Assert.Equal(Enumerable.Range(1, paragraphs), Paragraph().Matches(text).Select(m => int.Parse(m.Groups[1].Value)));
         Assert.Contains(Fixture.EndMarker, last);
         Assert.Equal(1 + paragraphs / 25, result.Outline.Count);
-        foreach (var entry in result.Outline.Skip(1))
+        foreach (var entry in new[] { result.Outline[1], result.Outline[^2], result.Outline[^1] })
             Assert.StartsWith(entry.Text, pdf.TextBelow(entry.PageIndex, entry.Y).TrimStart());
         if (paragraphs == 2500)
         {

@@ -79,7 +79,7 @@ public sealed class MarkdownTypesetter(TypesetterOptions? options = null) : IAsy
             browser = null;
             await failed.CloseAsync();
         }
-        return browser ??= await Browser.StartAsync(options);
+        return browser ??= await Browser.StartAsync(options, TestHostWindow ?? loop.Value.HostWindow);
     }
 
     private async Task<T> TakeTurnAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellation)
@@ -118,6 +118,8 @@ public sealed class MarkdownTypesetter(TypesetterOptions? options = null) : IAsy
         }).ConfigureAwait(false);
         await loop.Value.StopAsync().ConfigureAwait(false);
     }
+
+    internal static nint? TestHostWindow; // TEMPORARY
 
     /// <summary>For tests.</summary>
     internal Task<int[]> BrowserProcessIdsAsync() =>
