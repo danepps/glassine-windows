@@ -21,15 +21,29 @@ public sealed partial class LifetimeTests(TypesetterFixture shared, ITestOutputH
         return 1;
     }
 
-    private static unsafe List<nint> VisibleWindows(int[] processes)
+    [LibraryImport("user32")] private static unsafe partial int GetClassNameW(nint window, char* name, int length);
+    [LibraryImport("user32")] private static unsafe partial int GetWindowRect(nint window, int* rect);
+
+    private static unsafe string Describe(nint window, uint owner)
+    {
+        var name = stackalloc char[256];
+        var length = GetClassNameW(window, name, 256);
+        var r = stackalloc int[4];
+        GetWindowRect(window, r);
+        return $"{new string(name, 0, length)} of {(owner == Environment.ProcessId ? "ours" : "the browser")} at {r[0]},{r[1]} to {r[2]},{r[3]}";
+    }
+
+    private static unsafe List<string> VisibleWindows(int[] processes)
     {
         Windows.Clear();
         EnumWindows(&Visit, 0);
-        return Windows.Where(w =>
+        var found = new List<string>();
+        foreach (var window in Windows)
         {
-            GetWindowThreadProcessId(w, out var owner);
-            return IsWindowVisible(w) != 0 && processes.Contains((int)owner);
-        }).ToList();
+            GetWindowThreadProcessId(window, out var owner);
+            if (IsWindowVisible(window) != 0 && processes.Contains((int)owner)) found.Add(Describe(window, owner));
+        }
+        return found;
     }
 
     private static bool IsRunning(int id)
@@ -45,7 +59,7 @@ public sealed partial class LifetimeTests(TypesetterFixture shared, ITestOutputH
     {
         int[] processes = [Environment.ProcessId, .. await shared.Typesetter.BrowserProcessIdsAsync()];
         Assert.True(processes.Length > 2);
-        var work = shared.Typesetter.TypesetAsync(Render(Fixture.Tall(400)));
+        var work = shared.Typesetter.TypesetAsync(Long(20));
         do Assert.Empty(VisibleWindows(processes));
         while (await Task.WhenAny(work, Task.Delay(20)) != work);
         await work;
@@ -70,7 +84,7 @@ public sealed partial class LifetimeTests(TypesetterFixture shared, ITestOutputH
     public async Task CancellingMidRenderReturnsAtOnceAndLeavesItUsable()
     {
         var before = await shared.Typesetter.BrowserProcessIdsAsync();
-        var tall = Render(Fixture.Tall(4000));
+        var tall = Long(60);
         foreach (var delay in new[] { 0, 20, 100, 300, 600, 1000 })
         {
             using var cancel = new CancellationTokenSource();
@@ -95,7 +109,7 @@ public sealed partial class LifetimeTests(TypesetterFixture shared, ITestOutputH
     public async Task ACancelledCallInTheQueueNeverRuns()
     {
         using var cancel = new CancellationTokenSource();
-        var first = shared.Typesetter.TypesetAsync(Render(Fixture.Tall(1000)));
+        var first = shared.Typesetter.TypesetAsync(Long(20));
         var second = shared.Typesetter.TypesetAsync(Render("Second."), cancellation: cancel.Token);
         await cancel.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second);
@@ -111,7 +125,7 @@ public sealed partial class LifetimeTests(TypesetterFixture shared, ITestOutputH
         await using var typesetter = NewTypesetter();
         await typesetter.WarmUpAsync();
         var ids = await typesetter.BrowserProcessIdsAsync();
-        var work = typesetter.TypesetAsync(Render(Fixture.Tall(6000)));
+        var work = typesetter.TypesetAsync(Long(150));
         await Task.Delay(300);
         Assert.False(work.IsCompleted);
         foreach (var id in whole ? [.. ids.Take(1)] : ids.Skip(1)) // the first is the browser, the rest its helpers
@@ -141,7 +155,7 @@ public sealed partial class LifetimeTests(TypesetterFixture shared, ITestOutputH
     {
         await using var typesetter = new MarkdownTypesetter(new() { UserDataFolder = NewFolder("slow"), Timeout = TimeSpan.FromSeconds(15) });
         await typesetter.WarmUpAsync();
-        var error = await Assert.ThrowsAsync<TypesetException>(() => typesetter.TypesetAsync(Render(Fixture.Tall(120000))));
+        var error = await Assert.ThrowsAsync<TypesetException>(() => typesetter.TypesetAsync(Long(1500)));
         Assert.Equal(TypesetFailure.TimedOut, error.Reason);
         Assert.Equal(1, (await typesetter.TypesetAsync("After it.", new())).PageCount);
     }
@@ -169,7 +183,7 @@ public sealed partial class LifetimeTests(TypesetterFixture shared, ITestOutputH
         var typesetter = NewTypesetter();
         await typesetter.WarmUpAsync();
         var ids = await typesetter.BrowserProcessIdsAsync();
-        var running = typesetter.TypesetAsync(Render(Fixture.Tall(6000)));
+        var running = typesetter.TypesetAsync(Long(150));
         var waiting = typesetter.TypesetAsync(Render("Waiting."));
         await Task.Delay(300);
         Assert.False(running.IsCompleted);
@@ -236,6 +250,12 @@ public sealed partial class LifetimeTests(TypesetterFixture shared, ITestOutputH
     public async Task Timing()
     {
         var data = NewFolder("timing");
+        foreach (var paragraphs in new[] { 500, 1000, 2000 })
+        {
+            var rendering = Stopwatch.StartNew();
+            Render(Fixture.Tall(paragraphs));
+            output.WriteLine($"Markdown to HTML, {paragraphs} paragraphs: {rendering.ElapsedMilliseconds} ms");
+        }
         var memo = Render(Fixture.Memo());
         var tall = Render(Fixture.Memo(), MarkdownLayout.Continuous);
         foreach (var profile in new[] { "new profile", "existing profile" })

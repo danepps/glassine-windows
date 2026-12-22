@@ -163,7 +163,8 @@ internal sealed class Browser
             var width = (int)Math.Round(options.PageWidth * 4 / 3 / options.Scale);
             controller.Bounds = new Rectangle(0, 0, width, (int)Math.Round(options.PageHeight));
 
-            await LoadAsync(continuous ? html : AddTableFix(html), address, cancellation);
+            html = NameUntitled(continuous ? html : AddTableFix(html));
+            await LoadAsync(html, address, cancellation);
             cancellation.ThrowIfCancellationRequested();
             var height = continuous ? await ContinuousHeightAsync(options) : options.PageHeight;
             cancellation.ThrowIfCancellationRequested();
@@ -181,6 +182,13 @@ internal sealed class Browser
         var at = html.IndexOf("</head>", StringComparison.OrdinalIgnoreCase);
         return at < 0 ? html + TableFix : html.Insert(at, TableFix);
     }
+
+    /// <summary>
+    /// Chromium names an untitled PDF after the page's address, which would
+    /// put the document's folder in a file that may be sent to someone.
+    /// </summary>
+    private static string NameUntitled(string html) =>
+        html.Replace("<title></title>", "<title>Untitled</title>", StringComparison.Ordinal);
 
     private async Task LoadAsync(string html, PageAddress address, CancellationToken cancellation)
     {
@@ -287,6 +295,7 @@ internal sealed class Browser
         await Task.WhenAny(exited.Task, Task.Delay(ExitLimit));
     }
 
-    /// <summary>The ids of the browser's processes, for tests.</summary>
-    internal int[] ProcessIds() => [.. environment.GetProcessInfos().Select(p => (int)p.ProcessId)];
+    /// <summary>The ids of the browser's processes, the main one first. For tests.</summary>
+    internal int[] ProcessIds() => [.. environment.GetProcessInfos()
+        .OrderBy(p => p.Kind == CoreWebView2ProcessKind.Browser ? 0 : 1).Select(p => (int)p.ProcessId)];
 }

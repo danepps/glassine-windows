@@ -98,8 +98,7 @@ public sealed partial class PagesTests(TypesetterFixture shared, ITestOutputHelp
 
         // The three notes, in the order they are referred to.
         string[] notes = ["The first note cites", "The second note cites", "The third note says"];
-        var toNotes = result.InternalLinks.Skip(1).Where(l => l.TargetPageIndex == result.PageCount - 1).Take(3).ToList();
-        foreach (var (link, note) in toNotes.Zip(notes))
+        foreach (var (link, note) in result.InternalLinks.Skip(1).Zip(notes))
         {
             var below = pdf.TextBelow(link.TargetPageIndex, link.TargetY + 2);
             output.WriteLine($"page {link.PageIndex + 1} to page {link.TargetPageIndex + 1} y {link.TargetY:0.0}: {below.Trim().Split('\n')[0].Trim()}");
@@ -113,21 +112,29 @@ public sealed partial class PagesTests(TypesetterFixture shared, ITestOutputHelp
     }
 
     [Theory]
-    [InlineData("manuscript")]
-    [InlineData("github")] // its tables are only as wide as they need, and these fill the page
-    public async Task AWideTableKeepsItsRightBorder(string style)
+    [InlineData("manuscript", 612, 792, 72, TypesetOptions.MacScale)]
+    [InlineData("github", 612, 792, 72, TypesetOptions.MacScale)] // its tables are only as wide as they need; these fill the page
+    [InlineData("manuscript", 612, 792, 36, TypesetOptions.MacScale)]
+    [InlineData("manuscript", 612, 792, 54, TypesetOptions.MacScale)]
+    [InlineData("manuscript", 595.28, 841.89, 72, TypesetOptions.MacScale)]
+    [InlineData("manuscript", 595.28, 841.89, 50, TypesetOptions.MacScale)]
+    [InlineData("manuscript", 612, 792, 72, 1)]
+    [InlineData("manuscript", 612, 792, 72, 1.25)]
+    public async Task AWideTableKeepsItsRightBorder(string style, double width, double height, double margin, double scale)
     {
         var memo = Render(Fixture.Memo(), style: style);
+        var paper = new TypesetOptions { PageWidth = width, PageHeight = height, Margins = new(margin), Scale = scale };
         async Task<(int Left, int Right)> Edges(string html)
         {
-            var result = await typesetter.TypesetAsync(memo with { Html = html });
+            var result = await typesetter.TypesetAsync(memo with { Html = html }, paper);
             using var pdf = new PdfReader(result.Pdf);
             var page = Enumerable.Range(0, pdf.PageCount).First(i => pdf.Text(i).Contains("Row060"));
-            return (pdf.DarkestColumn(page, 70, 74, 120, 620), pdf.DarkestColumn(page, 536, 542, 120, 620));
+            var right = width - margin;
+            return (pdf.DarkestColumn(page, margin - 2, margin + 2, 120, 620), pdf.DarkestColumn(page, right - 4, right + 2, 120, 620));
         }
         var with = await Edges(memo.Html);
         var without = await Edges(memo.Html + "<style>table { max-width: none !important; }</style>");
-        output.WriteLine($"{style}: with the rule left {with.Left} right {with.Right}; without it left {without.Left} right {without.Right} (255 is no line)");
+        output.WriteLine($"with the rule left {with.Left} right {with.Right}; without it left {without.Left} right {without.Right} (255 is no line)");
         Assert.InRange(with.Left, 0, 230);
         Assert.InRange(with.Right, 0, 230);
     }
@@ -168,9 +175,8 @@ public sealed partial class PagesTests(TypesetterFixture shared, ITestOutputHelp
     {
         var result = await typesetter.TypesetAsync("", new());
         using var pdf = new PdfReader(result.Pdf);
-        output.WriteLine($"title of an untitled document: '{pdf.Title()}'");
         Assert.Equal(1, result.PageCount);
         Assert.Empty(result.Outline);
-        Assert.DoesNotContain(".html", pdf.Title());
+        Assert.Equal("Untitled", pdf.Title()); // and not the address it was served from
     }
 }

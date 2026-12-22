@@ -32,6 +32,15 @@ public sealed class TypesetterFixture : IAsyncLifetime
     internal static MarkdownResult Render(string markdown, MarkdownLayout layout = MarkdownLayout.Pages, string? style = null) =>
         MarkdownRenderer.Render(markdown, new() { Layout = layout, StyleId = style, Title = "Harbour memo" });
 
+    /// <summary>Slow work: the memo over and over in one page. Rendering this much Markdown would take longer still.</summary>
+    internal static MarkdownResult Long(int copies)
+    {
+        var memo = Render(Fixture.Memo());
+        int start = memo.Html.IndexOf("<body>", StringComparison.Ordinal) + 6, end = memo.Html.LastIndexOf("</body>", StringComparison.Ordinal);
+        var body = memo.Html[start..end];
+        return memo with { Html = memo.Html[..start] + new StringBuilder().Insert(0, body, copies) + memo.Html[end..] };
+    }
+
     /// <summary>The memo with raw hostile markup in its body, and the policy that would stop some of it taken out.</summary>
     internal static MarkdownResult Hostile(string host)
     {

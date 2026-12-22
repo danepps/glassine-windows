@@ -59,7 +59,7 @@ jobs:
         env:
           SkipTypesetTests: false
           GLASSINE_TYPESET_OUTPUT: ${{ github.workspace }}/artifacts/typeset
-        run: dotnet test tests/Glassine.Typeset.Tests --logger "console;verbosity=detailed"
+        run: dotnet test tests/Glassine.Typeset.Tests --logger "console;verbosity=detailed" --blame-hang-timeout 4m --blame-hang-dump-type none
 
       - uses: actions/upload-artifact@v6
         if: always()
