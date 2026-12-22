@@ -126,12 +126,21 @@ jobs:
           Get-AppxPackage *WinAppRuntime* | Format-Table Name, Version, Architecture
       - name: Scroll
         timeout-minutes: 10
-        run: foreach ($build in 'aot', 'trimmed') { & $env:HARNESS scroll artifacts/app/$build/Glassine.exe $build artifacts/measured }
+        run: |
+          foreach ($build in 'aot', 'trimmed') {
+            & $env:HARNESS scroll artifacts/app/$build/Glassine.exe $build artifacts/measured
+            if ($LASTEXITCODE) { $failed = $true }
+          }
+          if ($failed) { exit 1 }
       - name: Time launches
         if: always()
         timeout-minutes: 20
         run: |
-          foreach ($build in 'aot-framework', 'framework', 'aot', 'trimmed') { & $env:HARNESS measure artifacts/app/$build/Glassine.exe $build artifacts/measured }
+          foreach ($build in 'aot-framework', 'framework', 'aot', 'trimmed') {
+            & $env:HARNESS measure artifacts/app/$build/Glassine.exe $build artifacts/measured
+            if ($LASTEXITCODE) { $failed = $true }
+          }
+          if ($failed) { exit 1 }
       - uses: actions/upload-artifact@v6
         if: always()
         with:

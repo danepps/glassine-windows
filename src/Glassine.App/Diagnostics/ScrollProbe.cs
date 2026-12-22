@@ -71,7 +71,7 @@ internal sealed partial class ScrollProbe
             return;
         }
         CompositionTarget.Rendering -= OnRendering;
-        File.WriteAllText(path, string.Create(CultureInfo.InvariantCulture, $$"""
+        Finished.Write(path, string.Create(CultureInfo.InvariantCulture, $$"""
             {"frames":{{frames.Count}},"frameMedian":{{At(frames, 0.5):0.00}},"frame95":{{At(frames, 0.95):0.00}},"frame99":{{At(frames, 0.99):0.00}},"frameWorst":{{frames.Max():0.0}},
              "updateMedian":{{At(updates, 0.5):0.00}},"update95":{{At(updates, 0.95):0.00}},"updateWorst":{{updates.Max():0.0}},
              "bareMean":{{bare.Average():0.000}},"framesWithBare":{{bare.Count(share => share > 0.001)}},
