@@ -6,7 +6,7 @@
     xmlns:model="using:Glassine.Viewer"
     xmlns:viewing="using:Glassine.App.Viewing">
 
-    <Grid x:Name="Root">
+    <Grid x:Name="Root" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />

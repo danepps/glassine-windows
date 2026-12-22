@@ -4,6 +4,7 @@ using Glassine.App.Services;
 using Glassine.Core;
 using Glassine.Viewer;
 using Microsoft.UI.Composition.SystemBackdrops;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -38,8 +39,15 @@ public sealed partial class MainWindow : Window
             "mica" => new MicaBackdrop(),
             "mica-alt" => new MicaBackdrop { Kind = MicaKind.BaseAlt },
             "acrylic" => new DesktopAcrylicBackdrop(),
+            "clear" => new ClearBackdrop(this, blurred: false),
+            "blurred" => new ClearBackdrop(this, blurred: true),
             _ => null,
         };
+        if (Probe.Backdrop is not null)
+        {
+            Root.Background = null;
+            ClearBackdrop.Report();
+        }
 
         Model.PropertyChanged += OnModelChanged;
         Pages.PageChanged += Model.PageChanged;
@@ -96,6 +104,7 @@ public sealed partial class MainWindow : Window
             case nameof(ReaderModel.Paper):
                 Pages.Paper = Model.Paper;
                 Root.RequestedTheme = Model.Paper is null ? ElementTheme.Default : ElementTheme.Dark;
+                AppWindow.TitleBar.PreferredTheme = Model.Paper is null ? TitleBarTheme.UseDefaultAppMode : TitleBarTheme.Dark;
                 break;
         }
     }

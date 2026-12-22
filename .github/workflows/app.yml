@@ -89,7 +89,7 @@ jobs:
           path: artifacts/native
       - name: Set up the desktop
         run: |
-          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "$_" }
           dotnet build tests/Glassine.App.SmokeTests -c Release
           "HARNESS=$PWD\tests\Glassine.App.Automation\bin\Release\net11.0-windows\Glassine.App.Automation.exe" >> $env:GITHUB_ENV
       - run: ./tools/Publish-App.ps1 -Variants aot, trimmed -Destination artifacts/app
@@ -103,6 +103,8 @@ jobs:
         timeout-minutes: 10
         run: |
           foreach ($build in 'aot', 'trimmed') { "== $build"; & $env:HARNESS shots artifacts/app/$build/Glassine.exe artifacts/shots/$build }
+          # Off on this image; without it Mica and Acrylic are plain colours.
+          Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize EnableTransparency 1
           "== backdrops"; & $env:HARNESS backdrops artifacts/app/aot/Glassine.exe artifacts/shots/backdrops
       - uses: actions/upload-artifact@v6
         if: always()
@@ -130,7 +132,7 @@ jobs:
           path: artifacts/native
       - name: Set up the desktop
         run: |
-          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "$_" }
           dotnet build tests/Glassine.App.SmokeTests -c Release
           "HARNESS=$PWD\tests\Glassine.App.Automation\bin\Release\net11.0-windows\Glassine.App.Automation.exe" >> $env:GITHUB_ENV
       - run: ./tools/Publish-App.ps1 -Variants framework, trimmed, aot, aot-framework -Destination artifacts/app
@@ -174,7 +176,7 @@ jobs:
           path: artifacts/native
       - name: Build the package
         run: |
-          dotnet publish src/Glassine.App -c Release -r win-x64 -p:Platform=x64 -p:PublishAot=true -p:WindowsPackageType=MSIX -p:WindowsAppSDKSelfContained=false -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false -p:AppxBundle=Never "-p:AppxPackageDir=$PWD\artifacts\msix\"
+          dotnet publish src/Glassine.App -c Release -r win-x64 -p:Platform=x64 -p:PublishAot=true -p:WindowsPackageType=MSIX -p:WindowsAppSDKSelfContained=false -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false -p:AppxBundle=Never -p:AppxSymbolPackageEnabled=false -p:DebugType=none -p:CopyOutputSymbolsToPublishDirectory=false "-p:AppxPackageDir=$PWD\artifacts\msix\"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-ChildItem artifacts/msix -Recurse -File | Format-Table Length, Name
           $package = Get-ChildItem artifacts/msix -Recurse -Filter Glassine*.msix | Select-Object -First 1
@@ -218,7 +220,7 @@ jobs:
           path: artifacts/native
       - name: Set up the desktop
         run: |
-          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "$_" }
           dotnet build tests/Glassine.App.SmokeTests -c Release
           "HARNESS=$PWD\tests\Glassine.App.Automation\bin\Release\net11.0-windows\Glassine.App.Automation.exe" >> $env:GITHUB_ENV
       - run: ./tools/Publish-App.ps1 -Variants trimmed, aot -Destination artifacts/managed -Extra '-p:GlassineTypesetter=managed'

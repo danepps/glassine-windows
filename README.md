@@ -48,3 +48,55 @@ macOS (zsh), for working on the library without a PC:
   Windows only. A Mac compiles it but cannot run it.
 - `tests/Glassine.Typeset.Tests`: its tests. `dotnet test Glassine.slnx` runs
   them on Windows and passes over them on a Mac. They need the WebView2 runtime.
+- `src/Glassine.Viewer`: the rules of the viewer: page layout, tiles and their
+  cache, zoom, scrolling, dark paper. Needs no PC.
+- `tests/Glassine.Viewer.Tests`: its tests.
+- `src/Glassine.App`: the app. See below.
+- `src/Glassine.Typeset.WinRT`: the typesetter built on WebView2's WinRT
+  interface, the one a WinUI app has. Its files are `Glassine.Typeset`'s, but
+  for the one that drives the browser.
+- `tests/Glassine.Typeset.WinRT.Tests`: the typesetter's tests, on that build.
+- `tests/Glassine.App.Automation`: drives the app from outside: photographs,
+  launch times, scrolling.
+- `tests/Glassine.App.SmokeTests`: opens the app, uses it, and sees that it quits.
+
+## The app
+
+`Glassine.App.slnx` holds the app and what it needs. It is apart from
+`Glassine.slnx` because the XAML compiler runs only on Windows.
+
+    ./tools/Publish-App.ps1 -Variants aot -Destination artifacts/app
+    artifacts/app/aot/Glassine.exe sample.pdf
+
+By default it is an ordinary folder with an exe, carrying the Windows App SDK.
+`-p:WindowsPackageType=MSIX` makes a package from the same project. The identity
+and pictures in the package manifest are placeholders.
+
+To test and time a build, on a PC that nobody is using meanwhile:
+
+    $env:GLASSINE_APP = "$PWD/artifacts/app/aot/Glassine.exe"
+    dotnet test tests/Glassine.App.SmokeTests
+    dotnet run --project tests/Glassine.App.Automation -c Release -- measure $env:GLASSINE_APP aot artifacts/measured
+    dotnet run --project tests/Glassine.App.Automation -c Release -- scroll $env:GLASSINE_APP aot artifacts/measured
+
+### Keyboard shortcuts
+
+| Action | Windows | Mac |
+| --- | --- | --- |
+| Open | Ctrl+O | ⌘O |
+| Close window | Ctrl+W (Alt+F4 also works) | ⌘W |
+| Show or hide the sidebar | F4 | ⌃⌘S |
+| Zoom in | Ctrl+=, Ctrl+Shift+=, Ctrl+numpad +, Ctrl+wheel up | ⌘= |
+| Zoom out | Ctrl+-, Ctrl+numpad -, Ctrl+wheel down | ⌘- |
+| Fit width | Ctrl+0 | ⌘0 (Zoom to Fit) |
+| Actual size | Ctrl+1 | ⌘1 |
+| Next page | Down, Right | ↓, → |
+| Previous page | Up, Left | ↑, ← |
+| First page | Ctrl+Up, Home | ⌘↑ |
+| Last page | Ctrl+Down, End | ⌘↓ |
+| A window down | Page Down, Space | Page Down, Space |
+| A window up | Page Up, Shift+Space | Page Up, Shift+Space |
+
+To settle: the sidebar key, since Ctrl+Win+S is not an app's to take; and
+whether arrows should move by a page, as on the Mac, or by lines, as most
+Windows readers do.

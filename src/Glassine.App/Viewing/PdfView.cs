@@ -4,6 +4,7 @@ using Glassine.Core;
 using Glassine.Viewer;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -73,9 +74,13 @@ internal sealed partial class PdfView : UserControl
         scroller.SizeChanged += (_, _) => Arrange(keep: Anchor(0, 0), 0, 0);
         sheet.PointerWheelChanged += OnWheel;
         sheet.PointerPressed += (_, _) => Focus(FocusState.Pointer);
-        Loaded += (_, _) => XamlRoot.Changed += (_, _) =>
+        Loaded += (_, _) =>
         {
-            if (layout is not null && layout.Scale != PixelsPerPoint) Arrange(Anchor(0, 0), 0, 0);
+            Focus(FocusState.Programmatic); // the first document can be shown before this, when nothing takes the focus
+            XamlRoot.Changed += (_, _) =>
+            {
+                if (layout is not null && layout.Scale != PixelsPerPoint) Arrange(Anchor(0, 0), 0, 0);
+            };
         };
     }
 
@@ -277,9 +282,10 @@ internal sealed partial class PdfView : UserControl
         e.Handled = true;
     }
 
-    protected override void OnKeyDown(KeyRoutedEventArgs e)
+    /// <summary>Before the scroller inside sees the key, which has its own ideas for the same ones.</summary>
+    protected override void OnPreviewKeyDown(KeyRoutedEventArgs e)
     {
-        base.OnKeyDown(e);
+        base.OnPreviewKeyDown(e);
         bool control = IsDown(VirtualKey.Control), shift = IsDown(VirtualKey.Shift);
         if (e.Handled || IsDown(VirtualKey.Menu)) return;
         ScrollCommand? command = e.Key switch
@@ -303,6 +309,8 @@ internal sealed partial class PdfView : UserControl
         static bool IsDown(VirtualKey key) =>
             InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
     }
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new FrameworkElementAutomationPeer(this);
 
     /// <summary>The Mac's greys for the space around the pages.</summary>
     private void SetGutter()

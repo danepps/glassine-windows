@@ -25,7 +25,7 @@ internal static class Probe
     /// <summary>Which drawing surface to use: <c>win2d</c>, or images.</summary>
     public static bool Win2DSurface { get; } = Read("SURFACE") == "win2d";
 
-    /// <summary><c>mica</c>, <c>mica-alt</c> or <c>acrylic</c> behind the window.</summary>
+    /// <summary><c>mica</c>, <c>mica-alt</c>, <c>acrylic</c>, <c>clear</c> or <c>blurred</c> behind the window.</summary>
     public static string? Backdrop { get; } = Read("BACKDROP");
 
     /// <summary>How solid the pages are over the backdrop, 0 to 1.</summary>

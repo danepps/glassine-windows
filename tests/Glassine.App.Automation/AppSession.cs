@@ -10,7 +10,7 @@ namespace Glassine.App.Automation;
 /// <summary>The app, running, driven as a person would drive it: by its accessibility tree, the keyboard and the mouse.</summary>
 public sealed class AppSession : IDisposable
 {
-    public static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
+    public static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
 
     private readonly UIA3Automation automation = new();
     private readonly HashSet<int> browsersBefore = Browsers();
@@ -52,7 +52,9 @@ public sealed class AppSession : IDisposable
         return File.Exists(path) ? File.ReadAllText(path) : "It recorded no errors.";
     }
 
-    public static T WaitFor<T>(string what, Func<T?> look, TimeSpan? limit = null) where T : class
+    public static T WaitFor<T>(string what, Func<T?> look, TimeSpan? limit = null) where T : class => WaitFor(() => what, look, limit);
+
+    private static T WaitFor<T>(Func<string> what, Func<T?> look, TimeSpan? limit = null) where T : class
     {
         var clock = Stopwatch.StartNew();
         while (clock.Elapsed < (limit ?? Patience))
@@ -60,7 +62,7 @@ public sealed class AppSession : IDisposable
             if (look() is { } found) return found;
             Thread.Sleep(50);
         }
-        throw new TimeoutException($"Waited too long for {what}.\n{Errors()}");
+        throw new TimeoutException($"Waited too long for {what()}.\n{Errors()}");
     }
 
     public AutomationElement? Find(string automationId) => Window.FindFirstDescendant(by => by.ByAutomationId(automationId));
@@ -69,7 +71,7 @@ public sealed class AppSession : IDisposable
     public string Text(string automationId) => Find(automationId)?.Properties.Name.ValueOrDefault ?? "";
 
     public void WaitForText(string automationId, Func<string, bool> wanted, string what) =>
-        WaitFor(what + $" (last: '{Text(automationId)}', message: '{Text("Message")}')", () => wanted(Text(automationId)) ? this : null);
+        WaitFor(() => $"{what} (found '{Text(automationId)}', message '{Text("Message")}')", () => wanted(Text(automationId)) ? this : null);
 
     /// <summary>Waits until two looks at the window a little apart are the same.</summary>
     public void Settle()
@@ -105,10 +107,9 @@ public sealed class AppSession : IDisposable
         if (menu.Patterns.ExpandCollapse.PatternOrDefault is { } opens) opens.Expand();
         else menu.Click();
         var entry = WaitFor($"the menu item {item}", () => Window.FindFirstDescendant(by => by.ByName(item)), TimeSpan.FromSeconds(10));
-        if (entry.Patterns.Invoke.PatternOrDefault is { } invoke) invoke.Invoke();
-        else if (entry.Patterns.SelectionItem.PatternOrDefault is { } select) select.Select();
-        else entry.Click();
-        Thread.Sleep(200);
+        Thread.Sleep(300); // for the menu to finish opening, or the click lands on the item above
+        entry.Click(); // with the mouse: asking by accessibility leaves the menu open
+        Thread.Sleep(300);
     }
 
     public void Press(VirtualKeyShort key, params VirtualKeyShort[] with)

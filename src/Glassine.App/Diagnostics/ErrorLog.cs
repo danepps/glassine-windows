@@ -23,6 +23,11 @@ internal static class ErrorLog
         if (Probe.ErrorPath is not null) app.UnhandledException += (_, e) => Write("UNHANDLED IN XAML", $"{e.Message}\n{e.Exception}");
     }
 
+    public static void Note(string text)
+    {
+        if (Probe.ErrorPath is not null) lock (gate) File.AppendAllText(Probe.ErrorPath, text + "\n");
+    }
+
     private static void Write(string kind, object error)
     {
         if (writing) return;

@@ -162,13 +162,14 @@ void ReportSwatches(AppSession app, string paper)
 void Backdrops()
 {
     using var cloth = new Backcloth(pattern: true);
-    foreach (string backdrop in (string[])["mica", "mica-alt", "acrylic"])
+    foreach (string backdrop in (string[])["mica", "mica-alt", "acrylic", "clear", "blurred"])
         foreach (string opacity in (string[])["1", "0.7"])
             Try(backdrop, () =>
             {
                 using var app = new AppSession(exe, sample, new Dictionary<string, string> { ["BACKDROP"] = backdrop, ["DOCUMENT_OPACITY"] = opacity });
                 app.WaitForText("PageReadout", text => text.Length > 0, "page 1");
                 Save(app, $"10-{backdrop}-{opacity}");
+                Console.WriteLine(AppSession.Errors());
                 app.Quit();
             });
 }
