@@ -33,16 +33,22 @@ public sealed record PdfOutlineItem(string Title, PdfTarget Target, bool IsOpen,
 public sealed partial class PdfPage
 {
     /// <summary>The page's links, in the document's order; where two overlap the later one is on top.</summary>
-    public unsafe IReadOnlyList<PdfLink> ReadLinks()
+    public IReadOnlyList<PdfLink> ReadLinks() => [.. ReadLinkAnnotations().Select(found => found.Link)];
+
+    /// <summary>The links with the place each has in the page's list of annotations, for <see cref="RemoveAnnotations"/>.</summary>
+    internal unsafe IReadOnlyList<(int Index, PdfLink Link)> ReadLinkAnnotations()
     {
-        var links = new List<PdfLink>();
+        var links = new List<(int, PdfLink)>();
         using (Pdfium.Enter())
         {
             nint handle = document.Handle.Document, page = document.Handle.Page(Index);
-            int position = 0;
-            nint link;
-            while (NativeMethods.FPDFLink_Enumerate(page, &position, &link) != 0)
+            int count = NativeMethods.FPDFPage_GetAnnotCount(page);
+            for (int at = 0; at < count; at++)
             {
+                using var annotation = OpenAnnotation.At(page, at);
+                if (!annotation.IsOpen || NativeMethods.FPDFAnnot_GetSubtype(annotation.Handle) != (int)PdfAnnotationKind.Link) continue;
+                nint link = NativeMethods.FPDFAnnot_GetLink(annotation.Handle);
+                if (link == 0) continue;
                 NativeMethods.Rect rect;
                 if (NativeMethods.FPDFLink_GetAnnotRect(link, &rect) == 0) continue;
                 var parts = new List<PdfRect>();
@@ -54,10 +60,25 @@ public sealed partial class PdfPage
                 var bounds = rect.ToPdfRect();
                 // Quads that stray outside the annotation are to be ignored (ISO 32000-1, 12.5.6.5).
                 if (parts.Count == 0 || !parts.TrueForAll(part => bounds.InsetBy(-1, -1).Holds(part))) parts = [bounds];
-                links.Add(new(bounds, parts, Targets.Read(handle, NativeMethods.FPDFLink_GetDest(handle, link), NativeMethods.FPDFLink_GetAction(link))));
+                links.Add((at, new(bounds, parts, Targets.Read(handle, NativeMethods.FPDFLink_GetDest(handle, link), NativeMethods.FPDFLink_GetAction(link)))));
             }
         }
         return links;
+    }
+
+    /// <summary>Takes annotations of any kind off the page, by their places in its list.</summary>
+    internal void RemoveAnnotations(IEnumerable<int> indexes)
+    {
+        using (Pdfium.Enter())
+        {
+            nint page = document.Handle.Page(Index);
+            var known = document.Annotations.GetValueOrDefault(Index);
+            foreach (int index in indexes.Distinct().OrderDescending())
+            {
+                Check(NativeMethods.FPDFPage_RemoveAnnot(page, index));
+                known?.RemoveAt(index);
+            }
+        }
     }
 }
 
@@ -110,7 +131,8 @@ internal static unsafe class Targets
 public sealed partial class PdfDocument
 {
     /// <summary>A guard against an outline that is damaged or made to be endless.</summary>
-    private const int MostOutlineItems = 50_000, DeepestOutline = 64;
+    internal const int MostOutlineItems = 50_000;
+    private const int DeepestOutline = 64;
 
     /// <summary>The outline's top entries; empty when there is none.</summary>
     public IReadOnlyList<PdfOutlineItem> ReadOutline()
@@ -137,6 +159,12 @@ public sealed partial class PdfDocument
                 return items;
             }
         }
+    }
+
+    internal int CountOutline()
+    {
+        return Count(ReadOutline());
+        static int Count(IReadOnlyList<PdfOutlineItem> items) => items.Count + items.Sum(item => Count(item.Children));
     }
 
     /// <summary>The places the document gives names to. Links and the outline have theirs looked up already.</summary>
