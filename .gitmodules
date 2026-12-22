@@ -1,0 +1,3 @@
+[submodule "external/glassine"]
+	path = external/glassine
+	url = https://github.com/danepps/glassine.git
