@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Globalization;
+using System.IO.Compression;
 using System.Text;
 
 namespace Glassine.Pdf;
@@ -145,15 +146,42 @@ internal sealed class PdfDictionary : PdfItem
     }
 }
 
+/// <summary>A new stream, compressed. Only to be added as an object of its own.</summary>
+internal sealed class PdfNewStream : PdfItem
+{
+    private readonly PdfDictionary dictionary = new();
+    private readonly byte[] data;
+
+    public PdfNewStream(byte[] content)
+    {
+        using var packed = new MemoryStream();
+        using (var zlib = new ZLibStream(packed, CompressionLevel.Optimal, leaveOpen: true)) zlib.Write(content);
+        data = packed.ToArray();
+        dictionary["Filter"] = new PdfName("FlateDecode");
+        dictionary["Length"] = PdfToken.Of(data.Length);
+    }
+
+    public override void WriteTo(ArrayBufferWriter<byte> output)
+    {
+        dictionary.WriteTo(output);
+        output.Write("\nstream\n"u8);
+        output.Write(data);
+        output.Write("\nendstream"u8);
+    }
+}
+
 /// <summary>A numbered object of the file.</summary>
-internal sealed class PdfIndirectObject(int number, int generation, PdfItem value, bool isStream)
+/// <param name="dataAt">Where a stream's data begins in the file. Null when it is not a stream.</param>
+internal sealed class PdfIndirectObject(int number, int generation, PdfItem value, int? dataAt = null)
 {
     public int Number { get; } = number;
     public int Generation { get; } = generation;
     public PdfItem Value { get; } = value;
 
+    public int? DataAt { get; } = dataAt;
+
     /// <summary>It has data after its dictionary, which is not kept: it cannot be written again.</summary>
-    public bool IsStream { get; } = isStream;
+    public bool IsStream => DataAt is not null;
 
     public PdfReference Reference => new(Number, Generation);
 }
@@ -246,7 +274,7 @@ internal sealed class PdfObjectFile
             var value = scan.Item(0);
             bool isStream = scan.TakeWord("stream"u8);
             if (!isStream && !scan.TakeWord("endobj"u8)) throw new PdfShapeException($"Object {number} has no end.");
-            found = new(number, place.Generation, value, isStream);
+            found = new(number, place.Generation, value, isStream ? scan.DataAt() : null);
         }
         read.Add(number, found);
         return found;
@@ -266,6 +294,40 @@ internal sealed class PdfObjectFile
             (item, owner) = (target.Value, target);
         }
         return (item is PdfToken { IsNull: true } ? null : item, owner);
+    }
+
+    /// <summary>Every object the file came with, but for any that cannot be read.</summary>
+    public IEnumerable<PdfIndirectObject> All()
+    {
+        foreach (int number in places.Keys.Order())
+        {
+            PdfIndirectObject? item;
+            try { item = Object(new PdfReference(number, 0)); }
+            catch (PdfShapeException) { continue; }
+            if (item is not null) yield return item;
+        }
+    }
+
+    /// <summary>What a stream holds, unpacked. Null when it is too much, damaged, or packed in a way not known here.</summary>
+    public byte[]? Content(PdfIndirectObject stream, int most)
+    {
+        if (stream is not { DataAt: { } start, Value: PdfDictionary dictionary }) return null;
+        if (Number(Resolve(dictionary["Length"], stream).Item) is not (>= 0 and var length) || length > bytes.Length - start) return null;
+        var data = bytes.AsSpan(start, (int)length);
+        if (!bytes.AsSpan(start + (int)length).TrimStart("\r\n"u8).StartsWith("endstream"u8)) return null;
+        if (dictionary["DecodeParms"] is not null) return null;
+        var filter = Resolve(dictionary["Filter"], stream).Item;
+        if (filter is null) return data.Length <= most ? data.ToArray() : null;
+        if (filter is PdfArray { Items: [var only] }) filter = only;
+        if (filter is not PdfName { Text: "FlateDecode" }) return null;
+        try
+        {
+            using var zlib = new ZLibStream(new MemoryStream(bytes, start, (int)length), CompressionMode.Decompress);
+            var content = new byte[most + 1];
+            int read = zlib.ReadAtLeast(content, content.Length, throwOnEndOfStream: false);
+            return read <= most ? content[..read] : null;
+        }
+        catch (InvalidDataException) { return null; }
     }
 
     /// <summary>The page objects, in order.</summary>
@@ -296,7 +358,7 @@ internal sealed class PdfObjectFile
     public PdfIndirectObject Add(PdfItem value)
     {
         while (read.ContainsKey(nextNumber)) nextNumber++; // something may refer to an object that is not there
-        var item = new PdfIndirectObject(nextNumber++, 0, value, isStream: false);
+        var item = new PdfIndirectObject(nextNumber++, 0, value);
         read.Add(item.Number, item);
         Change(item);
         return item;
@@ -383,6 +445,9 @@ internal sealed class PdfObjectFile
             at += word.Length;
             return true;
         }
+
+        /// <summary>Right after the word <c>stream</c>: past the end of its line, where the data begins.</summary>
+        public readonly int DataAt() => at + (Rest.StartsWith("\r\n"u8) ? 2 : Rest.StartsWith("\n"u8) ? 1 : 0);
 
         public long Integer() => TryInteger(out long value) ? value : throw new PdfShapeException($"There is no number at {at}.");
 

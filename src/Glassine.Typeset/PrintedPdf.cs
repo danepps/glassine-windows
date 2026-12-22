@@ -57,7 +57,7 @@ internal static class PrintedPdf
             PdfPoint Correct(int page, PdfPoint stored) => Corrected(stored, heights[page], margins, options.Scale);
             var outline = Outline(headings, found, heights[0]);
             var finished = PdfPostProcessor.Finish(isMarked ? document.ToBytes() : printed,
-                [.. outline.Select(entry => new PdfOutlineEntry(entry.Level, entry.Text, new(entry.PageIndex, 0, entry.Y)))], Correct);
+                [.. outline.Select(entry => new PdfOutlineEntry(entry.Level, entry.Text, new(entry.PageIndex, 0, entry.Y)))], Correct, mendText: true);
             return new(finished.Bytes, heights.Length, outline,
                 [.. links.Select(link => new InternalLink(link.Page, link.Bounds, link.Target, Correct(link.Target, link.Stored).Y))])
             {

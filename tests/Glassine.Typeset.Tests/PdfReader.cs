@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -38,34 +37,18 @@ internal sealed unsafe partial class PdfReader(byte[] file) : IDisposable
     [GeneratedRegex(@"/FontName\s*/[A-Z]{6}\+([^\s/<>\[\]()]+)")] private static partial Regex FontNamePattern();
 
     /// <summary>
-    /// The tables that say which characters the fonts' glyphs stand for, as
-    /// the file has them. PDFium's own text will not do for finding joined
-    /// letters: it takes U+FB03 apart into 'ffi', where other readers do not.
+    /// What the file says about each font that says which characters its glyphs
+    /// stand for. PDFium's own text will not do for finding joined letters: it
+    /// takes U+FB03 apart into 'ffi', where other readers do not.
     /// </summary>
-    public IReadOnlyList<string> CharacterMaps()
+    public IReadOnlyList<(string Kind, bool HasDescriptor, string Characters)> Fonts()
     {
-        var found = new List<string>();
-        ReadOnlySpan<byte> mark = "stream"u8;
-        for (var at = 0; file.AsSpan(at).IndexOf(mark) is >= 0 and var next;)
-        {
-            at += next + mark.Length;
-            var start = at + (file[at] == '\r' ? 2 : 1);
-            if (start >= file.Length) break;
-            var text = Inflate(start);
-            if (text?.Contains("beginbf") == true) found.Add(text);
-        }
-        return found;
-    }
-
-    private string? Inflate(int start)
-    {
-        try
-        {
-            using var zlib = new ZLibStream(new MemoryStream(file, start, file.Length - start), CompressionMode.Decompress);
-            using var text = new StreamReader(zlib, Encoding.Latin1);
-            return text.ReadToEnd();
-        }
-        catch (InvalidDataException) { return null; }
+        var objects = new PdfObjectFile(file);
+        return [.. from item in objects.All()
+                   let font = item.IsStream ? null : item.Value as PdfDictionary
+                   where font?["Type"] is PdfName { Text: "Font" } && font["ToUnicode"] is not null
+                   select (((PdfName)font["Subtype"]!).Text, font["FontDescriptor"] is not null,
+                       Encoding.Latin1.GetString(objects.Content(objects.Object(font["ToUnicode"])!, 1 << 22)!))];
     }
 
     public (double Width, double Height) Size(int index) => document.ReadPageSizes()[index];

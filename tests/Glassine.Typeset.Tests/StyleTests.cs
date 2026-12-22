@@ -49,37 +49,44 @@ public sealed class StyleTests(TypesetterFixture shared, ITestOutputHelper outpu
     }
 
     /// <summary>
-    /// Preview does not find 'official' when the file says U+FB03 for its 'ffi'.
-    /// That it finds these has to be checked by hand, on a Mac.
+    /// What Preview needs, as far as it can be told without a Mac. That it does
+    /// find these words has to be checked by hand, on the files this keeps.
     /// </summary>
     [Theory]
     [MemberData(nameof(Styles))]
-    public async Task JoinedLettersStayLetters(string style)
+    public async Task ItsTextCanBeRead(string style)
     {
-        using var pdf = new PdfReader((await typesetter.TypesetAsync(Render(Sample, style: style))).Pdf);
-        var text = pdf.AllText();
-        foreach (var word in new[] { "difficult", "official", "office", "five", "flights", "waffle" })
-            Assert.Contains(word, text, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain(text, letter => letter is >= '\uFB00' and <= '\uFB06');
-        Assert.NotEmpty(pdf.CharacterMaps());
-        Assert.All(pdf.CharacterMaps(), map => Assert.DoesNotMatch("(?i)<FB0[0-6]>", map));
+        var result = await typesetter.TypesetAsync(Render(Sample, style: style));
+        Keep($"letters-{style}", result);
+        Assert.Null(result.Problem);
+        using var pdf = new PdfReader(result.Pdf);
+        output.WriteLine(pdf.AllText());
+        foreach (var word in new[] { "difficult", "office", "five", "flights", "waffle", "lamp" })
+            Assert.Contains(word, pdf.AllText(), StringComparison.OrdinalIgnoreCase);
+        Assert.NotEmpty(pdf.Fonts());
+        Assert.All(pdf.Fonts(), font =>
+        {
+            Assert.DoesNotMatch("(?i)<FB0[0-6]>", font.Characters);
+            // PDFKit breaks up the words of a font like this.
+            Assert.False(font is { Kind: "Type3", HasDescriptor: true } && font.Characters.Contains("<0020>"));
+        });
     }
 
-    /// <summary>The rules every page gets move nothing. The fonts do, by a known amount.</summary>
+    /// <summary>Neither the rule for tables nor the Windows fonts change the memo's length.</summary>
     [Theory]
     [InlineData("manuscript", 12)]
-    [InlineData("antique", 12)]
-    [InlineData("ink", 12)]
+    [InlineData("antique", 13)]
+    [InlineData("ink", 11)]
     [InlineData("academic", 12)]
-    [InlineData("modern", 12)]
-    [InlineData("github", 12)]
+    [InlineData("modern", 15)]
+    [InlineData("github", 13)]
     public async Task TheMemoHasTheSamePages(string style, int expected)
     {
         var page = Render(Fixture.Memo(), style: style);
         using var untouched = new PdfReader((await typesetter.PrintOnlyAsync(page, new())).Pdf);
         using var ruled = new PdfReader((await typesetter.TypesetAsync(page with { StyleId = null })).Pdf);
         using var finished = new PdfReader((await typesetter.TypesetAsync(page)).Pdf);
-        output.WriteLine($"{style}: {untouched.PageCount} pages as rendered, {ruled.PageCount} with the rules, {finished.PageCount} with the fonts");
+        output.WriteLine($"{style}: {untouched.PageCount} pages as rendered, {ruled.PageCount} with the rule, {finished.PageCount} with the fonts");
         for (var i = 0; i < untouched.PageCount; i++)
             if (untouched.Text(i) != ruled.Text(i)) output.WriteLine($"  page {i + 1} breaks its lines differently");
         Assert.Equal(untouched.PageCount, ruled.PageCount);

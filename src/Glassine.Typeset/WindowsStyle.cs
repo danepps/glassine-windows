@@ -11,23 +11,12 @@ namespace Glassine.Typeset;
 internal static partial class WindowsStyle
 {
     /// <summary>
-    /// Come before the page's own styles, so that theirs win.
-    /// <list type="bullet">
-    /// <item>Fonts such as Sitka and Constantia join the letters of 'ffi' into
-    /// one, and Chromium records it in the PDF as the single character U+FB03.
-    /// Some readers, Preview among them, then cannot find 'official'.</item>
-    /// <item>The outer half of a collapsed table's border lies outside its box,
-    /// and Chromium cuts off what lies outside the page's text. A table as wide
-    /// as the text would lose its right border.</item>
-    /// </list>
+    /// The outer half of a collapsed table's border lies outside its box, and
+    /// Chromium cuts off what lies outside the page's text. A table as wide as
+    /// the text would lose its right border. This comes before the page's own
+    /// styles, so that theirs win.
     /// </summary>
-    private const string Rules = """
-        <style>
-        body { font-variant-ligatures: no-common-ligatures; }
-        table { max-width: calc(100% - 2px); }
-        </style>
-
-        """;
+    private const string TableRule = "<style>table { max-width: calc(100% - 2px); }</style>\n";
 
     private const string CodeFonts = "\"Cascadia Mono\", Consolas";
 
@@ -61,6 +50,6 @@ internal static partial class WindowsStyle
             styles = FontList().Replace(styles, list =>
                 (list.Groups[1].Value == "mono" ? CodeFonts : text) is { } fonts ? $"{list.Value}{fonts}, " : list.Value);
         }
-        return string.Concat(html.AsSpan(0, start), Rules, styles, html.AsSpan(end));
+        return string.Concat(html.AsSpan(0, start), TableRule, styles, html.AsSpan(end));
     }
 }

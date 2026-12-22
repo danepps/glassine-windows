@@ -30,11 +30,17 @@ public static class PdfPostProcessor
     /// whether links share it by name or have it to themselves. Null leaves
     /// them alone.
     /// </param>
-    public static PdfPostProcessResult Finish(byte[] file, IReadOnlyList<PdfOutlineEntry> outline, Func<int, PdfPoint, PdfPoint>? move = null) =>
+    /// <param name="mendText">
+    /// Also changes what a file of Chromium's says about its fonts so that
+    /// Preview reads and finds its text. Nothing looks different.
+    /// </param>
+    public static PdfPostProcessResult Finish(byte[] file, IReadOnlyList<PdfOutlineEntry> outline,
+        Func<int, PdfPoint, PdfPoint>? move = null, bool mendText = false) =>
         Edit(file, outline.Count, (objects, pages) =>
         {
             if (move is not null) new Destinations(objects, pages, move).MoveAll();
             if (outline.Count > 0) WriteOutline(objects, pages, outline);
+            if (mendText) PdfFontText.Mend(objects);
         });
 
     /// <summary>

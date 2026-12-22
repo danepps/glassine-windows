@@ -263,4 +263,69 @@ public class PostProcessorTests
         }
         Assert.InRange(changed, 100, 3900); // both outcomes were tried
     }
+
+    // What Preview needs to read a file of Chromium's.
+
+    private static string Map(string entries) => $"/CIDInit /ProcSet findresource begin\nbegincmap\n{entries}\nendcmap\nend";
+
+    private static string Stream(string content, string more = "") => $"<< /Length {content.Length} {more}>>\nstream\n{content}\nendstream";
+
+    /// <summary>One font with a map and a descriptor; objects 5, 6 and 7.</summary>
+    private static byte[] Lettered(string kind, string map, string catalog = "") => Linked(catalog, "[]",
+        $"<< /Type /Font /Subtype /{kind} /ToUnicode 6 0 R /FontDescriptor 7 0 R >>", map, "<< /Type /FontDescriptor /FontName /AAAAAA+Sample >>");
+
+    private static (string Map, bool HasDescriptor) Font(byte[] file)
+    {
+        var objects = new PdfObjectFile(file);
+        var font = (PdfDictionary)objects.Object(new PdfReference(5, 0))!.Value;
+        return (Encoding.Latin1.GetString(objects.Content(objects.Object(font["ToUnicode"])!, 10_000)!), font["FontDescriptor"] is not null);
+    }
+
+    [Theory]
+    [InlineData("2 beginbfchar\n<01A5> <FB03>\n<0003> <0020>\nendbfchar", "2 beginbfchar\n<01A5> <006600660069>\n<0003> <0020>\nendbfchar")]
+    [InlineData("1 beginbfrange\n<10> <12> <FB00>\nendbfrange", "1 beginbfrange\n<10> <12> [<00660066> <00660069> <0066006C>]\nendbfrange")]
+    [InlineData("1 beginbfrange\n<10> <11> <FAFF>\nendbfrange", "1 beginbfrange\n<10> <11> [<FAFF> <00660066>]\nendbfrange")]
+    public void JoinedLettersAreWrittenOut(string before, string after)
+    {
+        byte[] file = Lettered("Type0", Stream(Map(before)));
+        var result = PdfPostProcessor.Finish(file, [], mendText: true);
+        Assert.Null(result.Problem);
+        Assert.True(result.IsChanged);
+        Assert.Equal((Map(after), true), Font(result.Bytes));
+        CheckWithQpdf(result.Bytes);
+    }
+
+    [Theory]
+    [InlineData("Type3", "<03> <0020>", "", false)]
+    [InlineData("Type3", "<F3> <00A3>", "", true)] // without a space it needs its descriptor
+    [InlineData("Type0", "<03> <0020>", "", true)]
+    [InlineData("Type3", "<03> <0020>", "/MarkInfo << /Marked true >>", true)]
+    public void AVariableFontWithASpaceLosesItsDescriptor(string kind, string entry, string catalog, bool keeps)
+    {
+        byte[] file = Lettered(kind, Stream(Map($"1 beginbfchar\n{entry}\nendbfchar")), catalog);
+        var result = PdfPostProcessor.Finish(file, [], mendText: true);
+        Assert.Null(result.Problem);
+        Assert.Equal(!keeps, result.IsChanged);
+        Assert.Equal(keeps, Font(result.Bytes).HasDescriptor);
+        if (keeps) Assert.Same(file, result.Bytes);
+    }
+
+    [Theory]
+    [InlineData("<< /Length 9999 >>\nstream\n1 beginbfchar <03> <FB03> endbfchar\nendstream")]
+    [InlineData("<< /Length 35 /Filter /FlateDecode >>\nstream\n1 beginbfchar <03> <FB03> endbfchar\nendstream")]
+    [InlineData("<< /Length 35 /Filter /LZWDecode >>\nstream\n1 beginbfchar <03> <FB03> endbfchar\nendstream")]
+    [InlineData("<< /Length 9 0 R >>\nstream\n1 beginbfchar <03> <FB03> endbfchar\nendstream")]
+    [InlineData("(not a stream)")]
+    public void AMapThatCannotBeReadIsLeftAlone(string map)
+    {
+        byte[] file = Lettered("Type3", map);
+        Assert.Same(file, PdfPostProcessor.Finish(file, [], mendText: true).Bytes);
+    }
+
+    [Fact]
+    public void TextIsLeftAloneUnlessAskedFor()
+    {
+        byte[] file = Lettered("Type3", Stream(Map("1 beginbfchar\n<03> <0020>\nendbfchar")));
+        Assert.Same(file, PdfPostProcessor.Finish(file, []).Bytes);
+    }
 }
