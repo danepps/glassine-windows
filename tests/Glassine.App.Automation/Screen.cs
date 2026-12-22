@@ -1,0 +1,73 @@
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+
+namespace Glassine.App.Automation;
+
+/// <summary>What is on screen, as the compositor left it: backdrops, other windows and all.</summary>
+public static partial class Screen
+{
+    [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int Left, Top, Right, Bottom; }
+
+    [LibraryImport("dwmapi")] private static partial int DwmGetWindowAttribute(nint window, uint attribute, out NativeRect value, int size);
+
+    /// <summary>The window's visible frame, without the invisible border Windows puts around it.</summary>
+    public static Rectangle FrameOf(nint window)
+    {
+        Marshal.ThrowExceptionForHR(DwmGetWindowAttribute(window, 9, out var frame, Marshal.SizeOf<NativeRect>()));
+        return Rectangle.FromLTRB(frame.Left, frame.Top, frame.Right, frame.Bottom);
+    }
+
+    public static Bitmap Capture(Rectangle area)
+    {
+        var picture = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppRgb);
+        using var graphics = Graphics.FromImage(picture);
+        graphics.CopyFromScreen(area.Location, Point.Empty, area.Size);
+        return picture;
+    }
+
+    public static bool Near(Color a, uint rgb, int tolerance) =>
+        Math.Abs(a.R - (int)(rgb >> 16)) <= tolerance && Math.Abs(a.G - (int)(rgb >> 8 & 255)) <= tolerance && Math.Abs(a.B - (int)(rgb & 255)) <= tolerance;
+}
+
+/// <summary>A window filling the screen behind the app, on a thread of its own.</summary>
+public sealed class Backcloth : IDisposable
+{
+    private readonly Form form;
+    private readonly Thread thread;
+
+    /// <param name="pattern">Bold stripes and lettering, to show through a translucent window; otherwise plain magenta, to time against.</param>
+    public Backcloth(bool pattern)
+    {
+        using var ready = new ManualResetEventSlim();
+        Form? made = null;
+        thread = new Thread(() =>
+        {
+            made = new Form
+            {
+                FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual,
+                Bounds = System.Windows.Forms.Screen.PrimaryScreen!.Bounds, BackColor = Color.Magenta, ShowInTaskbar = false,
+            };
+            if (pattern) made.Paint += (_, e) => Stripes(e.Graphics, made.ClientSize);
+            made.Shown += (_, _) => ready.Set();
+            System.Windows.Forms.Application.Run(made);
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        ready.Wait();
+        form = made!;
+    }
+
+    private static void Stripes(Graphics graphics, Size size)
+    {
+        Brush[] brushes = [Brushes.OrangeRed, Brushes.Gold, Brushes.SeaGreen, Brushes.RoyalBlue];
+        for (int x = 0; x < size.Width; x += 80) graphics.FillRectangle(brushes[x / 80 % brushes.Length], x, 0, 80, size.Height);
+        using var font = new Font("Arial", 40, FontStyle.Bold);
+        for (int y = 20; y < size.Height; y += 110) graphics.DrawString("BEHIND THE WINDOW  BEHIND THE WINDOW", font, Brushes.White, 10, y);
+    }
+
+    public void Dispose()
+    {
+        form.Invoke(form.Close);
+        thread.Join();
+    }
+}

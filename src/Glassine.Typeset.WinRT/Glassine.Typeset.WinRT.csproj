@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Glassine.Typeset for a WinUI app. Every file is Glassine.Typeset's own but
+    Browser.cs, which is written here against WebView2's WinRT interface.
+
+    The other interface, the managed Microsoft.Web.WebView2.Core.dll, cannot be
+    used in the app. WinUI's own WebView2 brings a native DLL of the same name,
+    and the managed one is built on .NET's COM interop, which Native AOT leaves out.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RootNamespace>Glassine.Typeset</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <WebView2EnableCsWinRTProjection>true</WebView2EnableCsWinRTProjection>
+    <!-- The native DLL is for one processor. The app, which has one, copies it. -->
+    <WebView2EnableCsWinRTProjectionExcludeCoreRef>true</WebView2EnableCsWinRTProjectionExcludeCoreRef>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Glassine.Typeset\*.cs" Exclude="..\Glassine.Typeset\Browser.cs" LinkBase="Shared" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Keep these in step with Glassine.Typeset. -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+    <PackageReference Include="bblanchon.PDFium.Win32" Version="162.0.8230" />
+    <ProjectReference Include="..\Glassine.Core\Glassine.Core.csproj" />
+    <ProjectReference Include="..\Glassine.Markdown\Glassine.Markdown.csproj" />
+    <InternalsVisibleTo Include="Glassine.Typeset.WinRT.Tests" />
+  </ItemGroup>
+
+</Project>

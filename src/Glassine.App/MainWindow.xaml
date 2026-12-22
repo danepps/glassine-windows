@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="Glassine.App.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:model="using:Glassine.Viewer"
+    xmlns:viewing="using:Glassine.App.Viewing">
+
+    <Grid x:Name="Root">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid x:Name="Bar">
+            <MenuBar HorizontalAlignment="Left">
+                <MenuBarItem Title="File" AutomationProperties.AutomationId="FileMenu">
+                    <MenuFlyoutItem Text="Open…" Click="{x:Bind ChooseFile}">
+                        <MenuFlyoutItem.KeyboardAccelerators>
+                            <KeyboardAccelerator Modifiers="Control" Key="O" />
+                        </MenuFlyoutItem.KeyboardAccelerators>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutItem Text="Close" Click="{x:Bind Close}">
+                        <MenuFlyoutItem.KeyboardAccelerators>
+                            <KeyboardAccelerator Modifiers="Control" Key="W" />
+                        </MenuFlyoutItem.KeyboardAccelerators>
+                    </MenuFlyoutItem>
+                </MenuBarItem>
+                <MenuBarItem Title="View" AutomationProperties.AutomationId="ViewMenu">
+                    <ToggleMenuFlyoutItem Text="Sidebar" IsChecked="{x:Bind Model.IsSidebarOpen, Mode=TwoWay}">
+                        <ToggleMenuFlyoutItem.KeyboardAccelerators>
+                            <KeyboardAccelerator Key="F4" />
+                        </ToggleMenuFlyoutItem.KeyboardAccelerators>
+                    </ToggleMenuFlyoutItem>
+                    <MenuFlyoutSeparator />
+                    <!-- 187 and 189 are the + and - of the main keyboard, which VirtualKey has no names for. -->
+                    <MenuFlyoutItem Text="Zoom In" Click="{x:Bind Pages.ZoomIn}" KeyboardAcceleratorTextOverride="Ctrl++">
+                        <MenuFlyoutItem.KeyboardAccelerators>
+                            <KeyboardAccelerator Modifiers="Control" Key="187" />
+                            <KeyboardAccelerator Modifiers="Control,Shift" Key="187" />
+                            <KeyboardAccelerator Modifiers="Control" Key="Add" />
+                        </MenuFlyoutItem.KeyboardAccelerators>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutItem Text="Zoom Out" Click="{x:Bind Pages.ZoomOut}" KeyboardAcceleratorTextOverride="Ctrl+-">
+                        <MenuFlyoutItem.KeyboardAccelerators>
+                            <KeyboardAccelerator Modifiers="Control" Key="189" />
+                            <KeyboardAccelerator Modifiers="Control" Key="Subtract" />
+                        </MenuFlyoutItem.KeyboardAccelerators>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutItem Text="Fit Width" Click="{x:Bind Pages.FitWidth}">
+                        <MenuFlyoutItem.KeyboardAccelerators>
+                            <KeyboardAccelerator Modifiers="Control" Key="Number0" />
+                        </MenuFlyoutItem.KeyboardAccelerators>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutItem Text="Actual Size" Click="{x:Bind Pages.ShowActualSize}">
+                        <MenuFlyoutItem.KeyboardAccelerators>
+                            <KeyboardAccelerator Modifiers="Control" Key="Number1" />
+                        </MenuFlyoutItem.KeyboardAccelerators>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutSeparator />
+                    <RadioMenuFlyoutItem Text="Original Colors" GroupName="Paper" IsChecked="True" Click="{x:Bind UseOriginalColors}" />
+                    <RadioMenuFlyoutItem Text="Black Paper" GroupName="Paper" Click="{x:Bind UseBlackPaper}" />
+                    <RadioMenuFlyoutItem Text="Charcoal Paper" GroupName="Paper" Click="{x:Bind UseCharcoalPaper}" />
+                    <RadioMenuFlyoutItem Text="Gray Paper" GroupName="Paper" Click="{x:Bind UseGrayPaper}" />
+                </MenuBarItem>
+            </MenuBar>
+            <TextBlock Text="{x:Bind Model.Readout, Mode=OneWay}" AutomationProperties.AutomationId="PageReadout"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <TextBlock Text="{x:Bind Model.ZoomText, Mode=OneWay}" AutomationProperties.AutomationId="ZoomReadout"
+                       HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,16,0" />
+        </Grid>
+
+        <SplitView Grid.Row="1" DisplayMode="Inline" OpenPaneLength="260" PaneBackground="Transparent"
+                   IsPaneOpen="{x:Bind Model.IsSidebarOpen, Mode=TwoWay}">
+            <SplitView.Pane>
+                <ListView x:Name="OutlineList" AutomationProperties.AutomationId="Outline" AutomationProperties.Name="Table of Contents"
+                          SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnOutlineClick">
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="model:OutlineRow">
+                            <TextBlock Text="{x:Bind Title}" Margin="{x:Bind viewing:OutlineStyle.Indent(Level)}" TextTrimming="CharacterEllipsis" />
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </SplitView.Pane>
+            <Grid>
+                <viewing:PdfView x:Name="Pages" AutomationProperties.AutomationId="Pages" />
+                <TextBlock Text="{x:Bind Model.Message, Mode=OneWay}" AutomationProperties.AutomationId="Message"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" IsHitTestVisible="False" />
+            </Grid>
+        </SplitView>
+    </Grid>
+</Window>

@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Glassine.App/Glassine.App.csproj" />
+    <Project Path="src/Glassine.Core/Glassine.Core.csproj" />
+    <Project Path="src/Glassine.Markdown/Glassine.Markdown.csproj" />
+    <Project Path="src/Glassine.Pdf/Glassine.Pdf.csproj" />
+    <Project Path="src/Glassine.Typeset.WinRT/Glassine.Typeset.WinRT.csproj" />
+    <Project Path="src/Glassine.Viewer/Glassine.Viewer.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Glassine.App.Automation/Glassine.App.Automation.csproj" />
+    <Project Path="tests/Glassine.App.SmokeTests/Glassine.App.SmokeTests.csproj" />
+    <Project Path="tests/Glassine.Typeset.WinRT.Tests/Glassine.Typeset.WinRT.Tests.csproj" />
+    <Project Path="tests/Glassine.Viewer.Tests/Glassine.Viewer.Tests.csproj" />
+  </Folder>
+</Solution>

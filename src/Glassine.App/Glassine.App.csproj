@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>Glassine</AssemblyName>
+    <RootNamespace>Glassine.App</RootNamespace>
+    <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <UseWinUI>true</UseWinUI>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <!-- Program.cs has its own Main: it starts opening the document before XAML starts. -->
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+  </PropertyGroup>
+
+  <!-- Unpackaged, with everything it needs beside it, unless a build says
+       otherwise: -p:WindowsPackageType=MSIX makes the package. -->
+  <PropertyGroup>
+    <WebView2EnableCsWinRTProjectionExcludeCoreRef Condition="'$(GlassineTypesetter)' == 'managed'">true</WebView2EnableCsWinRTProjectionExcludeCoreRef>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <WindowsPackageType Condition="'$(WindowsPackageType)' == ''">None</WindowsPackageType>
+    <WindowsAppSDKSelfContained Condition="'$(WindowsAppSDKSelfContained)' == ''">true</WindowsAppSDKSelfContained>
+  </PropertyGroup>
+
+  <!-- The parts of the Windows App SDK that are used, not the whole of it,
+       which adds its AI, widget and search DLLs. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Foundation" Version="2.7.2" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="2.7.2" />
+    <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.4.0" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Glassine.Viewer\Glassine.Viewer.csproj" />
+    <ProjectReference Include="..\Glassine.Typeset.WinRT\Glassine.Typeset.WinRT.csproj" Condition="'$(GlassineTypesetter)' != 'managed'" />
+    <ProjectReference Include="..\Glassine.Typeset\Glassine.Typeset.csproj" Condition="'$(GlassineTypesetter)' == 'managed'" />
+  </ItemGroup>
+
+  <!-- The Swift Markdown library and its runtime, as collected by tools/Copy-NativeDependencies.ps1. -->
+  <ItemGroup Condition="'$(GlassineNativeDir)' != ''">
+    <None Include="$(GlassineNativeDir)\*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
