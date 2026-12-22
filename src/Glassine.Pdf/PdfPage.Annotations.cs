@@ -95,6 +95,46 @@ public sealed partial class PdfDocument
         return false;
     }
 
+    private bool authorsRemoved;
+
+    /// <summary>
+    /// Takes the author's name off every annotation in the document, whatever
+    /// its kind, whichever program made it, and even if it is locked. Nothing
+    /// else about them changes, their dates included.
+    /// </summary>
+    /// <remarks>
+    /// It does not look for names elsewhere, such as in the words of a note, in the
+    /// picture of a stamp, or in the document information.
+    /// </remarks>
+    /// <returns>How many annotations had a name.</returns>
+    /// <exception cref="PdfReadOnlyException"/>
+    public int RemoveAuthors()
+    {
+        DemandAnnotationAccess();
+        authorsRemoved = true;
+        int changed = 0;
+        for (int index = 0; index < PageCount; index++)
+        {
+            using (Pdfium.Enter())
+            {
+                nint page = handle.Page(index);
+                int count = NativeMethods.FPDFPage_GetAnnotCount(page);
+                for (int item = 0; item < count; item++)
+                {
+                    using var annotation = OpenAnnotation.At(page, item);
+                    if (!annotation.IsOpen) continue;
+                    if (annotation.ClearAuthor()) changed++;
+                    // These are nearly always in the page's list as well, but need not be.
+                    using var popup = annotation.Linked("Popup\0"u8);
+                    if (popup.IsOpen && popup.ClearAuthor()) changed++;
+                    using var original = annotation.Linked("IRT\0"u8);
+                    if (original.IsOpen && original.ClearAuthor()) changed++;
+                }
+            }
+        }
+        return changed;
+    }
+
     /// <summary>
     /// Every highlight in the document, page by page and in reading order
     /// within a page, with the words it marks.
@@ -120,6 +160,27 @@ internal readonly ref struct OpenAnnotation(nint handle)
     public void Dispose()
     {
         if (Handle != 0) NativeMethods.FPDFPage_CloseAnnot(Handle);
+    }
+
+    public unsafe OpenAnnotation Linked(ReadOnlySpan<byte> key)
+    {
+        fixed (byte* p = key) return new(NativeMethods.FPDFAnnot_GetLinkedAnnot(Handle, p));
+    }
+
+    /// <summary>Null when there is none, or when the same entry means something else: a form field's name, a film's title.</summary>
+    public string? Author =>
+        (PdfAnnotationKind)NativeMethods.FPDFAnnot_GetSubtype(Handle) is PdfAnnotationKind.Widget or PdfAnnotationKind.Screen or PdfAnnotationKind.Movie
+        || String("T\0"u8) is not { Length: > 0 } name ? null : name;
+
+    /// <summary>
+    /// Empties the name, which is as far as PDFium goes; saving removes the
+    /// entry. False when there was no name.
+    /// </summary>
+    public bool ClearAuthor()
+    {
+        if (Author is null) return false;
+        SetString("T\0"u8, "");
+        return true;
     }
 
     public unsafe bool Has(ReadOnlySpan<byte> key)
@@ -266,7 +327,7 @@ public sealed partial class PdfPage
     /// for undo, but for its pop-up and anything only another program knows of.
     /// </summary>
     /// <exception cref="PdfReadOnlyException"/>
-    public unsafe void Remove(PdfAnnotation annotation)
+    public void Remove(PdfAnnotation annotation)
     {
         Demand(annotation);
         using (Pdfium.Enter())
@@ -276,11 +337,8 @@ public sealed partial class PdfPage
             int index = Find(entries, annotation), popup = -1;
             using (var open = OpenAnnotation.At(page, index))
             {
-                fixed (byte* key = "Popup\0"u8)
-                {
-                    using var linked = new OpenAnnotation(NativeMethods.FPDFAnnot_GetLinkedAnnot(open.Handle, key));
-                    if (linked.IsOpen) popup = NativeMethods.FPDFPage_GetAnnotIndex(page, linked.Handle);
-                }
+                using var linked = open.Linked("Popup\0"u8);
+                if (linked.IsOpen) popup = NativeMethods.FPDFPage_GetAnnotIndex(page, linked.Handle);
             }
             foreach (int gone in new[] { index, popup }.Where(at => at >= 0).OrderDescending())
             {
@@ -407,7 +465,7 @@ public sealed partial class PdfPage
         int kind = NativeMethods.FPDFAnnot_GetSubtype(handle);
         return new(entry.Id, Index, Enum.IsDefined((PdfAnnotationKind)kind) ? (PdfAnnotationKind)kind : PdfAnnotationKind.Unknown,
             rect.ToPdfRect(), quads, entry.Color, Opacity(annotation), annotation.String("Contents\0"u8) ?? "",
-            annotation.String("T\0"u8), PdfDate.Parse(annotation.String("M\0"u8)), PdfDate.Parse(annotation.String("CreationDate\0"u8)),
+            annotation.Author, PdfDate.Parse(annotation.String("M\0"u8)), PdfDate.Parse(annotation.String("CreationDate\0"u8)),
             (PdfAnnotationFlags)NativeMethods.FPDFAnnot_GetFlags(handle), annotation.String("NM\0"u8));
     }
 }
