@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Windows.Storage.Pickers;
+using Windows.System;
 
 namespace Glassine.App;
 
@@ -23,6 +24,13 @@ public sealed partial class MainWindow : Window
     {
         this.opener = opener;
         InitializeComponent();
+        // The + and - of the main keyboard, which VirtualKey has no names for,
+        // so XAML cannot say them. Shift, because + is above = on many layouts.
+        const VirtualKey plus = (VirtualKey)187, minus = (VirtualKey)189;
+        ZoomInItem.KeyboardAccelerators.Add(new() { Key = plus, Modifiers = VirtualKeyModifiers.Control });
+        ZoomInItem.KeyboardAccelerators.Add(new() { Key = plus, Modifiers = VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift });
+        ZoomOutItem.KeyboardAccelerators.Add(new() { Key = minus, Modifiers = VirtualKeyModifiers.Control });
+
         Title = Model.WindowTitle;
         AppWindow.Resize(new(1100, 900));
         SystemBackdrop = Probe.Backdrop switch

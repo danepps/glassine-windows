@@ -33,17 +33,13 @@
                         </ToggleMenuFlyoutItem.KeyboardAccelerators>
                     </ToggleMenuFlyoutItem>
                     <MenuFlyoutSeparator />
-                    <!-- 187 and 189 are the + and - of the main keyboard, which VirtualKey has no names for. -->
-                    <MenuFlyoutItem Text="Zoom In" Click="{x:Bind Pages.ZoomIn}" KeyboardAcceleratorTextOverride="Ctrl++">
+                    <MenuFlyoutItem x:Name="ZoomInItem" Text="Zoom In" Click="{x:Bind Pages.ZoomIn}" KeyboardAcceleratorTextOverride="Ctrl++">
                         <MenuFlyoutItem.KeyboardAccelerators>
-                            <KeyboardAccelerator Modifiers="Control" Key="187" />
-                            <KeyboardAccelerator Modifiers="Control,Shift" Key="187" />
                             <KeyboardAccelerator Modifiers="Control" Key="Add" />
                         </MenuFlyoutItem.KeyboardAccelerators>
                     </MenuFlyoutItem>
-                    <MenuFlyoutItem Text="Zoom Out" Click="{x:Bind Pages.ZoomOut}" KeyboardAcceleratorTextOverride="Ctrl+-">
+                    <MenuFlyoutItem x:Name="ZoomOutItem" Text="Zoom Out" Click="{x:Bind Pages.ZoomOut}" KeyboardAcceleratorTextOverride="Ctrl+-">
                         <MenuFlyoutItem.KeyboardAccelerators>
-                            <KeyboardAccelerator Modifiers="Control" Key="189" />
                             <KeyboardAccelerator Modifiers="Control" Key="Subtract" />
                         </MenuFlyoutItem.KeyboardAccelerators>
                     </MenuFlyoutItem>
