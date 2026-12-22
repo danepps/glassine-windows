@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using Glassine.Markdown;
 
 namespace Glassine.Typeset.Tests;
@@ -120,6 +121,13 @@ public sealed partial class FontPages(ITestOutputHelper output)
         return found;
     }
 
+    /// <summary>
+    /// Chromium draws a variable font's letters as procedures (Type 3), and
+    /// PDFium has no name for those. The font's descriptor still has one.
+    /// </summary>
+    private static IEnumerable<string> NamesIn(byte[] pdf) =>
+        Regex.Matches(Encoding.Latin1.GetString(pdf), @"/FontName\s*/[A-Z]{6}\+([^\s/<>\[\]()]+)").Select(match => match.Groups[1].Value).Distinct().Order();
+
     [Fact]
     public async Task Print()
     {
@@ -127,7 +135,7 @@ public sealed partial class FontPages(ITestOutputHelper output)
         Directory.CreateDirectory(folder);
         var report = new StringBuilder("Installed: ").AppendJoin(", ", Candidates.Where(IsInstalled))
             .Append("\nMissing: ").AppendJoin(", ", Candidates.Where(family => !IsInstalled(family)))
-            .Append("\n\n| Style | Fonts | Pages | Heading | Body | Code | Every font, with its characters |\n|---|---|---:|---|---|---|---|\n");
+            .Append("\n\n| Style | Fonts | Pages | Heading | Body | Code | Every font, with its characters | Named in the file |\n|---|---|---:|---|---|---|---|---|\n");
         await using var typesetter = new MarkdownTypesetter(new() { UserDataFolder = TypesetterFixture.NewFolder("fonts") });
 
         foreach (var (style, text) in Proposals)
@@ -148,7 +156,8 @@ public sealed partial class FontPages(ITestOutputHelper output)
                 using var pdf = new PdfReader(result.Pdf);
                 var code = Enumerable.Range(0, pdf.PageCount).First(page => pdf.Text(page).Contains(CodeLine));
                 report.Append($"| {style} | {name} | {result.PageCount} | {pdf.FontName(0, Heading)} | {pdf.FontName(0, Body)} | {pdf.FontName(code, CodeLine)} | ")
-                    .AppendJoin(", ", pdf.FontCounts().OrderByDescending(font => font.Value).Select(font => $"{font.Key} {font.Value}")).Append(" |\n");
+                    .AppendJoin(", ", pdf.FontCounts().OrderByDescending(font => font.Value).Select(font => $"{font.Key} {font.Value}"))
+                    .Append(" | ").AppendJoin(", ", NamesIn(result.Pdf)).Append(" |\n");
             }
         }
         output.WriteLine(report.ToString());

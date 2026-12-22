@@ -1,14 +1,14 @@
 # Prints one sample in every built-in Markdown style, with the fonts it names
 # now and with the Windows fonts proposed for it. For choosing fonts, so it
-# runs only when asked or when the sample changes.
+# runs only when asked.
 name: Font pages
 
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - .github/workflows/font-pages.yml
-      - tests/Glassine.Typeset.Tests/FontPages.cs
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
