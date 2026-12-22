@@ -22,6 +22,7 @@ public sealed class AppSession : IDisposable
     {
         Process = Start(exe, document, settings);
         Window = WaitFor("the window", () => FindWindow());
+        Window.Move(40, 20); // so that all of it is on the screen
         Window.SetForeground();
     }
 
@@ -65,7 +66,7 @@ public sealed class AppSession : IDisposable
     public AutomationElement? Find(string automationId) => Window.FindFirstDescendant(by => by.ByAutomationId(automationId));
 
     /// <summary>What a piece of text in the window says; empty when it is not there.</summary>
-    public string Text(string automationId) => Find(automationId)?.Name ?? "";
+    public string Text(string automationId) => Find(automationId)?.Properties.Name.ValueOrDefault ?? "";
 
     public void WaitForText(string automationId, Func<string, bool> wanted, string what) =>
         WaitFor(what + $" (last: '{Text(automationId)}', message: '{Text("Message")}')", () => wanted(Text(automationId)) ? this : null);

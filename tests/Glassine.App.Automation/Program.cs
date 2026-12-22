@@ -131,9 +131,9 @@ void Memo()
         app.WaitForText("PageReadout", text => text.StartsWith("Page 1 of"), "the memo");
         AppSession.WaitFor("the outline", () => app.OutlineItems().Length > 0 ? app : null);
         Save(app, "08-markdown");
-        Console.WriteLine("outline: " + string.Join(" / ", app.OutlineItems().Select(item => item.Name)));
+        Console.WriteLine("outline: " + string.Join(" / ", app.OutlineItems().Select(item => item.Properties.Name.ValueOrDefault)));
         Console.WriteLine($"browsers: {app.NewBrowsers().Count}");
-        var target = app.OutlineItems().First(item => item.FindFirstDescendant(by => by.ByName("Recommendations")) is not null || item.Name == "Recommendations");
+        var target = app.OutlineItems().First(item => item.FindFirstDescendant(by => by.ByName("Recommendations")) is not null || item.Properties.Name.ValueOrDefault == "Recommendations");
         target.Patterns.Invoke.Pattern.Invoke();
         Save(app, "09-markdown-jumped");
         int code = app.Quit();

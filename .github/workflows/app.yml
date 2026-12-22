@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   SWIFT: 6.4.4
 
@@ -150,6 +154,52 @@ jobs:
           name: measured
           path: artifacts/measured
           retention-days: 7
+
+  # The package, with a placeholder identity. It is signed only to prove that it
+  # installs and runs, with a certificate made here and gone with the machine.
+  package:
+    needs: native
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      GlassineNativeDir: ${{ github.workspace }}\artifacts\native
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 11.0.x
+      - uses: actions/download-artifact@v7
+        with:
+          name: native-x64
+          path: artifacts/native
+      - name: Build the package
+        run: |
+          dotnet publish src/Glassine.App -c Release -r win-x64 -p:Platform=x64 -p:PublishAot=true -p:WindowsPackageType=MSIX -p:WindowsAppSDKSelfContained=false -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false -p:AppxBundle=Never "-p:AppxPackageDir=$PWD\artifacts\msix\"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-ChildItem artifacts/msix -Recurse -File | Format-Table Length, Name
+          $package = Get-ChildItem artifacts/msix -Recurse -Filter Glassine*.msix | Select-Object -First 1
+          "PACKAGE=$($package.FullName)" >> $env:GITHUB_ENV
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead($package.FullName)
+          $zip.Entries | Sort-Object Length -Descending | Select-Object -First 40 | ForEach-Object { '{0,14:N0} {1,14:N0}  {2}' -f $_.Length, $_.CompressedLength, $_.FullName }
+          $reader = [IO.StreamReader]::new($zip.GetEntry('AppxManifest.xml').Open()); $reader.ReadToEnd(); $zip.Dispose()
+      - name: Install and run it
+        run: |
+          $certificate = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Placeholder' -CertStoreLocation Cert:\LocalMachine\My
+          $store = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPeople', 'LocalMachine'); $store.Open('ReadWrite'); $store.Add($certificate); $store.Close()
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Select-Object -Last 1
+          & $signtool sign /fd SHA256 /sm /s My /sha1 $certificate.Thumbprint $env:PACKAGE | Select-Object -Last 2
+          foreach ($name in 'Microsoft.WindowsAppRuntime.2', 'Microsoft.WindowsAppRuntime.Main.2', 'Microsoft.WindowsAppRuntime.Singleton.2', 'Microsoft.WindowsAppRuntime.DDLM.2') {
+            Add-AppxPackage "$HOME/.nuget/packages/microsoft.windowsappsdk.runtime/2.7.2/tools/MSIX/win10-x64/$name.msix"
+          }
+          Add-AppxPackage $env:PACKAGE
+          $installed = Get-AppxPackage Placeholder.Glassine
+          Start-Process "shell:AppsFolder\$($installed.PackageFamilyName)!App"
+          Start-Sleep 8
+          $running = Get-Process Glassine -ErrorAction SilentlyContinue
+          if (-not $running) { throw 'The installed app is not running.' }
+          "Running: window '$($running.MainWindowTitle)'"
+          $running | Stop-Process
 
   managed-probe:
     needs: native
