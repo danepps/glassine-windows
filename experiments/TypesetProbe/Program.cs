@@ -209,20 +209,29 @@ internal sealed partial class Probe(string folder, JsonSerializerOptions json)
             using var listener = new LocalListener();
             var hostile = memo.Html.Replace("<body>", "<body>" + Fixture.RawHostile).Replace("https://tracker.invalid", listener.Address);
             var open = Regex.Replace(hostile, "<meta http-equiv=\"Content-Security-Policy\"[^>]*>", "");
-            foreach (var (name, html, refuse) in new[]
-                     { ("csp", hostile, false), ("csp_refuse", hostile, true), ("noCsp_control", open, false), ("noCsp_refuse", open, true) })
+            var asRendered = memo.Html.Replace("https://tracker.invalid", listener.Address).Replace("https://example.com", listener.Address);
+            // A browser that can resolve nothing, not even an address written as numbers.
+            var sealedOff = await Typesetter.CreateAsync(At("../webview-data-sealed"), "--host-resolver-rules=\"MAP * ~NOTFOUND\"");
+            foreach (var (name, html, refuse, view) in new[]
+                     {
+                         ("asRendered", asRendered, false, setter), ("csp", hostile, false, setter), ("csp_refuse", hostile, true, setter),
+                         ("noCsp_control", open, false, setter), ("noCsp_refuse", open, true, setter),
+                         ("noCsp_noResolver", open, false, sealedOff), ("noCsp_refuse_noResolver", open, true, sealedOff),
+                     })
             {
                 listener.Take();
-                setter.RefuseRequests = refuse;
-                await setter.LoadAsync(html);
+                view.RefuseRequests = refuse;
+                await view.LoadAsync(html);
+                await view.PrintAsync(At("network-scratch.pdf"));
                 await Task.Delay(2500);
                 r[name] = new JsonObject
                 {
                     ["connections"] = new JsonArray([.. listener.Take().Select(h => (JsonNode)h)]),
-                    ["cancelled"] = setter.Requests.Count(q => q.Contains("cancelled")),
+                    ["cancelled"] = view.Requests.Count(q => q.Contains("cancelled")),
                 };
             }
             setter.RefuseRequests = false;
+            sealedOff.Close();
         });
 
         // The Mac's print is 1.25 CSS pixels to the point; Chromium's is 4/3. This
@@ -236,6 +245,31 @@ internal sealed partial class Probe(string folder, JsonSerializerOptions json)
             r["fonts"] = Analysis.Fonts(pdf);
             r["stranded"] = Analysis.Stranded(pdf, memo.Headings);
             r["links"] = Analysis.Links(pdf, memo.Headings);
+
+            // The continuous page at the same scale: 612 pt is then 765 pixels wide.
+            var tall = Render(Fixture.Memo(), MarkdownLayout.Continuous);
+            setter.SetWidth(765);
+            await setter.LoadAsync(tall.Html);
+            var measured = await setter.EvalAsync(Metrics);
+            await setter.PrintAsync(At("mac-scale-continuous.pdf"), 612, Math.Ceiling(measured!["scroll"]!.GetValue<double>() * 0.8) + 2, 0, 0.8 / 0.75);
+            setter.SetWidth(816);
+            using var one = new PdfFile(At("mac-scale-continuous.pdf"));
+            var node = Analysis.Pages(one);
+            node["measure"] = measured.DeepClone();
+            Analysis.End(one, "volume is missing", node, At("mac-scale-continuous-foot.png"));
+            r["continuous"] = node;
+        });
+
+        // A collapsed table's outer border straddles its box, and the page clips the outer half.
+        await Step("tableEdges", async r =>
+        {
+            foreach (var (name, css) in new[] { ("asShipped", ""), ("onePixelNarrower", "table { width: calc(100% - 1px); margin-left: 0.5px; }") })
+            {
+                await setter.LoadAsync(memo.Html.Replace("</head>", $"<style>{css}</style></head>"));
+                await setter.PrintAsync(At($"table-{name}.pdf"));
+                using var pdf = new PdfFile(At($"table-{name}.pdf"));
+                r[name] = Analysis.TableEdges(pdf, 4);
+            }
         });
 
         await Step("halfInchMargins", async r =>

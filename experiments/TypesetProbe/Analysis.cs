@@ -132,6 +132,26 @@ internal static partial class Analysis
         };
     }
 
+    /// <summary>
+    /// Darkest shade each outer border of the table reaches on a page that is all
+    /// table, sampled down (or across) its length. 208 is the rule's own grey, 255 is nothing.
+    /// </summary>
+    public static JsonObject TableEdges(PdfFile pdf, int pageIndex)
+    {
+        using var page = pdf.Page(pageIndex);
+        var (pixels, width, height) = page.Tile(0, page.Height, 4);
+        int Median(IEnumerable<int> shades) { var all = shades.Order().ToList(); return all[all.Count / 2]; }
+        int Shade(int x, int y) => pixels[(y * width + x) * 4];
+        int Column(double left, double right) => Enumerable.Range((int)(left * 4), (int)((right - left) * 4))
+            .Min(x => Median(Enumerable.Range(120 * 4, 500 * 4).Select(y => Shade(x, y))));
+        var rows = Enumerable.Range(0, height).Where(y => Median(Enumerable.Range(80 * 4, 440 * 4).Select(x => Shade(x, y))) < 230).ToList();
+        return new()
+        {
+            ["leftShade"] = Column(70, 74), ["rightShade"] = Column(538, 542),
+            ["firstRulePt"] = rows.Count > 0 ? rows[0] / 4.0 : null, ["lastRulePt"] = rows.Count > 0 ? rows[^1] / 4.0 : null,
+        };
+    }
+
     public static JsonArray CharactersPerPage(PdfFile pdf) =>
         new([.. Enumerable.Range(0, pdf.PageCount).Select(i => { using var p = pdf.Page(i); return (JsonNode)p.Text().Length; })]);
 

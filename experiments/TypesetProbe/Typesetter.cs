@@ -39,10 +39,11 @@ internal sealed class Typesetter
         View = controller.CoreWebView2;
     }
 
-    public static async Task<Typesetter> CreateAsync(string dataFolder)
+    public static async Task<Typesetter> CreateAsync(string dataFolder, string? browserArguments = null)
     {
         var clock = Stopwatch.StartNew();
-        var environment = await CoreWebView2Environment.CreateAsync(null, dataFolder);
+        var environment = await CoreWebView2Environment.CreateAsync(null, dataFolder,
+            new CoreWebView2EnvironmentOptions(browserArguments));
         var environmentMs = clock.Elapsed.TotalMilliseconds;
         clock.Restart();
         var controller = await environment.CreateCoreWebView2ControllerAsync(MessageOnly).WaitAsync(Limit);
@@ -166,6 +167,9 @@ internal sealed class Typesetter
         });
         return Convert.FromBase64String(result!["data"]!.GetValue<string>());
     }
+
+    /// <summary>The width, in CSS pixels, that a height measurement is taken at.</summary>
+    public void SetWidth(int pixels) => controller.Bounds = new Rectangle(0, 0, pixels, 1056);
 
     public void Close() => controller.Close();
 }
