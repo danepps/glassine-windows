@@ -31,7 +31,8 @@ internal sealed partial class MessageLoop : SynchronizationContext
 
     /// <summary>
     /// A message-only window for the browser to live in, which can never be on
-    /// screen. It goes when the thread does.
+    /// screen. It goes when the thread does. Do not give WebView2 HWND_MESSAGE
+    /// itself as the parent: it then opens a visible window on the desktop.
     /// </summary>
     public nint HostWindow { get; private set; }
 
