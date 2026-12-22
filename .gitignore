@@ -1,0 +1,13 @@
+bin/
+obj/
+.vs/
+*.user
+*.suo
+AppPackages/
+BundleArtifacts/
+packages/
+.build/
+*.pfx
+*.p12
+.DS_Store
+Thumbs.db
