@@ -27,7 +27,7 @@ public sealed class AppSession : IDisposable
 
     private Window? FindWindow()
     {
-        if (Process.HasExited) throw new InvalidOperationException($"The app ended with code 0x{Process.ExitCode:X8} before showing a window.");
+        if (Process.HasExited) throw new InvalidOperationException($"The app ended with code 0x{Process.ExitCode:X8} before showing a window.\n{Errors()}");
         Process.Refresh();
         return Process.MainWindowHandle is var handle and not 0 ? automation.FromHandle(handle).AsWindow() : null;
     }
@@ -38,8 +38,17 @@ public sealed class AppSession : IDisposable
     {
         var start = new ProcessStartInfo(exe) { UseShellExecute = false };
         if (document is not null) start.ArgumentList.Add(document);
+        start.Environment["GLASSINE_ERRORS"] = Path.Combine(Path.GetTempPath(), "glassine-errors.txt");
+        File.Delete(start.Environment["GLASSINE_ERRORS"]!);
         foreach (var (name, value) in settings ?? new Dictionary<string, string>()) start.Environment["GLASSINE_" + name] = value;
         return Process.Start(start)!;
+    }
+
+    /// <summary>What the app last started wrote of its errors.</summary>
+    public static string Errors()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "glassine-errors.txt");
+        return File.Exists(path) ? File.ReadAllText(path) : "It recorded no errors.";
     }
 
     public static T WaitFor<T>(string what, Func<T?> look, TimeSpan? limit = null) where T : class
@@ -50,7 +59,7 @@ public sealed class AppSession : IDisposable
             if (look() is { } found) return found;
             Thread.Sleep(50);
         }
-        throw new TimeoutException($"Waited too long for {what}.");
+        throw new TimeoutException($"Waited too long for {what}.\n{Errors()}");
     }
 
     public AutomationElement? Find(string automationId) => Window.FindFirstDescendant(by => by.ByAutomationId(automationId));

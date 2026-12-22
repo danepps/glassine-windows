@@ -19,6 +19,7 @@ public static partial class Program
     private static void Main(string[] args)
     {
         LaunchTimeline.Mark("main");
+        ErrorLog.Start();
         var opener = new DocumentOpener();
         // Opened alongside XAML's start rather than after it.
         var first = args is [var path, ..] ? opener.Start(Path.GetFullPath(path)) : null;

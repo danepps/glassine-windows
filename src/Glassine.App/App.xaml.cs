@@ -15,6 +15,7 @@ public partial class App : Application
     {
         this.opener = opener;
         this.first = first;
+        ErrorLog.Watch(this);
         InitializeComponent();
         LaunchTimeline.Mark("app");
     }

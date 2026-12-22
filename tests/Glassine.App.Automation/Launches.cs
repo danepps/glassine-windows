@@ -48,8 +48,8 @@ public static partial class Launches
             nint handle = 0;
             while (window is null || document is not null && page is null)
             {
-                if (Stopwatch.GetElapsedTime(start) > AppSession.Patience || process.HasExited)
-                    throw new TimeoutException($"The launch never showed {(window is null ? "a window" : "its page")}. Exited: {process.HasExited}");
+                if (Stopwatch.GetElapsedTime(start) > TimeSpan.FromSeconds(25) || process.HasExited)
+                    throw new TimeoutException($"The launch never showed {(window is null ? "a window" : "its page")}. Exited: {process.HasExited}\n{AppSession.Errors()}");
                 if (handle == 0 && (handle = VisibleWindow(process.Id)) == 0)
                 {
                     Thread.Sleep(1);
@@ -66,7 +66,7 @@ public static partial class Launches
                     if (page is null && Screen.Near(pixel, SamplePdf.Swatches[0], 6)) page = now;
                 }
             }
-            AppSession.WaitFor("the timeline", () => File.Exists(timeline) ? timeline : null);
+            AppSession.WaitFor("the timeline", () => File.Exists(timeline) ? timeline : null, TimeSpan.FromSeconds(10));
             return new(window.Value, page, JsonSerializer.Deserialize<Dictionary<string, double>>(File.ReadAllText(timeline))!);
         }
         finally

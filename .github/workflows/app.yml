@@ -45,10 +45,10 @@ jobs:
           path: artifacts/native
           retention-days: 5
 
-  app:
+  rules:
     needs: native
     runs-on: windows-latest
-    timeout-minutes: 75
+    timeout-minutes: 45
     env:
       GlassineNativeDir: ${{ github.workspace }}\artifacts\native
     steps:
@@ -60,14 +60,6 @@ jobs:
         with:
           name: native-x64
           path: artifacts/native
-      - name: About this machine
-        run: |
-          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber | Format-List
-          Get-CimInstance Win32_VideoController | Select-Object Name, CurrentHorizontalResolution, CurrentVerticalResolution, CurrentRefreshRate | Format-List
-          Get-CimInstance Win32_Processor | Select-Object Name, NumberOfLogicalProcessors | Format-List
-          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "$_" }
-          Get-CimInstance Win32_VideoController | Select-Object CurrentHorizontalResolution, CurrentVerticalResolution | Format-List
-
       - name: Test the viewer's rules
         run: dotnet test tests/Glassine.Viewer.Tests
       - name: Test the typesetter as the app uses it
@@ -75,61 +67,112 @@ jobs:
         timeout-minutes: 10
         run: dotnet test tests/Glassine.Typeset.WinRT.Tests --blame-hang-timeout 4m --blame-hang-dump-type none
 
-      - name: Publish each way
-        if: always()
-        run: ./tools/Publish-App.ps1 -Variants framework, trimmed, aot, aot-framework -Destination artifacts/app
-      - name: Publish with the other typesetter
-        if: always()
-        run: ./tools/Publish-App.ps1 -Variants trimmed, aot -Destination artifacts/managed -Extra '-p:GlassineTypesetter=managed'
-
-      - name: Install the Windows App Runtime
-        if: always()
+  # The app at work: driven by keyboard, mouse and accessibility tree, and photographed.
+  app:
+    needs: native
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      GlassineNativeDir: ${{ github.workspace }}\artifacts\native
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 11.0.x
+      - uses: actions/download-artifact@v7
+        with:
+          name: native-x64
+          path: artifacts/native
+      - name: Set up the desktop
         run: |
-          foreach ($name in 'Microsoft.WindowsAppRuntime.2', 'Microsoft.WindowsAppRuntime.Main.2', 'Microsoft.WindowsAppRuntime.Singleton.2', 'Microsoft.WindowsAppRuntime.DDLM.2') {
-            Add-AppxPackage "$HOME/.nuget/packages/microsoft.windowsappsdk.runtime/2.7.2/tools/MSIX/win10-x64/$name.msix"
-          }
-          Get-AppxPackage *WindowsAppRuntime* | Format-Table Name, Version
-
-      - name: Build the harness
-        if: always()
-        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
           dotnet build tests/Glassine.App.SmokeTests -c Release
           "HARNESS=$PWD\tests\Glassine.App.Automation\bin\Release\net11.0-windows\Glassine.App.Automation.exe" >> $env:GITHUB_ENV
-      - name: Photograph
-        if: always()
-        timeout-minutes: 10
-        run: |
-          foreach ($build in 'trimmed', 'aot') { "== $build"; & $env:HARNESS shots artifacts/app/$build/Glassine.exe artifacts/shots/$build }
-          foreach ($build in 'trimmed', 'aot') { "== managed $build"; & $env:HARNESS memo artifacts/managed/$build/Glassine.exe artifacts/shots/managed-$build }
-          "== backdrops"; & $env:HARNESS backdrops artifacts/app/trimmed/Glassine.exe artifacts/shots/backdrops
+      - run: ./tools/Publish-App.ps1 -Variants aot, trimmed -Destination artifacts/app
       - name: Smoke tests
-        if: always()
         timeout-minutes: 10
         env:
           GLASSINE_APP: ${{ github.workspace }}\artifacts\app\aot\Glassine.exe
         run: dotnet test tests/Glassine.App.SmokeTests -c Release --no-build --logger "console;verbosity=normal"
-      - name: Scroll
+      - name: Photograph
         if: always()
         timeout-minutes: 10
-        run: foreach ($build in 'trimmed', 'aot') { & $env:HARNESS scroll artifacts/app/$build/Glassine.exe $build artifacts/measured }
+        run: |
+          foreach ($build in 'aot', 'trimmed') { "== $build"; & $env:HARNESS shots artifacts/app/$build/Glassine.exe artifacts/shots/$build }
+          "== backdrops"; & $env:HARNESS backdrops artifacts/app/aot/Glassine.exe artifacts/shots/backdrops
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: shots
+          path: artifacts/shots
+          retention-days: 7
+
+  # A shared virtual machine without a graphics card: good for comparing builds
+  # with each other, not for saying how fast the app is.
+  measure:
+    needs: native
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      GlassineNativeDir: ${{ github.workspace }}\artifacts\native
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 11.0.x
+      - uses: actions/download-artifact@v7
+        with:
+          name: native-x64
+          path: artifacts/native
+      - name: Set up the desktop
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          dotnet build tests/Glassine.App.SmokeTests -c Release
+          "HARNESS=$PWD\tests\Glassine.App.Automation\bin\Release\net11.0-windows\Glassine.App.Automation.exe" >> $env:GITHUB_ENV
+      - run: ./tools/Publish-App.ps1 -Variants framework, trimmed, aot, aot-framework -Destination artifacts/app
+      - name: Install the Windows App Runtime
+        run: |
+          foreach ($name in 'Microsoft.WindowsAppRuntime.2', 'Microsoft.WindowsAppRuntime.Main.2', 'Microsoft.WindowsAppRuntime.Singleton.2', 'Microsoft.WindowsAppRuntime.DDLM.2') {
+            Add-AppxPackage "$HOME/.nuget/packages/microsoft.windowsappsdk.runtime/2.7.2/tools/MSIX/win10-x64/$name.msix"
+          }
+          Get-AppxPackage *WindowsAppRuntime* | Format-Table Name, Version, Architecture
+      - name: Scroll
+        timeout-minutes: 10
+        run: foreach ($build in 'aot', 'trimmed') { & $env:HARNESS scroll artifacts/app/$build/Glassine.exe $build artifacts/measured }
       - name: Time launches
         if: always()
         timeout-minutes: 20
         run: |
           foreach ($build in 'framework', 'trimmed', 'aot', 'aot-framework') { & $env:HARNESS measure artifacts/app/$build/Glassine.exe $build artifacts/measured }
-      - name: What Windows recorded about crashes
-        if: always()
-        run: Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error', '.NET Runtime', 'Windows Error Reporting' } -MaxEvents 12 -ErrorAction SilentlyContinue | Format-List TimeCreated, ProviderName, Message
-
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: results
-          path: |
-            artifacts/shots
-            artifacts/measured
-            artifacts/logs
+          name: measured
+          path: artifacts/measured
           retention-days: 7
+
+  managed-probe:
+    needs: native
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      GlassineNativeDir: ${{ github.workspace }}\artifacts\native
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 11.0.x
+      - uses: actions/download-artifact@v7
+        with:
+          name: native-x64
+          path: artifacts/native
+      - name: Set up the desktop
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          dotnet build tests/Glassine.App.SmokeTests -c Release
+          "HARNESS=$PWD\tests\Glassine.App.Automation\bin\Release\net11.0-windows\Glassine.App.Automation.exe" >> $env:GITHUB_ENV
+      - run: ./tools/Publish-App.ps1 -Variants trimmed, aot -Destination artifacts/managed -Extra '-p:GlassineTypesetter=managed'
+      - run: foreach ($build in 'trimmed', 'aot') { "== managed $build"; & $env:HARNESS memo artifacts/managed/$build/Glassine.exe artifacts/shots/managed-$build }
 
   arm64:
     runs-on: windows-latest
