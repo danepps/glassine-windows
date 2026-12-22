@@ -1,8 +1,10 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Glassine.Core/Glassine.Core.csproj" />
     <Project Path="src/Glassine.Markdown/Glassine.Markdown.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Glassine.Core.Tests/Glassine.Core.Tests.csproj" />
     <Project Path="tests/Glassine.Markdown.Tests/Glassine.Markdown.Tests.csproj" />
   </Folder>
 </Solution>
