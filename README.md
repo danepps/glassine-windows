@@ -39,5 +39,8 @@ macOS (zsh), for working on the library without a PC:
   needs neither Swift nor a PC: `dotnet test tests/Glassine.Core.Tests`.
 - `tests/Glassine.Core.Tests`: the Mac's tests for them, less those that need its
   PDF view, and more for where C# differs from Swift.
+- `src/Glassine.Pdf`: PDF documents, on PDFium: pages, text, search, links,
+  annotations and saving.
+- `tests/Glassine.Pdf.Tests`: its tests, with PDFs made for them.
 - `tools/Copy-NativeDependencies.ps1`: collects the DLLs `GlassineMarkdownC.dll`
   needs at run time, for shipping.

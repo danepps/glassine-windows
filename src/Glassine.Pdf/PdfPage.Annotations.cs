@@ -1,0 +1,425 @@
+using System.Runtime.InteropServices;
+using Glassine.Core;
+
+namespace Glassine.Pdf;
+
+/// <summary>Whether annotations may be added and changed, or why not.</summary>
+public enum PdfAnnotationAccess
+{
+    Allowed,
+
+    /// <summary>
+    /// Encrypted: read-only as on the Mac, whatever password opened it and
+    /// whatever it permits.
+    /// </summary>
+    Encrypted,
+
+    /// <summary>The document does not permit annotations.</summary>
+    NotPermitted,
+
+    /// <summary>It is signed, or has a place for a signature. Rewriting it could break the signature.</summary>
+    HasSignature,
+}
+
+public sealed partial class PdfDocument
+{
+    private const int SignatureField = 7;
+
+    private readonly Lazy<PdfAnnotationAccess> access;
+
+    /// <summary>
+    /// The annotations of each page that has been asked for them, in the order
+    /// of the page's own list. With the gate held.
+    /// </summary>
+    internal Dictionary<int, List<AnnotationEntry>> Annotations { get; } = [];
+
+    private int lastAnnotationId;
+
+    internal int NextAnnotationId() => ++lastAnnotationId;
+
+    public PdfAnnotationAccess AnnotationAccess => access.Value;
+
+    /// <exception cref="PdfReadOnlyException"/>
+    internal void DemandAnnotationAccess()
+    {
+        if (AnnotationAccess == PdfAnnotationAccess.Allowed) return;
+        throw new PdfReadOnlyException(AnnotationAccess switch
+        {
+            PdfAnnotationAccess.HasSignature => "PDFs with signature fields are read-only to protect their signatures.",
+            PdfAnnotationAccess.Encrypted => "Encrypted PDFs are read-only.",
+            _ => "This PDF does not permit annotations.",
+        });
+    }
+
+    private PdfAnnotationAccess ReadAnnotationAccess()
+    {
+        if (IsEncrypted) return PdfAnnotationAccess.Encrypted;
+        if (!Permissions.HasFlag(PdfPermissions.Annotate)) return PdfAnnotationAccess.NotPermitted;
+        return HasSignature() ? PdfAnnotationAccess.HasSignature : PdfAnnotationAccess.Allowed;
+    }
+
+    /// <remarks>
+    /// PDFium counts only the signature fields at the top of the form, and does
+    /// not tell the rest of the form apart. So: a signature that has been made
+    /// is found by the byte range it covers, which cannot be compressed; a
+    /// field that inherits its type is found by where it is on a page. An
+    /// unsigned field that is both nested and on no page is missed.
+    /// </remarks>
+    private bool HasSignature()
+    {
+        bool hasForm;
+        using (Pdfium.Enter())
+        {
+            if (NativeMethods.FPDF_GetSignatureCount(handle.Document) > 0) return true;
+            hasForm = NativeMethods.FPDF_GetFormType(handle.Document) != 0;
+        }
+        if (handle.Bytes.AsSpan().IndexOf("/ByteRange"u8) >= 0) return true;
+        if (!hasForm) return false;
+
+        // On a copy, so that saving this one does not have every page to write.
+        using var copy = handle.Reopen();
+        for (int index = 0; index < PageCount; index++)
+        {
+            using (Pdfium.Enter())
+            {
+                nint page = copy.Page(index), form = copy.Form;
+                if (form == 0) return false;
+                for (int item = 0; item < NativeMethods.FPDFPage_GetAnnotCount(page); item++)
+                {
+                    using var annotation = OpenAnnotation.At(page, item);
+                    if (annotation.IsOpen && NativeMethods.FPDFAnnot_GetSubtype(annotation.Handle) == (int)PdfAnnotationKind.Widget
+                        && NativeMethods.FPDFAnnot_GetFormFieldType(form, annotation.Handle) == SignatureField) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Every highlight in the document, page by page and in reading order
+    /// within a page, with the words it marks.
+    /// </summary>
+    public IReadOnlyList<PdfHighlight> ReadHighlights() => [.. pages.SelectMany(page => page.ReadHighlights())];
+}
+
+/// <param name="Color">
+/// Kept here because PDFium will not give the colour of an annotation that has
+/// an appearance, as nearly all have once saved.
+/// </param>
+internal readonly record struct AnnotationEntry(int Id, PdfColor? Color);
+
+/// <summary>An annotation handle, closed with the block that uses it.</summary>
+internal readonly ref struct OpenAnnotation(nint handle)
+{
+    public nint Handle { get; } = handle;
+
+    public bool IsOpen => Handle != 0;
+
+    public static OpenAnnotation At(nint page, int index) => new(NativeMethods.FPDFPage_GetAnnot(page, index));
+
+    public void Dispose()
+    {
+        if (Handle != 0) NativeMethods.FPDFPage_CloseAnnot(Handle);
+    }
+
+    public unsafe bool Has(ReadOnlySpan<byte> key)
+    {
+        fixed (byte* p = key) return NativeMethods.FPDFAnnot_HasKey(Handle, p) != 0;
+    }
+
+    public unsafe string? String(ReadOnlySpan<byte> key)
+    {
+        if (!Has(key)) return null;
+        nint annotation = Handle;
+        fixed (byte* p = key)
+        {
+            byte* name = p;
+            return Pdfium.ReadUtf16((buffer, length) => NativeMethods.FPDFAnnot_GetStringValue(annotation, name, buffer, length)) ?? "";
+        }
+    }
+
+    public unsafe void SetString(ReadOnlySpan<byte> key, string value)
+    {
+        fixed (byte* p = key)
+        fixed (char* text = value)
+        {
+            if (NativeMethods.FPDFAnnot_SetStringValue(Handle, p, text) == 0) throw new PdfException("The annotation could not be changed.");
+        }
+    }
+}
+
+public sealed partial class PdfPage
+{
+    private const int NormalAppearance = 0, MainColor = 0;
+
+    /// <summary>All of the page's annotations in drawing order, links and form fields among them.</summary>
+    public IReadOnlyList<PdfAnnotation> ReadAnnotations()
+    {
+        using (Pdfium.Enter())
+        {
+            nint page = document.Handle.Page(Index);
+            var entries = Entries(page);
+            var found = new List<PdfAnnotation>(entries.Count);
+            for (int index = 0; index < entries.Count; index++)
+            {
+                using var annotation = OpenAnnotation.At(page, index);
+                // The list can hold something that is not an annotation.
+                if (annotation.IsOpen) found.Add(Read(annotation, entries[index]));
+            }
+            return found;
+        }
+    }
+
+    /// <summary>The page's highlights in reading order, with the words they mark.</summary>
+    /// <remarks>Text order keeps columns together; position decides on a page without text.</remarks>
+    public IReadOnlyList<PdfHighlight> ReadHighlights()
+    {
+        var highlights = ReadAnnotations().Where(annotation => annotation.Kind == PdfAnnotationKind.Highlight).ToList();
+        if (highlights.Count == 0) return [];
+        var text = Text;
+        return [.. highlights
+            .Select(annotation =>
+            {
+                var (words, start) = text.TextUnder(annotation.Rects);
+                return new PdfHighlight(annotation, words, start);
+            })
+            .OrderBy(highlight => highlight.Start ?? int.MaxValue)
+            .ThenByDescending(highlight => highlight.Annotation.Bounds.MaxY)
+            .ThenBy(highlight => highlight.Annotation.Bounds.MinX)];
+    }
+
+    /// <summary>The document and the annotation both allow a change.</summary>
+    public bool CanEdit(PdfAnnotation annotation) =>
+        document.AnnotationAccess == PdfAnnotationAccess.Allowed && annotation.IsUnlocked
+        && annotation.Kind is not (PdfAnnotationKind.Link or PdfAnnotationKind.Widget or PdfAnnotationKind.Popup);
+
+    /// <summary>
+    /// Marks a range of the page's text, one quad to a printed line. Null when
+    /// the range has nothing to mark. A scan's picture is never marked.
+    /// </summary>
+    public PdfAnnotation? AddMarkup(PdfAnnotationKind kind, TextRange range, PdfColor color,
+        string? note = null, string? author = null, DateTimeOffset? modified = null)
+    {
+        PdfRect[] rects = [.. Text.LinesIn(range).Select(line => line.Bounds).Where(rect => !rect.IsEmpty)];
+        return rects.Length == 0 ? null : AddMarkup(new PdfMarkup(kind, rects, color, note, author, modified));
+    }
+
+    /// <exception cref="PdfReadOnlyException"/>
+    public unsafe PdfAnnotation AddMarkup(PdfMarkup markup)
+    {
+        if (markup.Kind is not (PdfAnnotationKind.Highlight or PdfAnnotationKind.Underline
+            or PdfAnnotationKind.Squiggly or PdfAnnotationKind.StrikeOut))
+            throw new ArgumentException("Only text markup can be added.", nameof(markup));
+        if (markup.Rects.Count == 0 || markup.Rects.Any(rect => rect.IsEmpty))
+            throw new ArgumentException("The markup has nothing to mark.", nameof(markup));
+        document.DemandAnnotationAccess();
+
+        using (Pdfium.Enter())
+        {
+            nint page = document.Handle.Page(Index);
+            var entries = Entries(page);
+            using var annotation = new OpenAnnotation(NativeMethods.FPDFPage_CreateAnnot(page, (int)markup.Kind));
+            if (!annotation.IsOpen) throw new PdfException("The annotation could not be added.");
+            var entry = new AnnotationEntry(document.NextAnnotationId(), markup.Color);
+            entries.Add(entry);
+
+            var bounds = markup.Rects.Union().ToNative();
+            Check(NativeMethods.FPDFAnnot_SetRect(annotation.Handle, &bounds));
+            foreach (var rect in markup.Rects)
+            {
+                var quad = new PdfQuad(rect).ToNative();
+                Check(NativeMethods.FPDFAnnot_AppendAttachmentPoints(annotation.Handle, &quad));
+            }
+            Check(NativeMethods.FPDFAnnot_SetFlags(annotation.Handle, (int)markup.Flags));
+            if (!string.IsNullOrEmpty(markup.Note)) annotation.SetString("Contents\0"u8, markup.Note);
+            if (!string.IsNullOrEmpty(markup.Author)) annotation.SetString("T\0"u8, markup.Author);
+            annotation.SetString("M\0"u8, PdfDate.Format(markup.Modified ?? DateTimeOffset.Now));
+            Paint(page, annotation, markup.Color, markup.Opacity);
+            return Read(annotation, entry);
+        }
+    }
+
+    /// <summary>Changes the colour of text markup, whichever program made it, and draws it afresh.</summary>
+    /// <exception cref="PdfReadOnlyException"/>
+    public PdfAnnotation SetColor(PdfAnnotation markup, PdfColor color, DateTimeOffset? modified = null)
+    {
+        if (!markup.IsTextMarkup) throw new ArgumentException("Only text markup can be recoloured.", nameof(markup));
+        return Change(markup, modified, (page, annotation, entry) =>
+        {
+            Paint(page, annotation, color, Opacity(annotation));
+            return entry with { Color = color };
+        });
+    }
+
+    /// <summary>Changes an annotation's note. Spaces around it are dropped, and an empty one removes it.</summary>
+    /// <exception cref="PdfReadOnlyException"/>
+    public PdfAnnotation SetNote(PdfAnnotation annotation, string note, DateTimeOffset? modified = null) =>
+        Change(annotation, modified, (_, open, entry) =>
+        {
+            open.SetString("Contents\0"u8, note.Trim());
+            return entry;
+        });
+
+    /// <summary>
+    /// Deletes an annotation, and the pop-up window that belongs to it.
+    /// <see cref="PdfMarkup.From"/> on the annotation given here makes it again
+    /// for undo, but for its pop-up and anything only another program knows of.
+    /// </summary>
+    /// <exception cref="PdfReadOnlyException"/>
+    public unsafe void Remove(PdfAnnotation annotation)
+    {
+        Demand(annotation);
+        using (Pdfium.Enter())
+        {
+            nint page = document.Handle.Page(Index);
+            var entries = Entries(page);
+            int index = Find(entries, annotation), popup = -1;
+            using (var open = OpenAnnotation.At(page, index))
+            {
+                fixed (byte* key = "Popup\0"u8)
+                {
+                    using var linked = new OpenAnnotation(NativeMethods.FPDFAnnot_GetLinkedAnnot(open.Handle, key));
+                    if (linked.IsOpen) popup = NativeMethods.FPDFPage_GetAnnotIndex(page, linked.Handle);
+                }
+            }
+            foreach (int gone in new[] { index, popup }.Where(at => at >= 0).OrderDescending())
+            {
+                Check(NativeMethods.FPDFPage_RemoveAnnot(page, gone));
+                entries.RemoveAt(gone);
+            }
+        }
+    }
+
+    private delegate AnnotationEntry Edit(nint page, OpenAnnotation annotation, AnnotationEntry entry);
+
+    private PdfAnnotation Change(PdfAnnotation annotation, DateTimeOffset? modified, Edit edit)
+    {
+        Demand(annotation);
+        using (Pdfium.Enter())
+        {
+            nint page = document.Handle.Page(Index);
+            var entries = Entries(page);
+            int index = Find(entries, annotation);
+            using var open = OpenAnnotation.At(page, index);
+            entries[index] = edit(page, open, entries[index]);
+            open.SetString("M\0"u8, PdfDate.Format(modified ?? DateTimeOffset.Now));
+            return Read(open, entries[index]);
+        }
+    }
+
+    private void Demand(PdfAnnotation annotation)
+    {
+        document.DemandAnnotationAccess();
+        if (!CanEdit(annotation)) throw new PdfReadOnlyException("This annotation is locked.");
+    }
+
+    private int Find(List<AnnotationEntry> entries, PdfAnnotation annotation)
+    {
+        int index = annotation.PageIndex == Index ? entries.FindIndex(entry => entry.Id == annotation.Id) : -1;
+        return index >= 0 ? index : throw new ArgumentException("The annotation is not on this page any more.", nameof(annotation));
+    }
+
+    private static void Check(int succeeded)
+    {
+        if (succeeded == 0) throw new PdfException("The annotation could not be changed.");
+    }
+
+    /// <summary>Sets the colour and has PDFium write a new appearance for it.</summary>
+    /// <remarks>
+    /// PDFium refuses to set the colour of an annotation that has an
+    /// appearance, so the old one goes first. It makes a new one for any
+    /// text markup without, but only when the page is drawn with annotations;
+    /// drawing one pixel off the page is enough, and touches nothing on it.
+    /// Without an appearance many programs would show nothing at all.
+    /// </remarks>
+    private static unsafe void Paint(nint page, OpenAnnotation annotation, PdfColor color, double opacity)
+    {
+        Check(NativeMethods.FPDFAnnot_SetAP(annotation.Handle, NormalAppearance, null));
+        Check(NativeMethods.FPDFAnnot_SetColor(annotation.Handle, MainColor, color.R, color.G, color.B,
+            (uint)Math.Round(Math.Clamp(opacity, 0, 1) * 255)));
+        uint pixel = 0;
+        nint bitmap = NativeMethods.FPDFBitmap_CreateEx(1, 1, BgraFormat, (byte*)&pixel, sizeof(uint));
+        if (bitmap == 0) throw new PdfException("The annotation could not be drawn.");
+        NativeMethods.FPDF_RenderPageBitmap(bitmap, page, 10, 10, 1, 1, 0, DrawAnnotations);
+        NativeMethods.FPDFBitmap_Destroy(bitmap);
+    }
+
+    /// <summary>What is known of the page's annotations beyond PDFium's own list, read on first use.</summary>
+    private unsafe List<AnnotationEntry> Entries(nint page)
+    {
+        if (document.Annotations.TryGetValue(Index, out var known)) return known;
+        int count = NativeMethods.FPDFPage_GetAnnotCount(page);
+        var entries = new List<AnnotationEntry>(count);
+        DocumentHandle? copy = null;
+        try
+        {
+            for (int index = 0; index < count; index++)
+            {
+                using var annotation = OpenAnnotation.At(page, index);
+                PdfColor? color = null;
+                if (annotation.IsOpen && annotation.Has("C\0"u8) && !TryReadColor(annotation, out color))
+                {
+                    // It has an appearance, which hides the colour. Take that off in
+                    // a copy of the document; nothing has been changed on this page yet,
+                    // so the two lists are the same.
+                    copy ??= document.Handle.Reopen();
+                    using var twin = OpenAnnotation.At(copy.Page(Index), index);
+                    NativeMethods.FPDFAnnot_SetAP(twin.Handle, NormalAppearance, null);
+                    TryReadColor(twin, out color);
+                }
+                entries.Add(new(document.NextAnnotationId(), color));
+            }
+        }
+        finally
+        {
+            copy?.Dispose();
+        }
+        document.Annotations.Add(Index, entries);
+        return entries;
+    }
+
+    private static unsafe bool TryReadColor(OpenAnnotation annotation, out PdfColor? color)
+    {
+        uint r, g, b, a;
+        bool found = NativeMethods.FPDFAnnot_GetColor(annotation.Handle, MainColor, &r, &g, &b, &a) != 0;
+        color = found ? new((byte)Math.Min(r, 255), (byte)Math.Min(g, 255), (byte)Math.Min(b, 255)) : null;
+        return found;
+    }
+
+    private static unsafe double Opacity(OpenAnnotation annotation)
+    {
+        float opacity;
+        fixed (byte* key = "CA\0"u8)
+            return NativeMethods.FPDFAnnot_GetNumberValue(annotation.Handle, key, &opacity) != 0 ? Math.Clamp(opacity, 0, 1) : 1;
+    }
+
+    private unsafe PdfAnnotation Read(OpenAnnotation annotation, AnnotationEntry entry)
+    {
+        nint handle = annotation.Handle;
+        NativeMethods.Rect rect = default;
+        NativeMethods.FPDFAnnot_GetRect(handle, &rect);
+        var quads = new List<PdfQuad>();
+        for (nuint index = 0; index < NativeMethods.FPDFAnnot_CountAttachmentPoints(handle); index++)
+        {
+            NativeMethods.Quad quad;
+            if (NativeMethods.FPDFAnnot_GetAttachmentPoints(handle, index, &quad) != 0) quads.Add(quad.ToPdfQuad());
+        }
+        int kind = NativeMethods.FPDFAnnot_GetSubtype(handle);
+        return new(entry.Id, Index, Enum.IsDefined((PdfAnnotationKind)kind) ? (PdfAnnotationKind)kind : PdfAnnotationKind.Unknown,
+            rect.ToPdfRect(), quads, entry.Color, Opacity(annotation), annotation.String("Contents\0"u8) ?? "",
+            annotation.String("T\0"u8), PdfDate.Parse(annotation.String("M\0"u8)), PdfDate.Parse(annotation.String("CreationDate\0"u8)),
+            (PdfAnnotationFlags)NativeMethods.FPDFAnnot_GetFlags(handle), annotation.String("NM\0"u8));
+    }
+}
+
+internal static class QuadConversions
+{
+    public static PdfQuad ToPdfQuad(this NativeMethods.Quad quad) =>
+        new(new(quad.X1, quad.Y1), new(quad.X2, quad.Y2), new(quad.X3, quad.Y3), new(quad.X4, quad.Y4));
+
+    public static NativeMethods.Quad ToNative(this PdfQuad quad) => new()
+    {
+        X1 = (float)quad.TopLeft.X, Y1 = (float)quad.TopLeft.Y, X2 = (float)quad.TopRight.X, Y2 = (float)quad.TopRight.Y,
+        X3 = (float)quad.BottomLeft.X, Y3 = (float)quad.BottomLeft.Y, X4 = (float)quad.BottomRight.X, Y4 = (float)quad.BottomRight.Y,
+    };
+}

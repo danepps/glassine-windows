@@ -1,0 +1,2 @@
+# Several of these have no byte that would tell Git they are not text.
+*.pdf binary

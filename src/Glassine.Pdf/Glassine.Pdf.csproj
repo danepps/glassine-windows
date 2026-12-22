@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <CheckForOverflowUnderflow>true</CheckForOverflowUnderflow>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- PDFium itself: x64 and ARM64 for Windows, and macOS so the tests run on a Mac. Keep the two in step. -->
+    <PackageReference Include="bblanchon.PDFium.Win32" Version="162.0.8230" />
+    <PackageReference Include="bblanchon.PDFium.macOS" Version="162.0.8230" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Glassine.Core\Glassine.Core.csproj" />
+    <InternalsVisibleTo Include="Glassine.Pdf.Tests" />
+  </ItemGroup>
+
+</Project>
