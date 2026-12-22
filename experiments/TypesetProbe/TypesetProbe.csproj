@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <!-- On a Mac, 'analyze' and 'html' can run natively: pass -p:PlatformTarget=AnyCPU. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+    <PackageReference Include="bblanchon.PDFium.Win32" Version="162.0.8230" />
+    <ProjectReference Include="..\..\src\Glassine.Markdown\Glassine.Markdown.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(GlassineNativeDir)' != ''">
+    <NativeLibrary Include="$(GlassineNativeDir)/GlassineMarkdownC.dll;$(GlassineNativeDir)/libGlassineMarkdownC.dylib" />
+    <None Include="@(NativeLibrary->Exists())" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
