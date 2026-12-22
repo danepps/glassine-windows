@@ -263,7 +263,7 @@ internal sealed partial class Probe(string folder, JsonSerializerOptions json)
         // A collapsed table's outer border straddles its box, and the page clips the outer half.
         await Step("tableEdges", async r =>
         {
-            foreach (var (name, css) in new[] { ("asShipped", ""), ("onePixelNarrower", "table { width: calc(100% - 1px); margin-left: 0.5px; }") })
+            foreach (var (name, css) in new[] { ("asShipped", ""), ("onePixelNarrower", "table { width: calc(100% - 1px); margin-left: 0.5px; }"), ("twoPixelsNarrower", "table { width: calc(100% - 2px); }"), ("pagePadding", "body { padding-right: 1px; }") })
             {
                 await setter.LoadAsync(memo.Html.Replace("</head>", $"<style>{css}</style></head>"));
                 await setter.PrintAsync(At($"table-{name}.pdf"));
