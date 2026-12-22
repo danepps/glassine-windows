@@ -1,8 +1,37 @@
 # Glassine for Windows
 
 The Windows version of [Glassine](https://github.com/danepps/glassine), a
-reader for PDFs and Markdown. Private until launch. Nothing is built yet.
+reader for PDFs and Markdown. Private until launch. There is no app yet, only
+the C# library that calls the shared Markdown code.
 
 The plan: a C# and WinUI 3 app, PDFium for PDFs, an offscreen WebView2 to
 typeset Markdown into pages, and the Markdown pipeline shared with the Mac
 app from its Swift package.
+
+## Building
+
+Needs the .NET 11 SDK and Swift 6.4 or later. On Windows, Swift also needs the
+Visual C++ build tools. The shared Swift package is a submodule:
+
+    git submodule update --init
+
+Build the native library, then run the tests with `GlassineNativeDir` set to
+the folder SwiftPM built it in. The build copies the library beside the tests.
+
+PowerShell:
+
+    $build = '-c', 'release', '--package-path', 'external/glassine/Core', '--product', 'GlassineMarkdownC', '--scratch-path', '.build/swift'
+    swift build @build
+    $env:GlassineNativeDir = swift build @build --show-bin-path
+    dotnet test Glassine.slnx
+
+macOS (zsh), for working on the library without a PC:
+
+    build=(-c release --package-path external/glassine/Core --product GlassineMarkdownC --scratch-path .build/swift)
+    swift build $build
+    GlassineNativeDir=$(swift build $build --show-bin-path) dotnet test Glassine.slnx
+
+- `src/Glassine.Markdown`: the C# wrapper around the C interface.
+- `tests/Glassine.Markdown.Tests`: its tests.
+- `tools/Copy-NativeDependencies.ps1`: collects the DLLs `GlassineMarkdownC.dll`
+  needs at run time, for shipping.

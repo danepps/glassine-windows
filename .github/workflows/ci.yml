@@ -1,0 +1,53 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: compnerd/gha-setup-swift@v0.5.1
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Build the Swift library
+        run: swift build -c release --package-path external/glassine/Core --product GlassineMarkdownC --scratch-path .build/swift
+
+      - name: Find the Swift library
+        run: |
+          $dir = swift build -c release --package-path external/glassine/Core --product GlassineMarkdownC --scratch-path .build/swift --show-bin-path
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "GlassineNativeDir=$dir" >> $env:GITHUB_ENV
+          Get-ChildItem $dir -Filter *.dll
+
+      - run: dotnet test Glassine.slnx
+
+      - name: List and collect the DLLs to ship
+        run: ./tools/Copy-NativeDependencies.ps1 -Library $env:GlassineNativeDir/GlassineMarkdownC.dll -Destination artifacts/native
+
+      # The runtime folder is on PATH after the Swift install, which would hide
+      # a missing DLL. Take it off, check that the library then fails to load,
+      # and run the tests with only the collected files beside them.
+      - name: Test with only the shipped DLLs
+        run: |
+          $env:PATH = ($env:PATH -split ';' | Where-Object {
+            $_ -and -not (Test-Path (Join-Path $_ 'swiftCore.dll')) }) -join ';'
+          where.exe swiftCore.dll
+          if ($LASTEXITCODE -eq 0) { throw 'swiftCore.dll is still on PATH.' }
+
+          dotnet test Glassine.slnx --no-build --filter ReportsTheInterfaceVersion
+          if ($LASTEXITCODE -eq 0) { throw 'The library loaded without the Swift runtime, so this check proves nothing.' }
+
+          Copy-Item artifacts/native/*.dll tests/Glassine.Markdown.Tests/bin/Debug/net11.0 -Force
+          dotnet test Glassine.slnx --no-build
+          exit $LASTEXITCODE
