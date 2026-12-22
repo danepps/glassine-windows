@@ -5,9 +5,9 @@ Copies a native DLL and every DLL it needs beyond Windows itself, and lists them
 .DESCRIPTION
 Follows 'dumpbin /dependents' from the given library. Each name is looked for
 beside the library, then on PATH, which holds the Swift runtime after a
-toolchain install. DLLs found under the Windows folder are listed and not
-copied. That includes the Visual C++ runtime, which is not part of Windows:
-it is reported separately because a clean PC may lack it.
+toolchain install and includes the Visual C++ runtime. DLLs found under the
+Windows folder are listed and not copied. A Visual C++ DLL found only there is
+an error: it is not part of Windows, and a clean PC may lack it.
 #>
 param(
     [Parameter(Mandatory)] [string] $Library,
@@ -50,11 +50,12 @@ while ($queue.Count) {
 New-Item -ItemType Directory -Force $Destination | Out-Null
 Copy-Item -Path @($found.Values) -Destination $Destination -Force
 
+$visualC = $fromWindows -match '^(vcruntime|msvcp|concrt|vccorlib)\d+'
+if ($visualC) { throw "Found only in the Windows folder: $($visualC -join ', ')" }
+
 $files = @($found.Values | Get-Item | Sort-Object Length -Descending)
 'Files to ship:'
-$files | ForEach-Object { '{0,14:N0}  {1}' -f $_.Length, $_.Name }
+$files | ForEach-Object { '{0,14:N0}  {1}  ({2})' -f $_.Length, $_.Name, $_.DirectoryName }
 '{0,14:N0}  total, {1} files' -f ($files | Measure-Object Length -Sum).Sum, $files.Count
 ''
-$visualC = '^(vcruntime|msvcp|concrt|vccorlib)\d+'
-"Visual C++ runtime, also needed: $(($fromWindows -match $visualC) -join ', ')"
-"From Windows: $(($fromWindows -notmatch $visualC) -join ', ')"
+"From Windows: $($fromWindows -join ', ')"
