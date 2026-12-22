@@ -5,7 +5,7 @@ using Glassine.App.Automation;
 using Screen = Glassine.App.Automation.Screen;
 
 // measure <exe> <label> <folder>   times launches
-// scroll  <exe> <label> <folder>   the scripted scroll, on each drawing surface
+// scroll  <exe> <label> <folder>   the scripted scroll, three times
 // shots   <exe> <folder>           photographs of the app at work
 // memo    <exe> <folder>           the Markdown ones alone
 // backdrops <exe> <folder>         photographs of it over a patterned background
@@ -62,16 +62,16 @@ void Measure(string label)
 
 void Scroll(string label)
 {
-    foreach (string surface in (string[])["image", "win2d", "image", "win2d"])
+    for (int time = 0; time < 3; time++)
     {
-        string result = Path.Combine(folder, $"scroll-{label}-{surface}.json");
+        string result = Path.Combine(folder, $"scroll-{label}.json");
         string partial = Path.Combine(Path.GetTempPath(), $"scroll-{Guid.NewGuid():N}.json");
-        using var app = new AppSession(exe, sample, new Dictionary<string, string> { ["SCROLL"] = partial, ["SURFACE"] = surface });
+        using var app = new AppSession(exe, sample, new Dictionary<string, string> { ["SCROLL"] = partial });
         AppSession.WaitFor("the scroll", () => File.Exists(partial) && new FileInfo(partial).Length > 0 ? partial : null);
         Thread.Sleep(300);
         string text = File.ReadAllText(partial);
         File.AppendAllText(result, text + "\n");
-        Console.WriteLine($"{label} {surface} {text}");
+        Console.WriteLine($"{label} {text}");
         app.Quit();
     }
 }

@@ -61,6 +61,28 @@ public sealed partial class ContinuousTests(TypesetterFixture shared, ITestOutpu
         }
     }
 
+    /// <summary>As on the Mac: ordinary pages with their margins, though the stylesheet has its own as well.</summary>
+    [Theory]
+    [InlineData("null")]
+    [InlineData("0")]
+    [InlineData("throw new Error('refused')")]
+    [InlineData("(")]
+    public async Task WhatCannotBeMeasuredGoesOnLetterPages(string script)
+    {
+        var result = await typesetter.TypesetAsync(Render(Fixture.Memo(), MarkdownLayout.Continuous), Continuous with { HeightScript = script });
+        Assert.Equal(MarkdownLayout.Pages, result.Layout);
+        Assert.Null(result.Problem);
+        using var pdf = new PdfReader(result.Pdf);
+        output.WriteLine($"{result.PageCount} pages");
+        Assert.True(result.PageCount > 10);
+        for (var i = 0; i < result.PageCount; i++) Assert.Equal((612, 792), pdf.Size(i));
+        Assert.Contains(Fixture.EndMarker, pdf.AllText());
+        Assert.Equal(15, pdf.Bookmarks().Count);
+        // The links are corrected for the margins it really has.
+        var method = pdf.Links().First(l => l.TargetPage is not null);
+        Assert.StartsWith("Method", pdf.TextBelow(method.TargetPage!.Value, method.TargetY!.Value + 2).TrimStart());
+    }
+
     [Theory]
     [InlineData(1000.2, 1003)]
     [InlineData(64998, 65000)]

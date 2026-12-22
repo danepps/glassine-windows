@@ -1,9 +1,10 @@
 name: CI
 
-on:
-  push:
-    branches-ignore: [app-shell] # app.yml runs there instead
-  pull_request:
+on: [push, pull_request]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

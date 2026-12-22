@@ -1,142 +1,82 @@
-using System.Text;
 using Glassine.Core;
 using Glassine.Markdown;
+using Glassine.Pdf;
 
 namespace Glassine.Typeset;
 
 /// <summary>
-/// Reads the outline and the internal links out of a file Chromium printed,
-/// and takes out the links that only served the typesetter.
+/// Finishes a file Chromium printed. Takes the headings' places out of it with
+/// the links that marked them, writes those as an outline, and puts right
+/// where the internal links lead.
 /// </summary>
-internal static unsafe class PrintedPdf
+internal static class PrintedPdf
 {
     private const string OutlineScheme = "glassine-outline://";
 
     /// <summary>The Mac's gap above a heading that the outline jumps to.</summary>
     private const double HeadingClearance = 4;
 
-    public static TypesetResult Read(byte[] printed, IReadOnlyList<MarkdownHeading> headings, TypesetOptions options, PageAddress address)
+    /// <param name="layout">As printed, which is not always as asked.</param>
+    public static TypesetResult Finish(byte[] printed, MarkdownLayout layout, IReadOnlyList<MarkdownHeading> headings,
+        TypesetOptions options, PageAddress address)
     {
-        lock (Pdfium.Gate)
-        fixed (byte* data = printed)
+        try
         {
-            var document = Pdfium.FPDF_LoadMemDocument64(data, (nuint)printed.Length, null);
-            if (document == 0) throw Unreadable();
-            try
+            using var document = PdfDocument.Open(printed);
+            var heights = document.ReadPageSizes().Select(size => size.Height).ToArray();
+            var found = new Dictionary<int, (int Page, double Top)>();
+            var links = new List<(int Page, PdfRect Bounds, PdfPoint Stored, int Target)>();
+            var isMarked = false;
+            foreach (var page in document.Pages)
             {
-                var count = Pdfium.FPDF_GetPageCount(document);
-                if (count <= 0) throw Unreadable();
-
-                var found = new Dictionary<int, (int Page, double Top)>();
-                var links = new List<(int Page, PdfRect Bounds, int Target, double StoredY)>();
-                var heights = new double[count];
-                var removed = false;
-                for (var index = 0; index < count; index++)
+                var remove = new List<int>();
+                foreach (var (index, link) in page.ReadLinkAnnotations())
                 {
-                    var page = Pdfium.FPDF_LoadPage(document, index);
-                    if (page == 0) throw Unreadable();
-                    try
+                    if (link.Target.Address is { } uri)
                     {
-                        heights[index] = Pdfium.FPDF_GetPageHeightF(page);
-                        removed |= ReadLinks(document, page, index, address, found, links);
+                        if (uri.StartsWith(OutlineScheme, StringComparison.OrdinalIgnoreCase))
+                        {
+                            remove.Add(index);
+                            // The topmost one counts, as on the Mac.
+                            if (int.TryParse(uri[OutlineScheme.Length..].TrimEnd('/'), out var ordinal)
+                                && (!found.TryGetValue(ordinal, out var best) || (best.Page == page.Index && link.Bounds.MaxY > best.Top)))
+                                found[ordinal] = (page.Index, link.Bounds.MaxY);
+                        }
+                        else if (address.IsPrivate(uri)) remove.Add(index);
                     }
-                    finally
+                    else if (link.Target.Destination is { Y: { } y } place)
                     {
-                        Pdfium.FPDF_ClosePage(page);
+                        links.Add((page.Index, link.Bounds, new(place.X ?? 0, y), place.PageIndex));
                     }
                 }
+                page.RemoveAnnotations(remove);
+                isMarked |= remove.Count > 0;
+            }
 
-                var margin = options.Layout == MarkdownLayout.Continuous ? 0 : options.Margins.Top;
-                return new(
-                    removed ? Pdfium.Save(document) ?? throw Unreadable() : printed,
-                    count,
-                    Outline(headings, found, heights[0]),
-                    [.. links.Where(l => l.Target < count).Select(l => new InternalLink(l.Page, l.Bounds, l.Target,
-                        CorrectedY(l.StoredY, heights[l.Target], margin, options.Scale)))]);
-            }
-            finally
+            var margins = layout == MarkdownLayout.Continuous ? default : options.Margins;
+            PdfPoint Correct(int page, PdfPoint stored) => Corrected(stored, heights[page], margins, options.Scale);
+            var outline = Outline(headings, found, heights[0]);
+            var finished = PdfPostProcessor.Finish(isMarked ? document.ToBytes() : printed,
+                [.. outline.Select(entry => new PdfOutlineEntry(entry.Level, entry.Text, new(entry.PageIndex, 0, entry.Y)))], Correct, mendText: true);
+            return new(finished.Bytes, heights.Length, outline,
+                [.. links.Select(link => new InternalLink(link.Page, link.Bounds, link.Target, Correct(link.Target, link.Stored).Y))])
             {
-                Pdfium.FPDF_CloseDocument(document);
-            }
+                Layout = layout,
+                Problem = finished.Problem,
+            };
+        }
+        catch (PdfException e)
+        {
+            throw new TypesetException(TypesetFailure.PrintFailed, "The browser produced a PDF that could not be read.", e);
         }
     }
-
-    private static TypesetException Unreadable() =>
-        new(TypesetFailure.PrintFailed, "The browser produced a PDF that could not be read.");
 
     /// <summary>
     /// Chromium writes a destination as if the page had no margin and no
-    /// scale. Both are measured from the top of the page.
+    /// scale. Both are measured from the page's top left.
     /// </summary>
-    internal static double CorrectedY(double storedY, double pageHeight, double topMargin, double scale) =>
-        pageHeight - (topMargin + (pageHeight - storedY) * scale);
-
-    private static bool ReadLinks(nint document, nint page, int pageIndex, PageAddress address,
-        Dictionary<int, (int Page, double Top)> found, List<(int, PdfRect, int, double)> links)
-    {
-        var removed = false;
-        var kept = links.Count;
-        for (var i = Pdfium.FPDFPage_GetAnnotCount(page) - 1; i >= 0; i--) // backwards, because some are removed
-        {
-            var annotation = Pdfium.FPDFPage_GetAnnot(page, i);
-            if (annotation == 0) continue;
-            var remove = false;
-            try
-            {
-                if (Pdfium.FPDFAnnot_GetSubtype(annotation) != Pdfium.LinkSubtype) continue;
-                var link = Pdfium.FPDFAnnot_GetLink(annotation);
-                Pdfium.Rect rect;
-                if (link == 0 || Pdfium.FPDFAnnot_GetRect(annotation, &rect) == 0) continue;
-
-                if (Address(document, link) is { } uri)
-                {
-                    if (uri.StartsWith(OutlineScheme, StringComparison.OrdinalIgnoreCase))
-                    {
-                        remove = true;
-                        // The topmost one counts, as on the Mac.
-                        if (int.TryParse(uri[OutlineScheme.Length..].TrimEnd('/'), out var ordinal)
-                            && (!found.TryGetValue(ordinal, out var best) || (best.Page == pageIndex && rect.Top > best.Top)))
-                            found[ordinal] = (pageIndex, rect.Top);
-                    }
-                    else remove = address.IsPrivate(uri);
-                }
-                else if (Destination(document, link) is { } target)
-                {
-                    links.Add((pageIndex, new PdfRect(rect.Left, rect.Bottom, rect.Right - rect.Left, rect.Top - rect.Bottom),
-                        target.Page, target.Top));
-                }
-            }
-            finally
-            {
-                Pdfium.FPDFPage_CloseAnnot(annotation);
-                if (remove && Pdfium.FPDFPage_RemoveAnnot(page, i) != 0) removed = true;
-            }
-        }
-        links.Reverse(kept, links.Count - kept);
-        return removed;
-    }
-
-    private static string? Address(nint document, nint link)
-    {
-        var action = Pdfium.FPDFLink_GetAction(link);
-        if (action == 0 || Pdfium.FPDFAction_GetType(action) != Pdfium.UriAction) return null;
-        var length = Pdfium.FPDFAction_GetURIPath(document, action, null, 0);
-        if (length == 0) return "";
-        var buffer = new byte[length];
-        fixed (byte* p = buffer) Pdfium.FPDFAction_GetURIPath(document, action, p, length);
-        return Encoding.UTF8.GetString(buffer).TrimEnd('\0');
-    }
-
-    private static (int Page, double Top)? Destination(nint document, nint link)
-    {
-        var destination = Pdfium.FPDFLink_GetDest(document, link);
-        if (destination == 0) return null;
-        int hasX, hasY, hasZoom;
-        float x, y, zoom;
-        var page = Pdfium.FPDFDest_GetDestPageIndex(document, destination);
-        return page >= 0 && Pdfium.FPDFDest_GetLocationInPage(destination, &hasX, &hasY, &hasZoom, &x, &y, &zoom) != 0 && hasY != 0
-            ? (page, y) : null;
-    }
+    internal static PdfPoint Corrected(PdfPoint stored, double pageHeight, PageMargins margins, double scale) =>
+        new(margins.Left + stored.X * scale, pageHeight - (margins.Top + (pageHeight - stored.Y) * scale));
 
     /// <summary>
     /// The Mac's <c>MarkdownDocumentModel.applyOutline</c>: a heading with no

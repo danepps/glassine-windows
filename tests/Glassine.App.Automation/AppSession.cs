@@ -106,9 +106,15 @@ public sealed class AppSession : IDisposable
         var menu = WaitFor(menuId, () => Find(menuId));
         menu.Click();
         var entry = WaitFor($"the menu item {item}", () => Window.FindFirstDescendant(by => by.ByName(item)), TimeSpan.FromSeconds(10));
-        Thread.Sleep(300); // for the menu to finish opening, or the click lands on the item above
-        entry.Click(); // with the mouse: asking by accessibility leaves the menu open
-        Thread.Sleep(300);
+        Thread.Sleep(1000); // for the menu to finish opening
+        for (int click = 1; ; click++)
+        {
+            entry.Click(); // with the mouse: asking by accessibility leaves the menu open
+            Thread.Sleep(500);
+            if (Window.FindFirstDescendant(by => by.ByName(item)) is null) return;
+            if (click == 3) throw new InvalidOperationException($"'{item}' does not answer to a click.");
+            Console.WriteLine($"'{item}' did not answer to click {click}.");
+        }
     }
 
     public void Press(VirtualKeyShort key, params VirtualKeyShort[] with)

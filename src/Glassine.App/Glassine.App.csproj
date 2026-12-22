@@ -21,10 +21,22 @@
   <!-- Unpackaged, with everything it needs beside it, unless a build says
        otherwise: -p:WindowsPackageType=MSIX makes the package. -->
   <PropertyGroup>
-    <WebView2EnableCsWinRTProjectionExcludeCoreRef Condition="'$(GlassineTypesetter)' == 'managed'">true</WebView2EnableCsWinRTProjectionExcludeCoreRef>
     <EnableMsixTooling>true</EnableMsixTooling>
     <WindowsPackageType Condition="'$(WindowsPackageType)' == ''">None</WindowsPackageType>
     <WindowsAppSDKSelfContained Condition="'$(WindowsAppSDKSelfContained)' == ''">true</WindowsAppSDKSelfContained>
+  </PropertyGroup>
+
+  <!-- With Native AOT, package just what is published. Left to itself the
+       packaging adds the managed assemblies and the .NET runtime, which the
+       compiled exe does not use. -->
+  <PropertyGroup Condition="'$(WindowsPackageType)' == 'MSIX' And '$(PublishAot)' == 'true'">
+    <PublishAppxPackage>true</PublishAppxPackage>
+    <IncludePublishItemsOutputGroup>true</IncludePublishItemsOutputGroup>
+    <IncludeBuiltProjectOutputGroup>false</IncludeBuiltProjectOutputGroup>
+    <IncludeCopyLocalFilesOutputGroup>false</IncludeCopyLocalFilesOutputGroup>
+    <IncludeGetCopyToOutputDirectoryItemsOutputGroup>false</IncludeGetCopyToOutputDirectoryItemsOutputGroup>
+    <IncludeDebugSymbolsProjectOutputGroup>false</IncludeDebugSymbolsProjectOutputGroup>
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
   </PropertyGroup>
 
   <!-- The parts of the Windows App SDK that are used, not the whole of it,
@@ -33,14 +45,12 @@
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
     <PackageReference Include="Microsoft.WindowsAppSDK.Foundation" Version="2.7.2" />
     <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="2.7.2" />
-    <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.4.0" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Glassine.Viewer\Glassine.Viewer.csproj" />
-    <ProjectReference Include="..\Glassine.Typeset.WinRT\Glassine.Typeset.WinRT.csproj" Condition="'$(GlassineTypesetter)' != 'managed'" />
-    <ProjectReference Include="..\Glassine.Typeset\Glassine.Typeset.csproj" Condition="'$(GlassineTypesetter)' == 'managed'" />
+    <ProjectReference Include="..\Glassine.Typeset\Glassine.Typeset.csproj" />
   </ItemGroup>
 
   <!-- The Swift Markdown library and its runtime, as collected by tools/Copy-NativeDependencies.ps1. -->

@@ -106,7 +106,6 @@ internal static unsafe partial class NativeMethods
 
     // Links, destinations and the outline
 
-    [LibraryImport(Library)] public static partial int FPDFLink_Enumerate(nint page, int* position, nint* link);
     [LibraryImport(Library)] public static partial int FPDFLink_GetAnnotRect(nint link, Rect* rect);
     [LibraryImport(Library)] public static partial int FPDFLink_CountQuadPoints(nint link);
     [LibraryImport(Library)] public static partial int FPDFLink_GetQuadPoints(nint link, int index, Quad* quad);
@@ -137,6 +136,7 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(Library)] public static partial int FPDFPage_RemoveAnnot(nint page, int index);
     [LibraryImport(Library)] public static partial void FPDFPage_CloseAnnot(nint annotation);
     [LibraryImport(Library)] public static partial int FPDFAnnot_GetSubtype(nint annotation);
+    [LibraryImport(Library)] public static partial nint FPDFAnnot_GetLink(nint annotation);
     [LibraryImport(Library)] public static partial int FPDFAnnot_HasKey(nint annotation, byte* key);
     [LibraryImport(Library)] public static partial int FPDFAnnot_GetNumberValue(nint annotation, byte* key, float* value);
     [LibraryImport(Library)] public static partial CULong FPDFAnnot_GetStringValue(nint annotation, byte* key, byte* buffer, CULong length);

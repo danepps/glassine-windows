@@ -5,7 +5,7 @@ came from a real document.
 
 `make_fixtures.py` writes all but one of them by hand, object by object, so
 that each holds exactly what its tests need. It needs Python 3 and, for
-`locked.pdf`, [qpdf](https://qpdf.sourceforge.io).
+`locked.pdf` and `compressed.pdf`, [qpdf](https://qpdf.sourceforge.io).
 
 - `almanac.pdf`: three pages with an outline, named destinations, links of each
   kind, document information, XMP, an attached file, a form, and on page 2
@@ -29,6 +29,8 @@ that each holds exactly what its tests need. It needs Python 3 and, for
 - `signature-field.pdf`: an empty signature field inside another field.
 - `locked.pdf`: `labels.pdf` encrypted. It opens with `reader`; the owner's
   password is `owner`.
+- `compressed.pdf`: `almanac.pdf` with its objects and cross-references packed into
+  compressed streams, as most programs write them today.
 - `damaged.pdf`: the first 600 bytes of a PDF.
 
 `make_pdfkit_fixture.swift` makes the last one, on a Mac:

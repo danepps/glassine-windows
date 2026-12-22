@@ -8,8 +8,15 @@ using Windows.UI;
 
 namespace Glassine.App.Viewing;
 
-/// <summary>An image element for each tile, over a plain rectangle for each page.</summary>
-internal sealed partial class ImageSurface : IPageSurface
+/// <summary>
+/// Puts pages and tiles on screen: an image element for each tile, over a plain
+/// rectangle for each page. It lies inside the scroller, as large as the whole document.
+/// </summary>
+/// <remarks>
+/// Win2D's CanvasVirtualControl was tried in its place and scrolled no better;
+/// see the history of this folder at be0c5f1.
+/// </remarks>
+internal sealed partial class PageSurface
 {
     private const int StandInLayer = 1, TileLayer = 2; // pages are at 0
 
@@ -21,17 +28,23 @@ internal sealed partial class ImageSurface : IPageSurface
 
     public FrameworkElement Element => canvas;
 
+    /// <summary>In device-independent pixels.</summary>
     public void Resize(double width, double height) => (canvas.Width, canvas.Height) = (width, height);
 
-    public object Upload(byte[] pixels, object? old)
+    /// <summary>A bitmap of a finished tile.</summary>
+    /// <param name="pixels">Blue, green, red, alpha; at least <see cref="TilePlan.TileBytes"/>.</param>
+    /// <param name="old">One this surface made that is no longer shown, to draw over.</param>
+    public static WriteableBitmap Upload(byte[] pixels, WriteableBitmap? old)
     {
-        var bitmap = (WriteableBitmap?)old ?? new WriteableBitmap(TilePlan.TileSize, TilePlan.TileSize);
+        var bitmap = old ?? new WriteableBitmap(TilePlan.TileSize, TilePlan.TileSize);
         pixels.CopyTo(0, bitmap.PixelBuffer, 0, TilePlan.TileBytes);
         bitmap.Invalidate();
         return bitmap;
     }
 
-    public void Show(TilePlan plan, Func<TileKey, object?> bitmap, double density, Color paper)
+    /// <param name="bitmap">What <see cref="Upload"/> made for a tile of the plan.</param>
+    /// <param name="density">Device pixels to the device-independent one.</param>
+    public void Show(TilePlan plan, Func<TileKey, WriteableBitmap?> bitmap, double density, Color paper)
     {
         if (paperBrush.Color != paper) paperBrush.Color = paper;
 
@@ -71,7 +84,7 @@ internal sealed partial class ImageSurface : IPageSurface
                     image = new Image { Stretch = Stretch.Fill };
                     canvas.Children.Add(image);
                 }
-                image.Source = (ImageSource?)bitmap(tile.Key);
+                image.Source = bitmap(tile.Key);
                 image.Visibility = Visibility.Visible;
                 tiles[tile.Key] = image;
             }

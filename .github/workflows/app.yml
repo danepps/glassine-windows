@@ -49,28 +49,6 @@ jobs:
           path: artifacts/native
           retention-days: 5
 
-  rules:
-    needs: native
-    runs-on: windows-latest
-    timeout-minutes: 45
-    env:
-      GlassineNativeDir: ${{ github.workspace }}\artifacts\native
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: 11.0.x
-      - uses: actions/download-artifact@v7
-        with:
-          name: native-x64
-          path: artifacts/native
-      - name: Test the viewer's rules
-        run: dotnet test tests/Glassine.Viewer.Tests
-      - name: Test the typesetter as the app uses it
-        if: always()
-        timeout-minutes: 10
-        run: dotnet test tests/Glassine.Typeset.WinRT.Tests --blame-hang-timeout 4m --blame-hang-dump-type none
-
   # The app at work: driven by keyboard, mouse and accessibility tree, and photographed.
   app:
     needs: native
@@ -89,6 +67,8 @@ jobs:
           path: artifacts/native
       - name: Set up the desktop
         run: |
+          Get-CimInstance Win32_OperatingSystem | Format-List Caption, Version
+          Get-CimInstance Win32_Processor | Format-List Name, NumberOfLogicalProcessors
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "$_" }
           dotnet build tests/Glassine.App.SmokeTests -c Release
           "HARNESS=$PWD\tests\Glassine.App.Automation\bin\Release\net11.0-windows\Glassine.App.Automation.exe" >> $env:GITHUB_ENV
@@ -132,6 +112,8 @@ jobs:
           path: artifacts/native
       - name: Set up the desktop
         run: |
+          Get-CimInstance Win32_OperatingSystem | Format-List Caption, Version
+          Get-CimInstance Win32_Processor | Format-List Name, NumberOfLogicalProcessors
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "$_" }
           dotnet build tests/Glassine.App.SmokeTests -c Release
           "HARNESS=$PWD\tests\Glassine.App.Automation\bin\Release\net11.0-windows\Glassine.App.Automation.exe" >> $env:GITHUB_ENV
@@ -176,7 +158,7 @@ jobs:
           path: artifacts/native
       - name: Build the package
         run: |
-          dotnet publish src/Glassine.App -c Release -r win-x64 -p:Platform=x64 -p:PublishAot=true -p:WindowsPackageType=MSIX -p:WindowsAppSDKSelfContained=false -p:PublishAppxPackage=true -p:AppxPackageSigningEnabled=false -p:AppxBundle=Never -p:AppxSymbolPackageEnabled=false -p:DebugType=none -p:CopyOutputSymbolsToPublishDirectory=false "-p:AppxPackageDir=$PWD\artifacts\msix\"
+          dotnet publish src/Glassine.App -c Release -r win-x64 -p:Platform=x64 -p:PublishAot=true -p:WindowsPackageType=MSIX -p:WindowsAppSDKSelfContained=false -p:AppxPackageSigningEnabled=false -p:AppxBundle=Never -p:AppxSymbolPackageEnabled=false "-p:AppxPackageDir=$PWD\artifacts\msix\"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-ChildItem artifacts/msix -Recurse -File | Format-Table Length, Name
           $package = Get-ChildItem artifacts/msix -Recurse -Filter Glassine*.msix | Select-Object -First 1
@@ -202,29 +184,6 @@ jobs:
           if (-not $running) { throw 'The installed app is not running.' }
           "Running: window '$($running.MainWindowTitle)'"
           $running | Stop-Process
-
-  managed-probe:
-    needs: native
-    runs-on: windows-latest
-    timeout-minutes: 45
-    env:
-      GlassineNativeDir: ${{ github.workspace }}\artifacts\native
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: 11.0.x
-      - uses: actions/download-artifact@v7
-        with:
-          name: native-x64
-          path: artifacts/native
-      - name: Set up the desktop
-        run: |
-          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "$_" }
-          dotnet build tests/Glassine.App.SmokeTests -c Release
-          "HARNESS=$PWD\tests\Glassine.App.Automation\bin\Release\net11.0-windows\Glassine.App.Automation.exe" >> $env:GITHUB_ENV
-      - run: ./tools/Publish-App.ps1 -Variants trimmed, aot -Destination artifacts/managed -Extra '-p:GlassineTypesetter=managed'
-      - run: foreach ($build in 'trimmed', 'aot') { "== managed $build"; & $env:HARNESS memo artifacts/managed/$build/Glassine.exe artifacts/shots/managed-$build }
 
   arm64:
     runs-on: windows-latest

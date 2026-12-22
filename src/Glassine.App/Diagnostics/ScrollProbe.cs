@@ -8,7 +8,7 @@ namespace Glassine.App.Diagnostics;
 
 /// <summary>
 /// Scrolls through the document at a steady speed and records how the
-/// interface's thread kept up, for comparing drawing surfaces.
+/// interface's thread kept up.
 /// </summary>
 /// <remarks>
 /// It sees the time between the frames XAML draws, the time spent in the view

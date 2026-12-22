@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.System;
 using Windows.UI;
 using Windows.UI.Core;
@@ -37,8 +38,8 @@ internal sealed partial class PdfView : UserControl
 
     private readonly Grid sheet = new() { Background = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0)) }; // clear, but takes the pointer
     private readonly SolidColorBrush gutter = new();
-    private readonly IPageSurface surface = Probe.Win2DSurface ? new Win2DSurface() : new ImageSurface();
-    private readonly TileCache<object> cache = new(0);
+    private readonly PageSurface surface = new();
+    private readonly TileCache<WriteableBitmap> cache = new(0);
 
     private ViewerDocument? document;
     private TileQueue? queue;
@@ -268,7 +269,7 @@ internal sealed partial class PdfView : UserControl
 
     private void Accept(TileQueue from, TileKey key, byte[] pixels)
     {
-        if (from == queue) cache.Add(key, surface.Upload(pixels, cache.Recycle(onScreen.Contains)));
+        if (from == queue) cache.Add(key, PageSurface.Upload(pixels, cache.Recycle(onScreen.Contains)));
         from.Return(key, pixels);
         if (refreshQueued || from != queue) return;
         refreshQueued = DispatcherQueue.TryEnqueue(Refresh); // once for all the tiles that are waiting

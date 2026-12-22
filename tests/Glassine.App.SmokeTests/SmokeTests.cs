@@ -68,6 +68,21 @@ public class SmokeTests
     }
 
     [Fact]
+    public void ChoosesPaperFromTheMenuTimeAfterTime()
+    {
+        using var app = new AppSession(exe, Sample(12));
+        Expect(app, "PageReadout", "Page 1 of 12");
+        foreach (var (item, red) in ((string, int)[])[("Black Paper", 0), ("Charcoal Paper", 28), ("Gray Paper", 43), ("Original Colors", 255)])
+        {
+            app.Choose("ViewMenu", item);
+            app.Settle();
+            using var picture = app.Capture();
+            Assert.Equal(red, picture.GetPixel(picture.Width - 40, picture.Height / 2).R); // the page's right margin
+        }
+        app.Quit();
+    }
+
+    [Fact]
     public void AFileThatIsNotAPdfSaysSo()
     {
         string path = Path.Combine(Path.GetTempPath(), "smoke-not-a.pdf");
