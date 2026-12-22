@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <!-- Lets a Mac compile this, to check it. It only runs on Windows. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Kept private so that projects using this one do not get the package's
+         WPF and Windows Forms references. The loader DLL still reaches them. -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" PrivateAssets="contentfiles;analyzers;build;buildTransitive" />
+    <PackageReference Include="bblanchon.PDFium.Win32" Version="162.0.8230" />
+    <ProjectReference Include="..\Glassine.Core\Glassine.Core.csproj" />
+    <ProjectReference Include="..\Glassine.Markdown\Glassine.Markdown.csproj" />
+    <InternalsVisibleTo Include="Glassine.Typeset.Tests" />
+  </ItemGroup>
+
+  <!-- The same two references are not wanted here either. -->
+  <Target Name="DropWebView2Controls" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf' Or '%(Filename)' == 'Microsoft.Web.WebView2.WinForms'" />
+    </ItemGroup>
+  </Target>
+
+</Project>

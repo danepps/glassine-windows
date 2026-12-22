@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>false</IsPackable>
+    <!-- 'dotnet test' passes over the project where it cannot run (it still
+         compiles there), and where SkipTypesetTests is set to true. -->
+    <IsTestProject Condition="!$([MSBuild]::IsOSPlatform('Windows')) Or '$(SkipTypesetTests)' == 'true'">false</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="Xunit.Abstractions" />
+    <ProjectReference Include="..\..\src\Glassine.Typeset\Glassine.Typeset.csproj" />
+  </ItemGroup>
+
+  <!-- As in Glassine.Markdown.Tests. -->
+  <ItemGroup Condition="'$(GlassineNativeDir)' != ''">
+    <NativeLibrary Include="$(GlassineNativeDir)/GlassineMarkdownC.dll" />
+    <None Include="@(NativeLibrary->Exists())" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
