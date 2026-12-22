@@ -43,6 +43,7 @@ internal static unsafe class Native
     [DllImport(Dll)] public static extern int FPDFText_GetText(nint text, int start, int count, char* buffer);
     [DllImport(Dll)] public static extern int FPDFText_GetBoundedText(nint text, double left, double top, double right, double bottom, char* buffer, int length);
     [DllImport(Dll)] public static extern int FPDFText_GetCharBox(nint text, int index, double* left, double* right, double* bottom, double* top);
+    [DllImport(Dll)] public static extern int FPDFText_GetLooseCharBox(nint text, int index, RectF* rect);
     [DllImport(Dll)] public static extern double FPDFText_GetFontSize(nint text, int index);
     [DllImport(Dll)] public static extern int FPDFText_GetMatrix(nint text, int index, float* matrix);
     [DllImport(Dll)] public static extern uint FPDFText_GetFontInfo(nint text, int index, byte* buffer, uint length, int* flags);
@@ -142,6 +143,25 @@ internal sealed unsafe class PdfPage(PdfFile file, int index) : IDisposable
             rects.Add(new() { Left = (float)l, Top = (float)t, Right = (float)r, Bottom = (float)b });
         }
         return rects;
+    }
+
+    /// <summary>One rectangle per line, from the characters' full-height boxes.</summary>
+    public List<Native.RectF> Lines(int start, int count)
+    {
+        var lines = new List<Native.RectF>();
+        for (var i = start; i < start + count; i++)
+        {
+            Native.RectF box;
+            if (Native.FPDFText_GetLooseCharBox(TextHandle, i, &box) == 0 || box.Right <= box.Left || box.Top <= box.Bottom) continue;
+            if (lines.Count > 0 && lines[^1] is var line && box.Bottom < line.Top && box.Top > line.Bottom)
+                lines[^1] = new()
+                {
+                    Left = Math.Min(line.Left, box.Left), Right = Math.Max(line.Right, box.Right),
+                    Bottom = Math.Min(line.Bottom, box.Bottom), Top = Math.Max(line.Top, box.Top),
+                };
+            else lines.Add(box);
+        }
+        return lines;
     }
 
     public (double Left, double Bottom, double Right, double Top) CharBox(int i)

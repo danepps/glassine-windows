@@ -143,10 +143,8 @@ internal sealed partial class Probe(string folder, JsonSerializerOptions json)
             var tall = Render(Fixture.Memo(), MarkdownLayout.Continuous);
             await setter.LoadAsync(tall.Html);
             r["scriptWithScriptsDisabled"] = await setter.EvalAsync("[document.title, document.scripts.length, 6 * 7].join('|')");
-            r["plainMeasure"] = await setter.EvalAsync(Metrics);
-            await FitViewport();
             var measured = await setter.EvalAsync(Metrics);
-            r["fittedMeasure"] = measured!.DeepClone();
+            r["measure"] = measured!.DeepClone();
             var height = measured["scroll"]!.GetValue<double>() * 0.75;
             r["heightPt"] = height;
             foreach (var extra in new[] { 0, 2 })
@@ -157,7 +155,6 @@ internal sealed partial class Probe(string folder, JsonSerializerOptions json)
                 var node = Analysis.Pages(pdf);
                 var links = Analysis.Links(pdf, tall.Headings);
                 links.Remove("marks");
-                links.Remove("others");
                 node["links"] = links;
                 node["table"] = Analysis.Table(pdf);
                 Analysis.End(pdf, "volume is missing", node, At($"continuous-plus{extra}-foot.png"));
@@ -167,8 +164,19 @@ internal sealed partial class Probe(string folder, JsonSerializerOptions json)
 
         await Step("tall", async r =>
         {
-            foreach (var inches in new[] { 150, 200, 210, 400, 1000, 2000, 4000 })
+            var limit = await TallestPageAsync(612);
+            r["tallestPagePt_612wide"] = limit;
+            r["tallestPagePt_306wide"] = await TallestPageAsync(306);
+            foreach (var inches in new[] { 200, 400, (int)(limit / 72) - 3, 1000, 2000 })
                 r[$"{inches}in"] = await TallAsync(inches);
+            // Past the limit: the same long content on several very tall pages.
+            var paragraphs = 1250;
+            var document = Render(Fixture.Tall(paragraphs), MarkdownLayout.Continuous);
+            await setter.LoadAsync(document.Html);
+            r["contentInches"] = (await setter.EvalAsync(Metrics))!["scroll"]!.GetValue<double>() / 96;
+            r["splitPrinted"] = await setter.PrintAsync(At("tall-split.pdf"), 612, 28800, 0);
+            using var pdf = new PdfFile(At("tall-split.pdf"));
+            r["split"] = Analysis.Tall(pdf, paragraphs, At("tall-split-foot.png"));
         });
 
         await Step("safety", async r =>
@@ -192,6 +200,61 @@ internal sealed partial class Probe(string folder, JsonSerializerOptions json)
                 await setter.PrintAsync(At("safety-scratch.pdf"));
                 node["requests"] = Requests();
             }
+        });
+
+        // Counts real connections, on a listener on this machine, so a request that
+        // WebView2 starts and then cancels still shows.
+        await Step("network", async r =>
+        {
+            using var listener = new LocalListener();
+            var hostile = memo.Html.Replace("<body>", "<body>" + Fixture.RawHostile).Replace("https://tracker.invalid", listener.Address);
+            var open = Regex.Replace(hostile, "<meta http-equiv=\"Content-Security-Policy\"[^>]*>", "");
+            foreach (var (name, html, refuse) in new[]
+                     { ("csp", hostile, false), ("csp_refuse", hostile, true), ("noCsp_control", open, false), ("noCsp_refuse", open, true) })
+            {
+                listener.Take();
+                setter.RefuseRequests = refuse;
+                await setter.LoadAsync(html);
+                await Task.Delay(2500);
+                r[name] = new JsonObject
+                {
+                    ["connections"] = new JsonArray([.. listener.Take().Select(h => (JsonNode)h)]),
+                    ["cancelled"] = setter.Requests.Count(q => q.Contains("cancelled")),
+                };
+            }
+            setter.RefuseRequests = false;
+        });
+
+        // The Mac's print is 1.25 CSS pixels to the point; Chromium's is 4/3. This
+        // scale should make the type the Mac's size.
+        await Step("macScale", async r =>
+        {
+            await setter.LoadAsync(memo.Html);
+            await setter.PrintAsync(At("mac-scale.pdf"), scale: 0.8 / 0.75);
+            using var pdf = new PdfFile(At("mac-scale.pdf"));
+            r["file"] = Analysis.Pages(pdf);
+            r["fonts"] = Analysis.Fonts(pdf);
+            r["stranded"] = Analysis.Stranded(pdf, memo.Headings);
+            r["links"] = Analysis.Links(pdf, memo.Headings);
+        });
+
+        await Step("halfInchMargins", async r =>
+        {
+            await setter.LoadAsync(memo.Html);
+            await setter.PrintAsync(At("half-inch-margins.pdf"), margin: 36);
+            using var pdf = new PdfFile(At("half-inch-margins.pdf"));
+            r["links"] = Analysis.Links(pdf, memo.Headings);
+        });
+
+        // A file address that need not exist, answered from memory: do relative links then name real files?
+        await Step("servedAsFile", async r =>
+        {
+            await setter.LoadAsync(memo.Html, address: "file:///C:/Invented/Notes/memo.html");
+            await setter.PrintAsync(At("served-as-file.pdf"));
+            using var pdf = new PdfFile(At("served-as-file.pdf"));
+            r["file"] = Analysis.Pages(pdf);
+            r["links"] = Analysis.Links(pdf, memo.Headings);
+            r["requests"] = Requests();
         });
 
         await Step("fonts", async r =>
@@ -218,7 +281,7 @@ internal sealed partial class Probe(string folder, JsonSerializerOptions json)
                     try
                     {
                         var clock = Stopwatch.StartNew();
-                        await setter.LoadAsync(memo.Html.Replace("<body>", $"<body><!--{new string('x', megabytes << 20)}-->"), viaRequest: viaRequest);
+                        await setter.LoadAsync(memo.Html.Replace("<body>", $"<body><!--{new string('x', megabytes << 20)}-->"), address: viaRequest ? Typesetter.ServedAddress : null);
                         node["loadMs"] = Math.Round(clock.Elapsed.TotalMilliseconds);
                         await setter.PrintAsync(At("large-scratch.pdf"));
                         using var pdf = new PdfFile(At("large-scratch.pdf"));
@@ -246,7 +309,6 @@ internal sealed partial class Probe(string folder, JsonSerializerOptions json)
                     var load = clock.Elapsed.TotalMilliseconds;
                     if (continuous)
                     {
-                        await FitViewport();
                         var height = (await setter.EvalAsync(Metrics))!["scroll"]!.GetValue<double>() * 0.75;
                         await setter.PrintAsync(At("timing-scratch.pdf"), 612, Math.Ceiling(height) + 2, 0);
                     }
@@ -258,12 +320,17 @@ internal sealed partial class Probe(string folder, JsonSerializerOptions json)
             var again = await Typesetter.CreateAsync(At("../webview-data-second"));
             r["secondColdStart"] = $"environment {again.EnvironmentMs:0} ms, controller {again.ControllerMs:0} ms";
             again.Close();
+            await Task.Delay(5000); // let its browser process exit
+            var third = await Typesetter.CreateAsync(At("../webview-data-second"));
+            r["startWithExistingProfile"] = $"environment {third.EnvironmentMs:0} ms, controller {third.ControllerMs:0} ms";
+            third.Close();
         });
 
         await Step("highlights", r =>
         {
             r["notDrawnFirst"] = Highlights.Run(At("paginated.pdf"), folder, "highlight", Fixture.BodyPhrase, false);
             r["drawnFirst"] = Highlights.Run(At("paginated.pdf"), folder, "highlight-drawn", Fixture.BodyPhrase, true);
+            r["wholeLines"] = Highlights.Run(At("paginated.pdf"), folder, "highlight-lines", Fixture.BodyPhrase, true, wholeLines: true);
             return Task.CompletedTask;
         });
 
@@ -279,8 +346,18 @@ internal sealed partial class Probe(string folder, JsonSerializerOptions json)
            client: document.documentElement.clientWidth, inner: innerWidth, ratio: devicePixelRatio })
         """;
 
-    /// <summary>Lay the page out exactly as wide as the paper: 612 pt is 816 CSS pixels, with no scroll bar.</summary>
-    private Task FitViewport() => setter.DevToolsAsync("Emulation.setScrollbarsHidden", new() { ["hidden"] = true });
+    /// <summary>The tallest page, in points, that a short document prints on at this width.</summary>
+    private async Task<double> TallestPageAsync(double width)
+    {
+        await setter.LoadAsync(Render("# Short\n\nOne line.", MarkdownLayout.Continuous).Html);
+        double good = 28800, bad = 288000;
+        while (bad - good > 1)
+        {
+            var middle = Math.Round((good + bad) / 2);
+            if (await setter.PrintAsync(At("limit-scratch.pdf"), width, middle, 0)) good = middle; else bad = middle;
+        }
+        return good;
+    }
 
     private async Task<JsonObject> TallAsync(int inches)
     {
@@ -291,7 +368,6 @@ internal sealed partial class Probe(string folder, JsonSerializerOptions json)
             async Task<double> HeightAsync(string html)
             {
                 await setter.LoadAsync(html);
-                await FitViewport();
                 return (await setter.EvalAsync(Metrics))!["scroll"]!.GetValue<double>();
             }
             var a = await HeightAsync(Render(Fixture.Tall(100), MarkdownLayout.Continuous).Html);

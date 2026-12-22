@@ -10,7 +10,7 @@ internal static unsafe class Highlights
 
     /// <param name="drawFirst">Render the page with annotations before saving, to see
     /// whether the appearance PDFium makes for drawing also ends up in the file.</param>
-    public static JsonObject Run(string source, string folder, string name, string phrase, bool drawFirst)
+    public static JsonObject Run(string source, string folder, string name, string phrase, bool drawFirst, bool wholeLines = false)
     {
         var result = new JsonObject();
         var original = File.ReadAllBytes(source);
@@ -22,7 +22,7 @@ internal static unsafe class Highlights
             {
                 using var page = pdf.Page(i);
                 if (page.Find(phrase) is not [var hit, ..]) continue;
-                var rects = page.Rects(hit.Index, hit.Count);
+                var rects = wholeLines ? page.Lines(hit.Index, hit.Count) : page.Rects(hit.Index, hit.Count);
                 result["page"] = i + 1;
                 result["rects"] = new JsonArray([.. rects.Select(r => (JsonNode)$"{r.Left:0.##},{r.Bottom:0.##},{r.Right:0.##},{r.Top:0.##}")]);
                 var annot = Native.FPDFPage_CreateAnnot(page.Handle, Highlight);

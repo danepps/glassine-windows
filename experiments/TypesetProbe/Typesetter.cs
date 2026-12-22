@@ -19,6 +19,7 @@ internal sealed class Typesetter
     private ulong? ownNavigation;
     private bool expectsOwnNavigation;
     private byte[]? served;
+    private string servedAddress = ServedAddress;
     private TaskCompletionSource<bool>? loaded;
 
     public CoreWebView2 View { get; }
@@ -27,6 +28,9 @@ internal sealed class Typesetter
 
     /// <summary>Everything the page asked for: WebResourceRequested, navigations, and the DevTools network log.</summary>
     public List<string> Requests { get; } = [];
+
+    /// <summary>Answer every request but the document's own with an empty 403, so none reaches the network.</summary>
+    public bool RefuseRequests { get; set; }
 
     private Typesetter(CoreWebView2Environment environment, CoreWebView2Controller controller)
     {
@@ -59,8 +63,10 @@ internal sealed class Typesetter
         View.WebResourceRequested += (_, e) =>
         {
             Requests.Add($"resource {Short(e.Request.Uri)}");
-            if (served is not null && e.Request.Uri == ServedAddress)
+            if (served is not null && e.Request.Uri == servedAddress)
                 e.Response = environment.CreateWebResourceResponse(new MemoryStream(served), 200, "OK", "Content-Type: text/html; charset=utf-8");
+            else if (RefuseRequests)
+                e.Response = environment.CreateWebResourceResponse(null, 403, "Refused", "");
         };
         View.NavigationStarting += (_, e) =>
         {
@@ -98,21 +104,25 @@ internal sealed class Typesetter
             Requests.Add($"devtools-failed {node["type"]} {node["errorText"]} blocked={node["blockedReason"]}");
         };
         await View.CallDevToolsProtocolMethodAsync("Network.enable", "{}");
+        // Must be set before a load: otherwise the scroll bar narrows the layout
+        // and a measured height does not match the print.
+        await DevToolsAsync("Emulation.setScrollbarsHidden", new() { ["hidden"] = true });
     }
 
     private static string Short(string uri) => uri.Length > 120 ? uri[..120] + "…" : uri;
 
-    public async Task LoadAsync(string html, bool scripts = false, bool viaRequest = false)
+    public async Task LoadAsync(string html, bool scripts = false, string? address = null)
     {
         Requests.Clear();
         View.Settings.IsScriptEnabled = scripts;
         loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
         ownNavigation = null;
         expectsOwnNavigation = true;
-        served = viaRequest ? Encoding.UTF8.GetBytes(html) : null;
+        served = address is null ? null : Encoding.UTF8.GetBytes(html);
+        servedAddress = address ?? ServedAddress;
         try
         {
-            if (viaRequest) View.Navigate(ServedAddress);
+            if (address is not null) View.Navigate(address);
             else View.NavigateToString(html);
         }
         catch
