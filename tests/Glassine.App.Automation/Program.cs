@@ -127,18 +127,21 @@ void Shots()
 void Menus()
 {
     string[] papers = ["Black Paper", "Charcoal Paper", "Gray Paper", "Original Colors"];
-    foreach (var (how, items) in ((string, string[])[])[("", ["Zoom In", "Zoom In", "Zoom Out"]), ("", ["Sidebar", "Sidebar", "Sidebar"]),
-        ("", ["Original Colors", "Original Colors", "Original Colors"]), ("", papers), ("notheme", papers), ("deferred", papers), ("late", papers)])
+    foreach (string how in (string[])["", "page", "wait", "escape", "focus"])
     {
         using var app = new AppSession(exe, sample, new Dictionary<string, string> { ["MENU"] = how });
         app.WaitForText("PageReadout", text => text == "Page 1 of 200", "page 1");
-        foreach (string item in items)
+        foreach (string item in papers)
         {
             string result = "answered";
             try { app.Choose("ViewMenu", item); }
-            catch (Exception e) { result = e.Message.Split('\n')[0]; app.Press(VirtualKeyShort.ESCAPE); app.Press(VirtualKeyShort.ESCAPE); Thread.Sleep(500); }
+            catch (Exception e) { result = e.Message.Split('\n')[0]; }
             Console.WriteLine($"MENU [{how}] {item}: {result}");
+            if (how == "page") { app.Wheel(-1); FlaUI.Core.Input.Mouse.Click(); }
+            if (how == "wait") Thread.Sleep(3000);
+            if (how == "escape") app.Press(VirtualKeyShort.ESCAPE);
         }
+        Console.WriteLine(AppSession.Errors());
     }
 }
 

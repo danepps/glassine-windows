@@ -13,7 +13,7 @@
         </Grid.RowDefinitions>
 
         <Grid x:Name="Bar">
-            <MenuBar HorizontalAlignment="Left">
+            <MenuBar GettingFocus="OnMenuGettingFocus" HorizontalAlignment="Left">
                 <MenuBarItem Title="File" AutomationProperties.AutomationId="FileMenu">
                     <MenuFlyoutItem Text="Open…" Click="{x:Bind ChooseFile}">
                         <MenuFlyoutItem.KeyboardAccelerators>

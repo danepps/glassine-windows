@@ -7,6 +7,7 @@ using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Windows.Storage.Pickers;
 using Windows.System;
@@ -103,16 +104,9 @@ public sealed partial class MainWindow : Window
                 break;
             case nameof(ReaderModel.Paper):
                 Pages.Paper = Model.Paper;
-                string how = Environment.GetEnvironmentVariable("GLASSINE_MENU") ?? "";
-                if (how == "notheme") break;
-                if (how == "deferred") { DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Theme); break; }
-                if (how == "late") { DispatcherQueue.TryEnqueue(async () => { await Task.Delay(400); Theme(); }); break; }
-                Theme();
-                break;
-                void Theme() {
                 Root.RequestedTheme = Model.Paper is null ? ElementTheme.Default : ElementTheme.Dark;
                 AppWindow.TitleBar.PreferredTheme = Model.Paper is null ? TitleBarTheme.UseDefaultAppMode : TitleBarTheme.Dark;
-                }
+                break;
         }
     }
 
@@ -121,6 +115,14 @@ public sealed partial class MainWindow : Window
         var picker = new FileOpenPicker(AppWindow.Id);
         foreach (string extension in DocumentOpener.Extensions) picker.FileTypeFilter.Add(extension);
         if (await picker.PickSingleFileAsync() is { } file) Show(opener.Start(file.Path));
+    }
+
+    /// <summary>When a menu closes, the keys go back to the page and not to the menu's name.</summary>
+    private void OnMenuGettingFocus(UIElement sender, GettingFocusEventArgs e)
+    {
+        ErrorLog.Note($"menu focus: {e.OldFocusedElement?.GetType().Name} -> {e.NewFocusedElement?.GetType().Name}, {e.FocusState}, {e.InputDevice}");
+        if (Environment.GetEnvironmentVariable("GLASSINE_MENU") != "focus") return;
+        if (e.OldFocusedElement is MenuFlyoutItemBase or MenuFlyoutPresenter) DispatcherQueue.TryEnqueue(() => Pages.Focus(FocusState.Programmatic));
     }
 
     private void OnOutlineClick(object sender, ItemClickEventArgs e)
