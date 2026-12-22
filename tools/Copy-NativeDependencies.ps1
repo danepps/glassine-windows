@@ -4,10 +4,10 @@ Copies a native DLL and every DLL it needs beyond Windows itself, and lists them
 
 .DESCRIPTION
 Follows 'dumpbin /dependents' from the given library. Each name is looked for
-beside the library, then on PATH, which holds the Swift runtime after a
-toolchain install and includes the Visual C++ runtime. DLLs found under the
-Windows folder are listed and not copied. A Visual C++ DLL found only there is
-an error: it is not part of Windows, and a clean PC may lack it.
+beside the library, in Visual Studio's redistributable Visual C++ runtime, in
+the Swift folders on PATH, then in System32. Other PATH folders are ignored:
+many tools carry their own copies of the Visual C++ runtime. DLLs found in
+System32 are listed and not copied.
 #>
 param(
     [Parameter(Mandatory)] [string] $Library,
@@ -20,7 +20,12 @@ $dumpbin = & $vswhere -latest -products * -find 'VC\Tools\MSVC\**\bin\Hostx64\x6
 if (-not $dumpbin) { throw 'dumpbin.exe was not found. Install the Visual C++ build tools.' }
 
 $libraryPath = (Resolve-Path $Library).Path
-$folders = @(Split-Path $libraryPath) + ($env:PATH -split ';' | Where-Object { $_ })
+$visualC = & $vswhere -latest -products * -find 'VC\Redist\MSVC\**\x64\Microsoft.VC*.CRT\vcruntime140.dll' |
+    Where-Object { $_ -notmatch '\\onecore\\' } | Select-Object -Last 1
+if (-not $visualC) { throw 'The redistributable Visual C++ runtime was not found.' }
+$folders = @(Split-Path $libraryPath; Split-Path $visualC) +
+    @($env:PATH -split ';' | Where-Object { $_ -match '\\Swift\\' }) +
+    @(Join-Path $env:SystemRoot 'System32')
 $found = [ordered]@{ (Split-Path $libraryPath -Leaf) = $libraryPath }
 $fromWindows = [System.Collections.Generic.SortedSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 $queue = [System.Collections.Generic.Queue[string]]::new()
@@ -49,9 +54,6 @@ while ($queue.Count) {
 
 New-Item -ItemType Directory -Force $Destination | Out-Null
 Copy-Item -Path @($found.Values) -Destination $Destination -Force
-
-$visualC = $fromWindows -match '^(vcruntime|msvcp|concrt|vccorlib)\d+'
-if ($visualC) { throw "Found only in the Windows folder: $($visualC -join ', ')" }
 
 $files = @($found.Values | Get-Item | Sort-Object Length -Descending)
 'Files to ship:'
