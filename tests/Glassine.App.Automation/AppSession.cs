@@ -104,17 +104,23 @@ public sealed class AppSession : IDisposable
     public void Choose(string menuId, string item)
     {
         var menu = WaitFor(menuId, () => Find(menuId));
-        menu.Click();
+        Click(menu);
         var entry = WaitFor($"the menu item {item}", () => Window.FindFirstDescendant(by => by.ByName(item)), TimeSpan.FromSeconds(10));
-        Thread.Sleep(1000); // for the menu to finish opening
-        for (int click = 1; ; click++)
-        {
-            entry.Click(); // with the mouse: asking by accessibility leaves the menu open
-            Thread.Sleep(500);
-            if (Window.FindFirstDescendant(by => by.ByName(item)) is null) return;
-            if (click == 3) throw new InvalidOperationException($"'{item}' does not answer to a click.");
-            Console.WriteLine($"'{item}' did not answer to click {click}.");
-        }
+        Thread.Sleep(500); // for the menu to finish opening
+        Click(entry); // with the mouse: asking by accessibility leaves the menu open
+        Thread.Sleep(500);
+        if (Window.FindFirstDescendant(by => by.ByName(item)) is not null) throw new InvalidOperationException($"'{item}' did not answer to a click.");
+    }
+
+    /// <summary>Goes to the element, stops there as a hand would, and clicks. A press that comes with the move can be lost.</summary>
+    private static void Click(AutomationElement element)
+    {
+        var bounds = element.BoundingRectangle;
+        Mouse.Position = new(bounds.X + bounds.Width / 2 - 3, bounds.Y + bounds.Height / 2);
+        Thread.Sleep(100);
+        Mouse.MoveBy(3, 0);
+        Thread.Sleep(200);
+        Mouse.Click();
     }
 
     public void Press(VirtualKeyShort key, params VirtualKeyShort[] with)
