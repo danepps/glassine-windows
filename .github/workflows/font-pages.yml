@@ -1,0 +1,48 @@
+# Prints one sample in every built-in Markdown style, with the fonts it names
+# now and with the Windows fonts proposed for it. For choosing fonts, so it
+# runs only when asked or when the sample changes.
+name: Font pages
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/font-pages.yml
+      - tests/Glassine.Typeset.Tests/FontPages.cs
+
+permissions:
+  contents: read
+
+jobs:
+  print:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: compnerd/gha-setup-swift@v0.5.1
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Build the Swift library
+        run: |
+          $build = '-c', 'release', '--package-path', 'external/glassine/Core', '--product', 'GlassineMarkdownC', '--scratch-path', '.build/swift'
+          swift build @build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "GlassineNativeDir=$(swift build @build --show-bin-path)" >> $env:GITHUB_ENV
+
+      - name: Print the pages
+        env:
+          GLASSINE_FONT_PAGES: ${{ github.workspace }}/artifacts/font-pages
+        run: dotnet test tests/Glassine.Typeset.Tests --filter Category=FontPages --logger "console;verbosity=detailed"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: font-pages
+          path: artifacts/font-pages
+          retention-days: 5

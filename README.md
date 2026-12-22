@@ -40,11 +40,16 @@ macOS (zsh), for working on the library without a PC:
 - `tests/Glassine.Core.Tests`: the Mac's tests for them, less those that need its
   PDF view, and more for where C# differs from Swift.
 - `src/Glassine.Pdf`: PDF documents, on PDFium: pages, text, search, links,
-  annotations and saving.
+  annotations and saving. Everything here that uses PDFium goes through it,
+  because PDFium allows one call at a time in a process. It also writes what
+  PDFium cannot: an outline, and corrected internal links.
 - `tests/Glassine.Pdf.Tests`: its tests, with PDFs made for them.
 - `tools/Copy-NativeDependencies.ps1`: collects the DLLs `GlassineMarkdownC.dll`
   needs at run time, for shipping.
 - `src/Glassine.Typeset`: turns Markdown into a PDF with an offscreen WebView2.
-  Windows only. A Mac compiles it but cannot run it.
+  The PDF has the headings as its bookmarks. Windows only. A Mac compiles it
+  but cannot run it.
 - `tests/Glassine.Typeset.Tests`: its tests. `dotnet test Glassine.slnx` runs
   them on Windows and passes over them on a Mac. They need the WebView2 runtime.
+  `FontPages.cs` there prints a sample of every Markdown style for choosing
+  fonts; only the Font pages workflow runs it.

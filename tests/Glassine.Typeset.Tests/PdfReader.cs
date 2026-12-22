@@ -60,7 +60,8 @@ internal sealed unsafe partial class PdfReader(byte[] file) : IDisposable
     {
         var all = string.Concat(Enumerable.Range(0, NativeMethods.FPDFText_CountChars(text))
             .Select(at => NativeMethods.FPDFText_GetUnicode(text, at) is > 0 and <= char.MaxValue and var c ? (char)c : '\uFFFD'));
-        var found = Regex.Match(all, string.Join(@"\s+", phrase.Split(' ').Select(Regex.Escape))); // it may run over a line's end
+        var found = Regex.Match(all, string.Join(@"\s+", phrase.Split(' ').Select(Regex.Escape)),
+            RegexOptions.IgnoreCase); // it may run over a line's end, and small capitals come out as capitals
         Assert.True(found.Success, $"'{phrase}' is not on the page.");
         return found.Index;
     }
@@ -74,16 +75,23 @@ internal sealed unsafe partial class PdfReader(byte[] file) : IDisposable
         return FPDFText_GetFontSize(text, at) * Math.Sqrt(m[2] * m[2] + m[3] * m[3]);
     });
 
-    /// <summary>The name of the font a phrase is set in, as the file has it but for the mark of a subset.</summary>
-    public string FontName(int index, string phrase) => WithText(index, text =>
+    private static string FontAt(nint text, int at)
     {
-        var at = Find(text, phrase);
         var buffer = stackalloc byte[256];
         int flags;
         FPDFText_GetFontInfo(text, at, buffer, 256, &flags);
         var name = Marshal.PtrToStringUTF8((nint)buffer) ?? "";
         return name.Length > 7 && name[6] == '+' ? name[7..] : name;
-    });
+    }
+
+    /// <summary>The name of the font a phrase is set in, as the file has it but for the mark of a subset.</summary>
+    public string FontName(int index, string phrase) => WithText(index, text => FontAt(text, Find(text, phrase)));
+
+    /// <summary>Every font in the document with the number of characters set in it.</summary>
+    public Dictionary<string, int> FontCounts() => Enumerable.Range(0, PageCount)
+        .SelectMany(index => WithText(index, text => Enumerable.Range(0, NativeMethods.FPDFText_CountChars(text))
+            .Where(at => NativeMethods.FPDFText_IsGenerated(text, at) == 0).Select(at => FontAt(text, at)).ToList()))
+        .CountBy(name => name).ToDictionary();
 
     /// <summary>
     /// The darkest line drawn down the page between two distances from its left
