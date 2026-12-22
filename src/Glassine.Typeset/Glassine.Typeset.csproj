@@ -13,9 +13,9 @@
     <!-- Kept private so that projects using this one do not get the package's
          WPF and Windows Forms references. The loader DLL still reaches them. -->
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" PrivateAssets="contentfiles;analyzers;build;buildTransitive" />
-    <PackageReference Include="bblanchon.PDFium.Win32" Version="162.0.8230" />
     <ProjectReference Include="..\Glassine.Core\Glassine.Core.csproj" />
     <ProjectReference Include="..\Glassine.Markdown\Glassine.Markdown.csproj" />
+    <ProjectReference Include="..\Glassine.Pdf\Glassine.Pdf.csproj" />
     <InternalsVisibleTo Include="Glassine.Typeset.Tests" />
   </ItemGroup>
 

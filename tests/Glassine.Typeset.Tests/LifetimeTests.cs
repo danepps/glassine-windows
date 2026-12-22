@@ -57,6 +57,7 @@ public sealed partial class LifetimeTests(TypesetterFixture shared, ITestOutputH
     [Fact]
     public async Task ShowsNoWindow()
     {
+        await shared.Typesetter.WarmUpAsync();
         int[] processes = [Environment.ProcessId, .. await shared.Typesetter.BrowserProcessIdsAsync()];
         Assert.True(processes.Length > 2);
         var work = shared.Typesetter.TypesetAsync(Long(20));
@@ -83,6 +84,7 @@ public sealed partial class LifetimeTests(TypesetterFixture shared, ITestOutputH
     [Fact]
     public async Task CancellingMidRenderReturnsAtOnceAndLeavesItUsable()
     {
+        await shared.Typesetter.WarmUpAsync();
         var before = await shared.Typesetter.BrowserProcessIdsAsync();
         var tall = Long(60);
         foreach (var delay in new[] { 0, 20, 100, 300, 600, 1000 })
@@ -117,25 +119,58 @@ public sealed partial class LifetimeTests(TypesetterFixture shared, ITestOutputH
         Assert.True((await first).PageCount > 1);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task AKilledBrowserIsAnErrorAndTheNextCallStartsAnother(bool whole)
+    /// <summary>Kills the browser, or only its helpers, of which the first id is not one.</summary>
+    private static void Kill(int[] ids, bool whole)
     {
-        await using var typesetter = NewTypesetter();
-        await typesetter.WarmUpAsync();
-        var ids = await typesetter.BrowserProcessIdsAsync();
-        var work = typesetter.TypesetAsync(Long(150));
-        await Task.Delay(300);
-        Assert.False(work.IsCompleted);
-        foreach (var id in whole ? [.. ids.Take(1)] : ids.Skip(1)) // the first is the browser, the rest its helpers
+        foreach (var id in whole ? [.. ids.Take(1)] : ids.Skip(1))
         {
             try { Process.GetProcessById(id).Kill(); }
             catch (ArgumentException) { }
         }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ABrowserKilledOnceIsReplacedAndTheDocumentComesOut(bool whole)
+    {
+        await using var typesetter = NewTypesetter();
+        await typesetter.WarmUpAsync();
+        var ids = await typesetter.BrowserProcessIdsAsync();
+        var clock = Stopwatch.StartNew();
+        var work = typesetter.TypesetAsync(Long(60));
+        await Task.Delay(300);
+        Assert.False(work.IsCompleted);
+        Kill(ids, whole);
+        Assert.True((await work).PageCount > 100);
+        output.WriteLine($"{clock.ElapsedMilliseconds} ms with one browser lost");
+        Assert.Equal(2, typesetter.BrowsersStarted);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ABrowserKilledTwiceIsAnErrorAndTheNextCallStartsAnother(bool whole)
+    {
+        var second = new TaskCompletionSource();
+        await using var typesetter = new MarkdownTypesetter(new()
+        {
+            UserDataFolder = NewFolder("killed"),
+            BeforeAttempt = attempt => { if (attempt == 2) second.SetResult(); return Task.CompletedTask; },
+        });
+        await typesetter.WarmUpAsync();
+        var work = typesetter.TypesetAsync(Long(150));
+        await Task.Delay(300);
+        Assert.False(work.IsCompleted);
+        Kill(await typesetter.BrowserProcessIdsAsync(), whole);
+        await second.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        await Task.Delay(300);
+        Assert.False(work.IsCompleted);
+        Kill(await typesetter.BrowserProcessIdsAsync(), whole);
         var error = await Assert.ThrowsAsync<TypesetException>(() => work);
         output.WriteLine($"{error.Reason}: {error.Message}");
         Assert.Equal(TypesetFailure.BrowserFailed, error.Reason);
+        Assert.Equal(2, typesetter.BrowsersStarted);
         Assert.Equal(12, (await typesetter.TypesetAsync(Render(Fixture.Memo()))).PageCount);
     }
 
@@ -157,7 +192,138 @@ public sealed partial class LifetimeTests(TypesetterFixture shared, ITestOutputH
         await typesetter.WarmUpAsync();
         var error = await Assert.ThrowsAsync<TypesetException>(() => typesetter.TypesetAsync(Long(1500)));
         Assert.Equal(TypesetFailure.TimedOut, error.Reason);
+        Assert.Equal(2, typesetter.BrowsersStarted); // it was tried twice
         Assert.Equal(1, (await typesetter.TypesetAsync("After it.", new())).PageCount);
+    }
+
+    [Fact]
+    public async Task ADocumentThatHangsOnceComesOutOnTheSecondTry()
+    {
+        var attempts = new List<int>();
+        await using var typesetter = new MarkdownTypesetter(new()
+        {
+            UserDataFolder = NewFolder("hangs"), Timeout = TimeSpan.FromSeconds(10),
+            BeforeAttempt = attempt => { attempts.Add(attempt); return attempt == 1 ? new TaskCompletionSource().Task : Task.CompletedTask; },
+        });
+        Assert.Equal(12, (await typesetter.TypesetAsync(Render(Fixture.Memo()))).PageCount);
+        Assert.Equal([1, 2], attempts);
+        Assert.Equal(2, typesetter.BrowsersStarted);
+    }
+
+    [Fact]
+    public async Task ACancelledDocumentIsNotTriedAgain()
+    {
+        var attempts = 0;
+        await using var typesetter = new MarkdownTypesetter(new()
+        {
+            UserDataFolder = NewFolder("cancelled"), Timeout = TimeSpan.FromSeconds(5),
+            BeforeAttempt = _ => ++attempts == 1 ? new TaskCompletionSource().Task : Task.CompletedTask,
+        });
+        await typesetter.WarmUpAsync();
+        using var cancel = new CancellationTokenSource();
+        var work = typesetter.TypesetAsync(Render("Hangs."), cancellation: cancel.Token);
+        await Task.Delay(200);
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => work);
+        Assert.Equal(1, (await typesetter.TypesetAsync("After it.", new())).PageCount);
+        Assert.Equal(2, attempts); // one for each document
+    }
+
+    // A newer version of the same document
+
+    private static readonly TypesetOptions Memo = new() { DocumentId = "memo" };
+
+    private static async Task Superseded(Task<TypesetResult> work) =>
+        Assert.Equal(TypesetFailure.Superseded, (await Assert.ThrowsAsync<TypesetException>(() => work)).Reason);
+
+    [Fact]
+    public async Task ANewerVersionEndsOlderOnesRunningAndWaiting()
+    {
+        var typesetter = shared.Typesetter;
+        await typesetter.WarmUpAsync();
+        var before = await typesetter.BrowserProcessIdsAsync();
+        var running = typesetter.TypesetAsync(Long(60), Memo);
+        await Task.Delay(300);
+        Assert.False(running.IsCompleted);
+        var another = typesetter.TypesetAsync(Render("Another document."), new() { DocumentId = "another" });
+        var nameless = typesetter.TypesetAsync(Render("No name."));
+        var clock = Stopwatch.StartNew();
+        var waiting = typesetter.TypesetAsync(Render("# Second"), Memo);
+        await Superseded(running);
+        Assert.True(clock.ElapsedMilliseconds < 1000);
+        var last = typesetter.TypesetAsync("# Third", new(), Memo);
+        await Superseded(waiting);
+        Assert.Equal("Third", (await last).Outline.Single().Text);
+        Assert.Equal(1, (await another).PageCount);
+        Assert.Equal(1, (await nameless).PageCount);
+        Assert.Contains((await typesetter.BrowserProcessIdsAsync())[0], before); // no browser was lost over it
+        // One that has finished is no longer in the way.
+        Assert.Equal("Fourth", (await typesetter.TypesetAsync("# Fourth", new(), Memo)).Outline.Single().Text);
+    }
+
+    [Fact]
+    public async Task OnlyTheLastOfAFlurryComesOut()
+    {
+        var all = Enumerable.Range(1, 20).Select(n => shared.Typesetter.TypesetAsync($"# Version {n}", new(), Memo)).ToList();
+        foreach (var older in all.SkipLast(1)) await Superseded(older);
+        Assert.Equal("Version 20", (await all[^1]).Outline.Single().Text);
+    }
+
+    [Fact]
+    public async Task ACallersOwnCancellationIsNotCalledSuperseding()
+    {
+        using var cancel = new CancellationTokenSource();
+        var work = shared.Typesetter.TypesetAsync(Long(60), Memo, cancel.Token);
+        await Task.Delay(100);
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => work);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => shared.Typesetter.TypesetAsync("Text.", new(), Memo, cancel.Token));
+    }
+
+    // Nothing to do
+
+    [Fact]
+    public async Task AnIdleBrowserClosesAndStartsAgainWhenNeeded()
+    {
+        await using var typesetter = new MarkdownTypesetter(new() { UserDataFolder = NewFolder("idle"), IdleTime = TimeSpan.FromSeconds(1.5) });
+        await typesetter.TypesetAsync("Text.", new());
+        var ids = await typesetter.BrowserProcessIdsAsync();
+        Assert.Contains(ids, IsRunning);
+        // Work in between puts it off.
+        for (var i = 0; i < 4; i++)
+        {
+            await Task.Delay(800);
+            await typesetter.TypesetAsync("More.", new());
+        }
+        Assert.True(IsRunning(ids[0]));
+        Assert.Equal(1, typesetter.BrowsersStarted);
+
+        var clock = Stopwatch.StartNew();
+        while (ids.Any(IsRunning) && clock.ElapsedMilliseconds < 15000) await Task.Delay(50);
+        output.WriteLine($"{ids.Length} processes gone {clock.ElapsedMilliseconds} ms after the last document");
+        Assert.DoesNotContain(ids, IsRunning);
+        Assert.InRange(clock.ElapsedMilliseconds, 1300, 15000);
+        Assert.Empty(await typesetter.BrowserProcessIdsAsync());
+
+        clock.Restart();
+        Assert.Equal(1, (await typesetter.TypesetAsync("Back again.", new())).PageCount);
+        output.WriteLine($"the next document took {clock.ElapsedMilliseconds} ms");
+        Assert.Equal(2, typesetter.BrowsersStarted);
+    }
+
+    [Fact]
+    public async Task ABusyBrowserIsNotIdle()
+    {
+        await using var typesetter = new MarkdownTypesetter(new() { UserDataFolder = NewFolder("busy"), IdleTime = TimeSpan.FromMilliseconds(100) });
+        await typesetter.WarmUpAsync();
+        Assert.True((await typesetter.TypesetAsync(Long(60))).PageCount > 100); // much longer than that
+        // Requests that arrive just as it closes wait for it and start another.
+        for (var i = 0; i < 8; i++)
+        {
+            await Task.Delay(80 + 10 * i);
+            Assert.Equal(1, (await typesetter.TypesetAsync("Text.", new())).PageCount);
+        }
+        output.WriteLine($"{typesetter.BrowsersStarted} browsers");
     }
 
     [Fact]

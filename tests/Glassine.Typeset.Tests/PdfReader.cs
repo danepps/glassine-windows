@@ -1,164 +1,124 @@
 using System.Runtime.InteropServices;
-using System.Text;
-using Glassine.Typeset;
+using System.Text.RegularExpressions;
+using Glassine.Pdf;
 
 namespace Glassine.Typeset.Tests;
 
-internal sealed record FileLink(int Page, string? Uri, int? TargetPage, double? TargetY);
+internal sealed record FileLink(int Page, string? Uri, int? TargetPage, double? TargetY, double? TargetX);
 
-/// <summary>Reads a finished file back with PDFium, apart from the code under test.</summary>
-internal sealed unsafe partial class PdfReader : IDisposable
+internal sealed record FileBookmark(int Depth, string Title, int Page, double Y, bool IsOpen);
+
+/// <summary>Reads a finished file back.</summary>
+/// <remarks>
+/// Its own calls into PDFium are for what <see cref="PdfDocument"/> has no need
+/// of, and are made under the same lock.
+/// </remarks>
+internal sealed unsafe partial class PdfReader(byte[] file) : IDisposable
 {
     private const string Library = "pdfium";
 
-    [LibraryImport(Library)] private static partial float FPDF_GetPageWidthF(nint page);
-    [LibraryImport(Library)] private static partial int FPDFLink_Enumerate(nint page, int* position, nint* link);
-    [LibraryImport(Library)] private static partial uint FPDF_GetMetaText(nint document, byte* tag, char* buffer, uint bytes);
-    [LibraryImport(Library)] private static partial nint FPDFText_LoadPage(nint page);
-    [LibraryImport(Library)] private static partial void FPDFText_ClosePage(nint text);
-    [LibraryImport(Library)] private static partial int FPDFText_CountChars(nint text);
-    [LibraryImport(Library)] private static partial int FPDFText_GetText(nint text, int start, int count, char* buffer);
     [LibraryImport(Library)] private static partial int FPDFText_GetBoundedText(nint text, double left, double top, double right, double bottom, char* buffer, int length);
     [LibraryImport(Library)] private static partial double FPDFText_GetFontSize(nint text, int index);
     [LibraryImport(Library)] private static partial int FPDFText_GetMatrix(nint text, int index, float* matrix);
-    [LibraryImport(Library)] private static partial nint FPDFText_FindStart(nint text, char* what, uint flags, int start);
-    [LibraryImport(Library)] private static partial int FPDFText_FindNext(nint search);
-    [LibraryImport(Library)] private static partial int FPDFText_GetSchResultIndex(nint search);
-    [LibraryImport(Library)] private static partial void FPDFText_FindClose(nint search);
-    [LibraryImport(Library)] private static partial nint FPDFBitmap_Create(int width, int height, int alpha);
-    [LibraryImport(Library)] private static partial int FPDFBitmap_FillRect(nint bitmap, int left, int top, int width, int height, uint color);
-    [LibraryImport(Library)] private static partial byte* FPDFBitmap_GetBuffer(nint bitmap);
-    [LibraryImport(Library)] private static partial int FPDFBitmap_GetStride(nint bitmap);
-    [LibraryImport(Library)] private static partial void FPDFBitmap_Destroy(nint bitmap);
-    [LibraryImport(Library)] private static partial void FPDF_RenderPageBitmap(nint bitmap, nint page, int x, int y, int width, int height, int rotate, int flags);
+    [LibraryImport(Library)] private static partial uint FPDFText_GetFontInfo(nint text, int index, byte* buffer, uint length, int* flags);
 
-    private readonly GCHandle pin;
-    private readonly nint document;
+    private readonly PdfDocument document = PdfDocument.Open(file);
 
-    public PdfReader(byte[] file)
+    public int PageCount => document.PageCount;
+
+    public (double Width, double Height) Size(int index) => document.ReadPageSizes()[index];
+
+    public string Text(int index) => document.Pages[index].Text.Text;
+
+    public string AllText() => string.Concat(document.Pages.Select(page => page.Text.Text));
+
+    private T WithText<T>(int index, Func<nint, T> read)
     {
-        pin = GCHandle.Alloc(file, GCHandleType.Pinned);
-        document = Pdfium.FPDF_LoadMemDocument64((byte*)pin.AddrOfPinnedObject(), (nuint)file.Length, null);
-        Assert.NotEqual(0, document);
-    }
-
-    public int PageCount => Pdfium.FPDF_GetPageCount(document);
-
-    private T WithPage<T>(int index, Func<nint, nint, T> read)
-    {
-        var page = Pdfium.FPDF_LoadPage(document, index);
-        var text = FPDFText_LoadPage(page);
-        try { return read(page, text); }
-        finally
+        using (Pdfium.Enter())
         {
-            FPDFText_ClosePage(text);
-            Pdfium.FPDF_ClosePage(page);
+            var text = NativeMethods.FPDFText_LoadPage(document.Handle.Page(index));
+            try { return read(text); }
+            finally { NativeMethods.FPDFText_ClosePage(text); }
         }
     }
-
-    public (double Width, double Height) Size(int index) =>
-        WithPage(index, (page, _) => ((double)FPDF_GetPageWidthF(page), (double)Pdfium.FPDF_GetPageHeightF(page)));
-
-    public string Text(int index) => WithPage(index, (_, text) =>
-    {
-        var count = FPDFText_CountChars(text);
-        var buffer = new char[count + 1];
-        fixed (char* p = buffer) return new string(p, 0, Math.Max(0, FPDFText_GetText(text, 0, count, p) - 1));
-    });
-
-    public string AllText() => string.Concat(Enumerable.Range(0, PageCount).Select(Text));
 
     /// <summary>The text below a height, across the whole page.</summary>
-    public string TextBelow(int index, double y) => WithPage(index, (page, text) =>
+    public string TextBelow(int index, double y)
     {
-        double width = FPDF_GetPageWidthF(page);
-        var length = FPDFText_GetBoundedText(text, 0, y, width, 0, null, 0);
-        var buffer = new char[length + 1];
-        fixed (char* p = buffer) FPDFText_GetBoundedText(text, 0, y, width, 0, p, length);
-        return new string(buffer).TrimEnd('\0');
-    });
+        var width = Size(index).Width;
+        return WithText(index, text =>
+        {
+            var length = FPDFText_GetBoundedText(text, 0, y, width, 0, null, 0);
+            var buffer = new char[length + 1];
+            fixed (char* p = buffer) FPDFText_GetBoundedText(text, 0, y, width, 0, p, length);
+            return new string(buffer).TrimEnd('\0');
+        });
+    }
+
+    /// <summary>The place of a phrase in PDFium's own count, which skips nothing.</summary>
+    private static int Find(nint text, string phrase)
+    {
+        var all = string.Concat(Enumerable.Range(0, NativeMethods.FPDFText_CountChars(text))
+            .Select(at => NativeMethods.FPDFText_GetUnicode(text, at) is > 0 and <= char.MaxValue and var c ? (char)c : '\uFFFD'));
+        var found = Regex.Match(all, string.Join(@"\s+", phrase.Split(' ').Select(Regex.Escape))); // it may run over a line's end
+        Assert.True(found.Success, $"'{phrase}' is not on the page.");
+        return found.Index;
+    }
 
     /// <summary>The size on the page of the first letter of a phrase.</summary>
-    public double FontSize(int index, string phrase) => WithPage(index, (_, text) =>
+    public double FontSize(int index, string phrase) => WithText(index, text =>
     {
-        fixed (char* p = phrase)
-        {
-            var search = FPDFText_FindStart(text, p, 0, 0);
-            var found = FPDFText_FindNext(search) != 0;
-            var at = FPDFText_GetSchResultIndex(search);
-            FPDFText_FindClose(search);
-            Assert.True(found);
-            var m = stackalloc float[6];
-            FPDFText_GetMatrix(text, at, m);
-            return FPDFText_GetFontSize(text, at) * Math.Sqrt(m[2] * m[2] + m[3] * m[3]);
-        }
+        var at = Find(text, phrase);
+        var m = stackalloc float[6];
+        FPDFText_GetMatrix(text, at, m);
+        return FPDFText_GetFontSize(text, at) * Math.Sqrt(m[2] * m[2] + m[3] * m[3]);
+    });
+
+    /// <summary>The name of the font a phrase is set in, as the file has it but for the mark of a subset.</summary>
+    public string FontName(int index, string phrase) => WithText(index, text =>
+    {
+        var at = Find(text, phrase);
+        var buffer = stackalloc byte[256];
+        int flags;
+        FPDFText_GetFontInfo(text, at, buffer, 256, &flags);
+        var name = Marshal.PtrToStringUTF8((nint)buffer) ?? "";
+        return name.Length > 7 && name[6] == '+' ? name[7..] : name;
     });
 
     /// <summary>
     /// The darkest line drawn down the page between two distances from its left
     /// edge: the median shade of each column of pixels, 0 black to 255 white.
     /// </summary>
-    public int DarkestColumn(int index, double left, double right, double top, double bottom) => WithPage(index, (page, _) =>
+    public int DarkestColumn(int index, double left, double right, double top, double bottom)
     {
         const int scale = 4;
-        int width = (int)(FPDF_GetPageWidthF(page) * scale), height = (int)(Pdfium.FPDF_GetPageHeightF(page) * scale);
-        var bitmap = FPDFBitmap_Create(width, height, 0);
-        FPDFBitmap_FillRect(bitmap, 0, 0, width, height, 0xFFFFFFFF);
-        FPDF_RenderPageBitmap(bitmap, page, 0, 0, width, height, 0, 0);
-        var pixels = FPDFBitmap_GetBuffer(bitmap);
-        var stride = FPDFBitmap_GetStride(bitmap);
-        var darkest = 255;
-        for (var x = (int)(left * scale); x < (int)(right * scale); x++)
-        {
-            var shades = new List<int>();
-            for (var y = (int)(top * scale); y < (int)(bottom * scale); y++) shades.Add(pixels[y * stride + x * 4]);
-            shades.Sort();
-            darkest = Math.Min(darkest, shades[shades.Count / 2]);
-        }
-        FPDFBitmap_Destroy(bitmap);
-        return darkest;
-    });
+        int first = (int)(left * scale), width = (int)(right * scale) - first, height = (int)((bottom - top) * scale);
+        var pixels = document.Pages[index].Render(new(first, (int)(top * scale), width, height), scale);
+        return Enumerable.Range(0, width).Min(x =>
+            Enumerable.Range(0, height).Select(y => (int)pixels[4 * (y * width + x)]).Order().ElementAt(height / 2));
+    }
 
-    public List<FileLink> Links()
+    public List<FileLink> Links() => [.. document.Pages.SelectMany(page => page.ReadLinks().Select(link =>
+        new FileLink(page.Index, link.Target.Address, link.Target.Destination?.PageIndex, link.Target.Destination?.Y, link.Target.Destination?.X)))];
+
+    public List<FileBookmark> Bookmarks()
     {
-        var links = new List<FileLink>();
-        for (var index = 0; index < PageCount; index++)
+        var all = new List<FileBookmark>();
+        Visit(document.ReadOutline(), 0);
+        return all;
+
+        void Visit(IReadOnlyList<PdfOutlineItem> items, int depth)
         {
-            var page = Pdfium.FPDF_LoadPage(document, index);
-            var position = 0;
-            nint link;
-            while (FPDFLink_Enumerate(page, &position, &link) != 0)
+            foreach (var item in items)
             {
-                string? uri = null;
-                var action = Pdfium.FPDFLink_GetAction(link);
-                if (action != 0 && Pdfium.FPDFAction_GetType(action) == Pdfium.UriAction)
-                {
-                    var buffer = new byte[4096];
-                    fixed (byte* p = buffer) Pdfium.FPDFAction_GetURIPath(document, action, p, 4096);
-                    uri = Encoding.UTF8.GetString(buffer).TrimEnd('\0');
-                }
-                var target = Pdfium.FPDFLink_GetDest(document, link);
-                int hasX, hasY = 0, hasZoom;
-                float x, y = 0, zoom;
-                if (target != 0) Pdfium.FPDFDest_GetLocationInPage(target, &hasX, &hasY, &hasZoom, &x, &y, &zoom);
-                links.Add(new(index, uri, target == 0 ? null : Pdfium.FPDFDest_GetDestPageIndex(document, target), hasY == 0 ? null : y));
+                var place = item.Target.Destination!.Value;
+                all.Add(new(depth, item.Title, place.PageIndex, place.Y!.Value, item.IsOpen));
+                Visit(item.Children, depth + 1);
             }
-            Pdfium.FPDF_ClosePage(page);
         }
-        return links;
     }
 
-    public string Title()
-    {
-        var buffer = new char[1024];
-        fixed (byte* tag = "Title\0"u8)
-        fixed (char* p = buffer) FPDF_GetMetaText(document, tag, p, 2048);
-        return new string(buffer).TrimEnd('\0');
-    }
+    public string Title() => document.ReadMetadata().Title ?? "";
 
-    public void Dispose()
-    {
-        Pdfium.FPDF_CloseDocument(document);
-        pin.Free();
-    }
+    public void Dispose() => document.Dispose();
 }
