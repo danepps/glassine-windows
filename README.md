@@ -95,6 +95,10 @@ To test and time a build, on a PC that nobody is using meanwhile:
     dotnet run --project tests/Glassine.App.Automation -c Release -- measure $env:GLASSINE_APP aot artifacts/measured
     dotnet run --project tests/Glassine.App.Automation -c Release -- scroll $env:GLASSINE_APP aot artifacts/measured
 
+A first or cold launch that shows no window within 25 seconds is listed in the
+timings with what it was doing, and left out of the median; a warm one ends the
+timing as a failure.
+
 ### Keyboard shortcuts
 
 | Action | Windows | Mac |
