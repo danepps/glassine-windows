@@ -67,9 +67,7 @@ void Scroll(string label)
         string result = Path.Combine(folder, $"scroll-{label}.json");
         string partial = Path.Combine(Path.GetTempPath(), $"scroll-{Guid.NewGuid():N}.json");
         using var app = new AppSession(exe, sample, new Dictionary<string, string> { ["SCROLL"] = partial });
-        AppSession.WaitFor("the scroll", () => File.Exists(partial) && new FileInfo(partial).Length > 0 ? partial : null);
-        Thread.Sleep(300);
-        string text = File.ReadAllText(partial);
+        string text = AppSession.WaitForFile(partial);
         File.AppendAllText(result, text + "\n");
         Console.WriteLine($"{label} {text}");
         app.Quit();

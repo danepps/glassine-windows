@@ -71,8 +71,8 @@ public static partial class Launches
                     if (page is null && Screen.Near(pixel, SamplePdf.Swatches[0], 6)) page = now;
                 }
             }
-            AppSession.WaitFor("the timeline", () => File.Exists(timeline) ? timeline : null, TimeSpan.FromSeconds(10));
-            return new(window.Value, page, JsonSerializer.Deserialize<Dictionary<string, double>>(File.ReadAllText(timeline))!);
+            string marks = AppSession.WaitForFile(timeline, TimeSpan.FromSeconds(10));
+            return new(window.Value, page, JsonSerializer.Deserialize<Dictionary<string, double>>(marks)!);
         }
         finally
         {

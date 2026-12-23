@@ -60,9 +60,6 @@ internal static partial class LaunchTimeline
         var text = new StringBuilder("{");
         foreach (var (name, time) in marks)
             text.Append(text.Length > 1 ? "," : "").Append(CultureInfo.InvariantCulture, $"\"{name}\":{(time - created) / 10_000.0:0.0}");
-        // Written whole and then named, so that the harness never reads half of it.
-        string path = Probe.TimelinePath!, partial = path + ".partial";
-        Finished.Write(partial, text.Append('}').ToString());
-        File.Move(partial, path, overwrite: true);
+        Finished.Write(Probe.TimelinePath!, text.Append('}').ToString());
     }
 }

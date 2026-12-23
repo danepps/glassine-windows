@@ -65,6 +65,13 @@ public sealed class AppSession : IDisposable
         throw new TimeoutException($"Waited too long for {what()}.\n{Errors()}");
     }
 
+    /// <summary>Waits for a file the app writes. It can exist and still be held, by the app or by a virus scanner.</summary>
+    public static string WaitForFile(string path, TimeSpan? limit = null) => WaitFor(path, () =>
+    {
+        try { return File.Exists(path) ? File.ReadAllText(path) : null; }
+        catch (IOException) { return null; }
+    }, limit);
+
     public AutomationElement? Find(string automationId) => Window.FindFirstDescendant(by => by.ByAutomationId(automationId));
 
     /// <summary>What a piece of text in the window says; empty when it is not there.</summary>
