@@ -11,6 +11,7 @@
     <UseWinUI>true</UseWinUI>
     <Version>0.1.0</Version> <!-- as in Package.appxmanifest -->
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\Glassine.ico</ApplicationIcon>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -58,6 +59,12 @@
   <ItemGroup>
     <ProjectReference Include="..\Glassine.Viewer\Glassine.Viewer.csproj" />
     <ProjectReference Include="..\Glassine.Typeset\Glassine.Typeset.csproj" />
+  </ItemGroup>
+
+  <!-- Everything in Assets is drawn by tools/make-icon.swift, and goes into the
+       package as it is. The window loads its icon from the file. -->
+  <ItemGroup>
+    <Content Update="Assets\Glassine.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- The Swift Markdown library and its runtime, as collected by tools/Copy-NativeDependencies.ps1. -->

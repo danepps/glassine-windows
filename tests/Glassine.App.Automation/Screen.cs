@@ -26,6 +26,17 @@ public static partial class Screen
         return picture;
     }
 
+    [LibraryImport("user32", EntryPoint = "SendMessageW")] private static partial nint SendMessage(nint window, uint message, nint wide, nint extra);
+
+    /// <summary>The icon the window has given itself, for its title bar or, large, for Alt+Tab; null if it has none.</summary>
+    public static Bitmap? IconOf(nint window, bool large)
+    {
+        nint handle = SendMessage(window, 0x007F, large ? 1 : 0, 0); // WM_GETICON
+        if (handle == 0) return null;
+        using var icon = Icon.FromHandle(handle);
+        return icon.ToBitmap();
+    }
+
     /// <summary>How much of an area is of a colour, 0 to 1.</summary>
     public static double Share(Bitmap picture, Rectangle area, uint rgb, int tolerance = 4)
     {

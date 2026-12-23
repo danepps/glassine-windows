@@ -50,6 +50,9 @@ macOS (zsh), for working on the library without a PC:
   needs at run time, for shipping. On an ARM64 PC add `-Architecture arm64`.
 - `tools/Test-Architecture.ps1`: fails if a DLL is for the wrong processor. The
   collecting and publishing scripts run it.
+- `tools/make-icon.swift`: draws the app's icon, from the Mac app's artwork, and
+  writes everything in `src/Glassine.App/Assets`. Needs a Mac with Xcode:
+  `swift tools/make-icon.swift src/Glassine.App/Assets`.
 - `src/Glassine.Typeset`: turns Markdown into a PDF with an offscreen WebView2.
   The PDF has the headings as its bookmarks. Windows only. A Mac compiles it
   but cannot run it.
@@ -79,7 +82,7 @@ build, as the App workflow does. Otherwise it says 'Local build'.
 
 By default it is an ordinary folder with an exe, carrying the Windows App SDK.
 `-p:WindowsPackageType=MSIX` makes a package from the same project. The identity
-and pictures in the package manifest are placeholders.
+in the package manifest is a placeholder.
 
 For ARM64 add `-Runtime win-arm64`, with `GlassineNativeDir` set to DLLs
 collected on an ARM64 PC. Sizes:
