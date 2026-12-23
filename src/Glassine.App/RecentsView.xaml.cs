@@ -44,7 +44,7 @@ public sealed partial class RecentsView : UserControl
     {
         var shown = Recents.Filter(rows, Filter.Text);
         bool hadKeys = XamlRoot is not null && FocusManager.GetFocusedElement(XamlRoot) is var focused
-            && (focused == List || focused is ListViewItem item && List.IndexFromContainer(item) >= 0);
+            && (ReferenceEquals(focused, List) || focused is ListViewItem item && List.IndexFromContainer(item) >= 0);
         if (List.ItemsSource is not List<RecentRow> old || !old.SequenceEqual(shown)) List.ItemsSource = shown;
         List.SelectedIndex = shown.Count == 0 ? -1 : Math.Max(0, shown.FindIndex(row => row.Path == select));
         Empty.Text = shown.Count > 0 ? "" : rows.Count == 0 ? "No recent documents" : "No matches";
