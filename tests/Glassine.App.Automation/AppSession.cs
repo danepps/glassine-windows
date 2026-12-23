@@ -198,6 +198,15 @@ public sealed class AppSession : IDisposable
         Thread.Sleep(500);
     }
 
+    /// <summary>Opens About, by the menu, and gives what it says of the build. Its heading has the words of the menu item, so <see cref="Choose"/> would think the menu still open.</summary>
+    public string ShowAbout()
+    {
+        Click(WaitFor("HelpMenu", () => Find("HelpMenu")));
+        Pick("About Glassine");
+        WaitForText("AboutBuild", text => text.Length > 0, "the build");
+        return Text("AboutBuild");
+    }
+
     /// <summary>The titles of the tabs, from the left.</summary>
     public string[] Tabs() => [.. TabItems().Select(tab => tab.Properties.Name.ValueOrDefault ?? "")];
 

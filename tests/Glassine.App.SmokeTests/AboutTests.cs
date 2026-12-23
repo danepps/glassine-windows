@@ -18,8 +18,7 @@ public class AboutTests
     {
         var app = new AppSession(exe, null, new Dictionary<string, string> { ["ERRORS"] = "", ["HANDOVER"] = handover ?? "" });
         app.WaitForText("RecentsEmpty", text => text.Length > 0, "the empty list");
-        app.Choose("HelpMenu", "About Glassine");
-        app.WaitForText("AboutBuild", text => text.Length > 0, "the build");
+        app.ShowAbout();
         return app;
     }
 

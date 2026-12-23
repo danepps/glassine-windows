@@ -43,6 +43,7 @@ Open files with Ctrl+O, or drop them on the list of recent documents. The
 
 - Printing, and exporting Markdown as a PDF.
 - Seeing that a file has changed on disk. Close its tab and open it again.
+- Images from the web in Markdown. Glassine does not go online for a document.
 - Updates. Download a newer build instead.
 - Opening a file by double-clicking it in File Explorer.
 - Dragging a tab out to make a window.
@@ -50,7 +51,7 @@ Open files with Ctrl+O, or drop them on the list of recent documents. The
 ## Worth trying
 
 - A long PDF, a scanned one, and one with a password.
-- Markdown with images and tables.
+- Markdown with tables, and with images from its own folder.
 - Highlights and notes: save, then open the PDF in another reader.
 - Dark mode.
 - A display with high scaling, or a second display.

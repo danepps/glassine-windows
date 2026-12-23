@@ -140,8 +140,7 @@ void About() => Try("about", () =>
 {
     using var app = new AppSession(exe, sample);
     app.WaitForText("PageReadout", text => text == "Page 1 of 200", "page 1");
-    app.Choose("HelpMenu", "About Glassine");
-    app.WaitForText("AboutBuild", text => text.Length > 0, "the build");
+    app.ShowAbout();
     Save(app, "60-about");
     app.Answer("Close");
     app.Quit();
@@ -163,9 +162,7 @@ void Trial()
         double ink = Screen.Share(picture, new(pages.X - frame.X, pages.Y - frame.Y, pages.Width, pages.Height), 0x202020, 48);
         Console.WriteLine($"{name}: {ink:P2} of the page is ink");
         if (ink < 0.002) throw new InvalidOperationException($"No page of the {name} is to be seen.");
-        app.Choose("HelpMenu", "About Glassine");
-        app.WaitForText("AboutBuild", text => text.Length > 0, "the build");
-        Console.WriteLine(app.Text("AboutBuild"));
+        Console.WriteLine(app.ShowAbout());
         app.Answer("Close");
         if (app.Quit() is not 0 and var code) throw new InvalidOperationException($"It ended with code 0x{code:X8}.");
     }
