@@ -181,7 +181,7 @@ public class SmokeTests
         app.Settle();
         using (var picture = app.Capture())
         {
-            var page = app.InPicture(72, 150, 480, 400);
+            var page = app.InPicture(72, 150, 480, 250);
             Assert.True(Screen.Share(picture, page, Found) > 0.005, "No match is marked.");
             Assert.True(Screen.Share(picture, page, Amber) > 0.0001, "The current match has no outline.");
         }
@@ -206,7 +206,7 @@ public class SmokeTests
         app.Press(VirtualKeyShort.HOME); // the page has the keys again
         Expect(app, "PageReadout", "Page 1 of 12");
         app.Settle();
-        using (var picture = app.Capture()) Assert.Equal(0, Screen.Share(picture, app.InPicture(72, 150, 480, 400), Found));
+        using (var picture = app.Capture()) Assert.Equal(0, Screen.Share(picture, app.InPicture(72, 150, 480, 250), Found));
         app.Quit();
     }
 

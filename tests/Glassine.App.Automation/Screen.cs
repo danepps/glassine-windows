@@ -35,6 +35,20 @@ public static partial class Screen
         return near / (double)(area.Width * area.Height);
     }
 
+    [LibraryImport("user32", EntryPoint = "mouse_event")] private static partial void MouseEvent(uint flags, int x, int y, int data, nint extra);
+    [LibraryImport("user32")] private static partial int GetSystemMetrics(int index);
+
+    /// <summary>
+    /// Moves the pointer as a mouse does, with an event in the input queue.
+    /// Setting its position puts it there without one, and XAML need not hear of it.
+    /// </summary>
+    public static void MovePointer(Point to)
+    {
+        int left = GetSystemMetrics(76), top = GetSystemMetrics(77), width = GetSystemMetrics(78), height = GetSystemMetrics(79);
+        static int Part(int at, int of) => (int)((at * 65536L + of - 1) / of);
+        MouseEvent(0x0001 | 0x4000 | 0x8000, Part(to.X - left, width), Part(to.Y - top, height), 0, 0); // move, whole desktop, absolute
+    }
+
     [StructLayout(LayoutKind.Sequential)] private struct CursorInfo { public int Size, Flags; public nint Cursor; public int X, Y; }
 
     [LibraryImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool GetCursorInfo(ref CursorInfo info);

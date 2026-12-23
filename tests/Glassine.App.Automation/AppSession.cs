@@ -158,9 +158,9 @@ public sealed class AppSession : IDisposable
     public void ClickPage(double x, double y, int times = 1, bool shift = false)
     {
         var at = OnScreen(x, y);
-        Mouse.Position = new(at.X - 3, at.Y);
+        Screen.MovePointer(new Point(at.X - 3, at.Y));
         Thread.Sleep(600); // longer than a double click, so that the last one does not count
-        Mouse.Position = at;
+        Screen.MovePointer(at);
         Thread.Sleep(100);
         VirtualKeyShort[] with = shift ? [VirtualKeyShort.SHIFT] : [];
         using (Keyboard.Pressing(with))
@@ -181,12 +181,12 @@ public sealed class AppSession : IDisposable
     {
         Point start = OnScreen(from.X, from.Y), end = OnScreen(to.X, to.Y);
         Thread.Sleep(600);
-        Mouse.Position = start;
+        Screen.MovePointer(start);
         Thread.Sleep(100);
         Mouse.Down();
         for (int step = 1; step <= 10; step++)
         {
-            Mouse.Position = new(start.X + (end.X - start.X) * step / 10, start.Y + (end.Y - start.Y) * step / 10);
+            Screen.MovePointer(new Point(start.X + (end.X - start.X) * step / 10, start.Y + (end.Y - start.Y) * step / 10));
             Thread.Sleep(30);
         }
         Mouse.Up();
@@ -196,9 +196,9 @@ public sealed class AppSession : IDisposable
     public void PointAtPage(double x, double y)
     {
         var at = OnScreen(x, y);
-        Mouse.Position = new(at.X - 5, at.Y);
+        Screen.MovePointer(new Point(at.X - 5, at.Y));
         Thread.Sleep(100);
-        Mouse.Position = at;
+        Screen.MovePointer(at);
         Thread.Sleep(300);
     }
 
@@ -248,9 +248,9 @@ public sealed class AppSession : IDisposable
     private static void Click(AutomationElement element)
     {
         var bounds = element.BoundingRectangle;
-        Mouse.Position = new(bounds.X + bounds.Width / 2 - 3, bounds.Y + bounds.Height / 2);
+        Screen.MovePointer(new Point(bounds.X + bounds.Width / 2 - 3, bounds.Y + bounds.Height / 2));
         Thread.Sleep(100);
-        Mouse.MoveBy(3, 0);
+        Screen.MovePointer(new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2));
         Thread.Sleep(200);
         Mouse.Click();
     }
@@ -266,7 +266,7 @@ public sealed class AppSession : IDisposable
     public void Wheel(double notches, bool control = false)
     {
         var frame = Screen.FrameOf(Window.Properties.NativeWindowHandle.Value);
-        Mouse.Position = new(frame.X + frame.Width * 2 / 3, frame.Y + frame.Height / 2);
+        Screen.MovePointer(new Point(frame.X + frame.Width * 2 / 3, frame.Y + frame.Height / 2));
         VirtualKeyShort[] with = control ? [VirtualKeyShort.CONTROL] : [];
         Wait.UntilInputIsProcessed();
         using (Keyboard.Pressing(with))

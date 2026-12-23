@@ -23,6 +23,7 @@ internal sealed partial class PdfView
     private FindSession? find;
     private bool dragging;
     private Windows.Foundation.Point pointer; // in the window, during a drag
+    private Windows.Foundation.Point? hovering; // in the sheet, when the mouse is over it and no button is down
     private (PageLayout Layout, int First, int End, DarkPaper? Paper)? marked; // what the marks were last placed for
 
     /// <summary>There is a selection, or another, or none.</summary>
@@ -56,10 +57,19 @@ internal sealed partial class PdfView
     {
         sheet.PointerPressed += OnPressed;
         sheet.PointerMoved += OnMoved;
-        sheet.PointerReleased += (_, e) => sheet.ReleasePointerCapture(e.Pointer);
+        sheet.PointerReleased += (_, e) =>
+        {
+            if (dragging)
+            {
+                pointer = e.GetCurrentPoint(scroller).Position; // it can have moved since the last word of it
+                DragOn();
+            }
+            sheet.ReleasePointerCapture(e.Pointer);
+        };
         sheet.PointerCaptureLost += (_, _) => EndDrag();
         sheet.PointerExited += (_, _) =>
         {
+            hovering = null;
             if (!dragging) ProtectedCursor = arrow;
         };
         pull.Tick += (_, _) => PullOn();
@@ -79,7 +89,9 @@ internal sealed partial class PdfView
             PageTexts read = null!;
             read = texts = new(shown.Pdf, _ => DispatcherQueue.TryEnqueue(() =>
             {
-                if (read == texts) Remark();
+                if (read != texts) return;
+                Remark();
+                ShapePointer();
             }));
             selector = new(shown.PageSizes.Count, page => read.Get(page).Text);
         }
@@ -124,9 +136,8 @@ internal sealed partial class PdfView
         if (layout is null || texts is null) return;
         if (!dragging)
         {
-            var place = PointAt(e.GetCurrentPoint(sheet).Position, wait: false);
-            bool overText = place is { } at && texts.Ready(at.Page)?.Text?.IsOverText(at.Point) == true;
-            ProtectedCursor = overText ? beam : arrow;
+            hovering = e.GetCurrentPoint(sheet).Position;
+            ShapePointer();
             return;
         }
         pointer = e.GetCurrentPoint(scroller).Position;
@@ -137,6 +148,14 @@ internal sealed partial class PdfView
             if (outside) pull.Start();
             else pull.Stop();
         }
+    }
+
+    /// <summary>A beam over text. Also called when the text of a page arrives, since the mouse may have stopped before.</summary>
+    private void ShapePointer()
+    {
+        if (dragging || layout is null || texts is null || hovering is not { } over) return;
+        bool overText = PointAt(over, wait: false) is { } at && texts.Ready(at.Page)?.Text?.IsOverText(at.Point) == true;
+        ProtectedCursor = overText ? beam : arrow;
     }
 
     private void DragOn()
