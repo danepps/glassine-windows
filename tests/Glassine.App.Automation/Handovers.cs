@@ -31,6 +31,7 @@ public static partial class Handovers
     /// <param name="after">Milliseconds from the asking to close to the launch. Less than nothing for a launch that comes first.</param>
     public static (Outcome Outcome, double Seconds) WhileClosing(string exe, string first, string second, int after, IReadOnlyDictionary<string, string> settings)
     {
+        var since = DateTime.Now;
         using var app = Shown(exe, first, settings);
         nint window = app.MainWindowHandle;
         var clock = Stopwatch.StartNew();
@@ -46,13 +47,14 @@ public static partial class Handovers
         Until(clock, lead + after);
         using var launch = AppSession.Start(exe, second, settings);
         closing.Join();
-        return Watch(exe, second, launch, closed, clock);
+        return Watch(exe, since, second, launch, closed, clock);
     }
 
     /// <summary>Gives a file to a launch while the app that is running is held still, as one that has stopped answering.</summary>
     /// <param name="endsAfter">When the one held still is ended, or null for never.</param>
     public static (Outcome Outcome, double Seconds) WhileNotAnswering(string exe, string first, string second, TimeSpan? endsAfter, IReadOnlyDictionary<string, string> settings)
     {
+        var since = DateTime.Now;
         using var app = Shown(exe, first, settings);
         try
         {
@@ -64,7 +66,7 @@ public static partial class Handovers
                 Thread.Sleep(moment);
                 app.Kill();
             }
-            return Watch(exe, second, launch, closed: 0, clock);
+            return Watch(exe, since, second, launch, closed: 0, clock);
         }
         finally
         {
@@ -90,7 +92,7 @@ public static partial class Handovers
     }
 
     /// <summary>Waits for a window with the file, in whichever process, and then ends them all.</summary>
-    private static (Outcome, double) Watch(string exe, string document, Process launch, double closed, Stopwatch clock)
+    private static (Outcome, double) Watch(string exe, DateTime since, string document, Process launch, double closed, Stopwatch clock)
     {
         TimeSpan? empty = null;
         bool wasEarly = false;
@@ -98,7 +100,7 @@ public static partial class Handovers
         {
             while (clock.Elapsed < limit)
             {
-                var running = Running(exe);
+                var running = Running(exe, since);
                 if (running.Any(app => Shows(app, document))) return (Outcome.Shown, clock.Elapsed.TotalSeconds);
                 if (launch.HasExited && !wasEarly) wasEarly = closed > 0 && (launch.ExitTime - launch.StartTime).TotalMilliseconds + Begun(launch, clock) < closed;
                 if (running.Length > 0) empty = null;
@@ -109,7 +111,7 @@ public static partial class Handovers
         }
         finally
         {
-            foreach (var app in Running(exe))
+            foreach (var app in Running(exe, since))
             {
                 try { app.Kill(entireProcessTree: true); app.WaitForExit(); }
                 catch (InvalidOperationException) { } // it has ended by itself
@@ -120,7 +122,13 @@ public static partial class Handovers
     /// <summary>When a process began, by the clock of the trial.</summary>
     private static double Begun(Process launch, Stopwatch clock) => clock.Elapsed.TotalMilliseconds - (DateTime.Now - launch.StartTime).TotalMilliseconds;
 
-    private static Process[] Running(string exe) => Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe));
+    /// <summary>The processes of the build on trial, begun since the trial was. Others of the same name are somebody's own.</summary>
+    private static Process[] Running(string exe, DateTime since) =>
+        [.. Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)).Where(app =>
+        {
+            try { return app.StartTime >= since && string.Equals(app.MainModule?.FileName, Path.GetFullPath(exe), StringComparison.OrdinalIgnoreCase); }
+            catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { return false; } // it has ended
+        })];
 
     private static void Until(Stopwatch clock, double milliseconds)
     {

@@ -55,13 +55,14 @@ public sealed partial class MainWindow
         reader.Show(started ?? app.Opener.Start(path, app.Settings.Current.Markdown));
     }
 
-    /// <summary>Opens what another launch was given, and comes to the front.</summary>
-    internal void Receive(IReadOnlyList<string> files)
+    /// <summary>Opens what other launches were given, and comes to the front. Not while closing: what is left then goes to a new app.</summary>
+    internal void ReceiveFiles()
     {
+        if (closing || mayClose || SingleInstance.Take() is not { Count: > 0 } launches) return;
         if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter) presenter.Restore();
         Activate();
         SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
-        foreach (string file in files) Open(file);
+        foreach (string file in launches.SelectMany(files => files)) Open(file);
     }
 
     [LibraryImport("user32")]
@@ -246,7 +247,9 @@ public sealed partial class MainWindow
             foreach (var tab in tabs.Where(tab => tab.Reader is { HasUnsaved: true }).ToList())
             {
                 BringForward(tab);
-                if (!await tab.Reader!.LeaveAsync()) return;
+                if (await tab.Reader!.LeaveAsync()) continue;
+                DispatcherQueue.TryEnqueue(ReceiveFiles); // it stays open after all
+                return;
             }
         }
         finally
