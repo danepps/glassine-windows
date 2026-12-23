@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Used only when the app is built as a package (-p:WindowsPackageType=MSIX).
-  PLACEHOLDERS: Identity Name and Publisher, PublisherDisplayName and every
-  picture in Assets. The Store gives the first three when the name is reserved.
+  PLACEHOLDERS: Identity Name and Publisher, and PublisherDisplayName. The Store
+  gives them when the name is reserved.
+  Each picture named here stands for a set of them in Assets, for different
+  scales, sizes and themes, drawn by tools/make-icon.swift.
 -->
 <Package
     xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"

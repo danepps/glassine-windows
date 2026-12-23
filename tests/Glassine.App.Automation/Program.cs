@@ -94,9 +94,17 @@ void Try(string what, Action work)
     catch (Exception e) { Console.WriteLine($"FAILED {what}: {e}"); }
 }
 
+// The lowest strip of the screen: the app's icon as Windows shows it.
+void SaveTaskbar()
+{
+    var screen = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
+    using var picture = Screen.Capture(new(screen.Left, screen.Bottom - 60, screen.Width, 60));
+    picture.Save(Path.Combine(folder, "01-taskbar.png"));
+}
+
 void Shots()
 {
-    Try("empty", () => { using var app = new AppSession(exe); Save(app, "01-empty"); app.Quit(); });
+    Try("empty", () => { using var app = new AppSession(exe); Save(app, "01-empty"); SaveTaskbar(); app.Quit(); });
     Try("pdf", () =>
     {
         using var app = new AppSession(exe, sample);

@@ -46,6 +46,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         foreach (var color in HighlightColor.All) HighlightInMenu.Items.Add(ReaderView.ColorItem(color, () => Reader?.HighlightIn(color.Color)));
 
         Title = Model.WindowTitle;
+        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Glassine.ico")); // else the taskbar and Alt+Tab may show a plain one
         AppWindow.Resize(new(1100, 900));
         SystemBackdrop = Probe.Backdrop switch
         {
