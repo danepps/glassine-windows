@@ -6,7 +6,7 @@ Readies the desktop of GitHub's Windows 11 machine for the tests that drive the 
 Windows opens there with its first-run privacy page over the whole screen,
 which takes every key and click. This closes it and makes the screen
 1920 x 1080. Something there also starts wsl.exe from time to time, which opens
-a terminal over the app to ask for an update, so this updates it. For a machine that is thrown away; do not run it on a PC.
+a terminal over the app to ask to be installed, so this installs it. For a machine that is thrown away; do not run it on a PC.
 #>
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'This is for GitHub''s machines only.' }
@@ -28,11 +28,12 @@ $result = $user32::ChangeDisplaySettingsW($mode, 0)
 if ($result) { throw "The screen size could not be set: $result" }
 
 $env:WSL_UTF8 = 1
-wsl.exe --update --web-download
-"Updating WSL ended with $LASTEXITCODE"
+wsl.exe --install --no-distribution --web-download
+"Installing WSL ended with $LASTEXITCODE"
 $global:LASTEXITCODE = 0
-'What might start it:'
-Get-ScheduledTask | Where-Object { "$($_.Actions.Execute) $($_.Actions.Arguments)" -match 'wsl|bash' } | Format-Table TaskPath, TaskName, State
+$again = Start-Process wsl.exe -PassThru
+if ($again.WaitForExit(15000)) { "Started again, wsl.exe ended by itself with $($again.ExitCode)" } else { Write-Warning 'wsl.exe still waits for an answer in a window of its own.' }
+Get-Process wsl -ErrorAction SilentlyContinue | Stop-Process -Force
 
 Start-Sleep 3
 'Windows still open:'
