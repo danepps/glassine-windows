@@ -139,13 +139,12 @@ jobs:
         with:
           name: Glassine-${{ env.ARCH }}
           path: ${{ runner.temp }}/Downloads/Glassine-${{ env.ARCH }}
-      # Before the build: once its first-run page has gone, Windows opens the Start menu.
-      - if: env.ARCH == 'arm64'
-        run: ./tools/Clear-RunnerDesktop.ps1
       - name: Set up the desktop
         run: |
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "$_" }
           dotnet build tests/Glassine.App.Automation -c Release
+      - if: env.ARCH == 'arm64'
+        run: ./tools/Clear-RunnerDesktop.ps1
       - name: Open a PDF and Markdown
         timeout-minutes: 5
         run: |

@@ -13,6 +13,7 @@ using Screen = Glassine.App.Automation.Screen;
 // tabs    <exe> <folder>           those of tabs, recent documents, settings and the password
 // about   <exe> <folder>           that of About
 // trial   <exe> <folder>           sees that the app opens a PDF and Markdown, and fails if it does not
+// handovers <exe> <times> <folder>  launches while another window closes or does not answer, and what became of each
 // backdrops <exe> <folder>         photographs of it over a patterned background
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 System.Windows.Forms.Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
@@ -33,6 +34,7 @@ switch (command)
     case "about": About(); break;
     case "trial": Trial(); break;
     case "backdrops": Backdrops(); break;
+    case "handovers": return HandOver(int.Parse(args[2])) ? 0 : 1;
     default: throw new ArgumentException(command);
 }
 return 0;
@@ -68,6 +70,29 @@ void Measure(string label)
         double[] sorted = [.. times.OfType<double>().Order()];
         return sorted.Length == 0 ? "" : ((sorted[(sorted.Length - 1) / 2] + sorted[sorted.Length / 2]) / 2).ToString("0");
     }
+}
+
+// Whether every file came to be shown.
+bool HandOver(int times)
+{
+    string first = Path.Combine(folder, "first.pdf"), second = Path.Combine(folder, "second.pdf");
+    SamplePdf.Write(first, 3);
+    SamplePdf.Write(second, 5);
+    Dictionary<string, string> Settings() => new() { ["SETTINGS"] = Path.Combine(folder, $"{Guid.NewGuid():N}", "settings.json") };
+    bool good = true;
+    void Report(string what, IEnumerable<(Outcome Outcome, double Seconds)> trials)
+    {
+        var all = trials.ToList();
+        good &= all.All(trial => trial.Outcome is Outcome.Shown or Outcome.ClosedWithTheWindow);
+        Console.WriteLine($"{what}: {all.Count} launches, {string.Join(", ", all.CountBy(trial => trial.Outcome).Select(count => $"{count.Value} {count.Key}"))}, slowest shown {all.Where(trial => trial.Outcome == Outcome.Shown).Select(trial => trial.Seconds).DefaultIfEmpty().Max():0.0} s");
+    }
+
+    // From well before the window is asked to close to when it has gone.
+    for (int after = -90; after <= 90; after += 10)
+        Report($"closing, launched at {after} ms", Enumerable.Range(0, times).Select(time => Handovers.WhileClosing(exe, first, second, after + time % 10, Settings())));
+    Report("not answering", Enumerable.Range(0, Math.Min(times, 5)).Select(_ => Handovers.WhileNotAnswering(exe, first, second, null, Settings())));
+    Report("not answering, then ended", Enumerable.Range(0, Math.Min(times, 5)).Select(_ => Handovers.WhileNotAnswering(exe, first, second, TimeSpan.FromSeconds(1), Settings())));
+    return good;
 }
 
 void Scroll(string label)
@@ -162,6 +187,8 @@ void Trial()
         using var app = new AppSession(exe, document);
         app.WaitForText("PageReadout", text => text.StartsWith("Page 1 of "), "page 1");
         if (document == memo) AppSession.WaitFor("the outline", () => app.OutlineItems().Length > 0 ? app : null);
+        // In the page's margin, where it does nothing: a click closes the Start menu, which Windows 11 opens over a desktop that is new.
+        app.ClickPage(20, 100);
         Save(app, "trial-" + name);
         // The readout is there before the page is. Its letters are what shows that the page has been drawn.
         using var picture = app.Capture();

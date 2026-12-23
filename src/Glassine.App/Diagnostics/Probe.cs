@@ -25,6 +25,9 @@ internal static class Probe
     /// </summary>
     public static string? HandoverPath { get; } = Read("HANDOVER");
 
+    /// <summary>A file to list what the window has taken from other launches in, as it opens it.</summary>
+    public static string? TakenPath { get; } = Read("TAKEN");
+
     /// <summary>Open a window with nothing in it, to see what the framework itself costs.</summary>
     public static bool BareWindow { get; } = Read("BARE_WINDOW") == "1";
 
