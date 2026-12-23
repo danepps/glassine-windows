@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using FlaUI.Core.Definitions;
 using FlaUI.Core.WindowsAPI;
 using Glassine.App.Automation;
 
@@ -23,27 +24,40 @@ public class ListExperiment
             app.Press(VirtualKeyShort.KEY_H, VirtualKeyShort.CONTROL, VirtualKeyShort.SHIFT);
         }
         app.ShowHighlights();
+        var states = new Dictionary<string, int>();
         var report = new List<string>();
-        int empty = 0, forever = 0;
-        for (int turn = 0; turn < 60; turn++)
+        int bad = 0, forever = 0;
+        const int turns = 100;
+        for (int turn = 0; turn < turns; turn++)
         {
             app.ClickOn("Contents");
             AppSession.WaitFor("the list to go", () => app.Find("HighlightsStatus") is null ? app : null);
+            app.ClickOn("Search Results");
+            AppSession.WaitFor("the find field", () => app.Find("FindField"));
             app.ClickOn("Highlights");
-            app.WaitForText("HighlightsStatus", text => text == "2 highlights", "the count");
             var clock = Stopwatch.StartNew();
             var seen = new List<string>();
-            int last = -1;
-            while (clock.ElapsedMilliseconds < 1500)
+            string last = "";
+            while (clock.ElapsedMilliseconds < 700)
             {
-                int rows = app.HighlightRows().Length;
-                if (rows != last) seen.Add($"{rows} at {clock.ElapsedMilliseconds} ms");
-                last = rows;
+                // The status first, as the test does.
+                string status = app.Text("HighlightsStatus");
+                var list = app.Find("Highlights");
+                string state = $"'{status}' {(list is null ? "no list" : $"{list.FindAllDescendants(by => by.ByControlType(ControlType.ListItem)).Length} rows")}";
+                if (state != last) seen.Add($"{state} at {clock.ElapsedMilliseconds}");
+                last = state;
             }
-            if (seen.Count > 1 || last != 2) report.Add($"{turn}: {string.Join(", ", seen)}");
-            if (seen[0].StartsWith("0 ")) empty++;
-            if (last != 2) forever++;
+            string path = string.Join(" > ", seen);
+            if (seen.Any(one => one.StartsWith("'2 highlights'") && !one.Contains(" 2 rows")))
+            {
+                bad++;
+                report.Add($"{turn}: {path}");
+            }
+            if (last != "'2 highlights' 2 rows") forever++;
+            string shape = string.Join(" > ", seen.Select(one => one[..one.LastIndexOf(" at ")]));
+            states[shape] = states.GetValueOrDefault(shape) + 1;
         }
-        Assert.Fail($"EXPERIMENT empty at first {empty} of 60, wrong after 1.5 s {forever} of 60\n{string.Join('\n', report)}");
+        Assert.Fail($"EXPERIMENT status without its rows {bad} of {turns}, wrong at the end {forever} of {turns}\n"
+            + string.Join('\n', states.Select(pair => $"{pair.Value}: {pair.Key}")) + "\n" + string.Join('\n', report));
     }
 }
