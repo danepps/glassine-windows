@@ -77,6 +77,8 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(Library)] public static partial int FPDFFormObj_CountObjects(nint form);
     [LibraryImport(Library)] public static partial nint FPDFFormObj_GetObject(nint form, CULong index);
     [LibraryImport(Library)] public static partial int FPDFTextObj_GetTextRenderMode(nint text);
+    [LibraryImport(Library)] public static partial nint FPDFTextObj_GetFont(nint text);
+    [LibraryImport(Library)] public static partial int FPDFTextObj_GetFontSize(nint text, float* size);
 
     // Drawing
 
@@ -102,6 +104,7 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(Library), SuppressGCTransition] public static partial int FPDFText_IsHyphen(nint text, int index);
     [LibraryImport(Library), SuppressGCTransition] public static partial int FPDFText_GetLooseCharBox(nint text, int index, Rect* rect);
     [LibraryImport(Library), SuppressGCTransition] public static partial float FPDFText_GetCharAngle(nint text, int index);
+    [LibraryImport(Library), SuppressGCTransition] public static partial int FPDFText_GetCharOrigin(nint text, int index, double* x, double* y);
     [LibraryImport(Library), SuppressGCTransition] public static partial nint FPDFText_GetTextObject(nint text, int index);
 
     // Links, destinations and the outline

@@ -11,7 +11,14 @@ permissions:
 
 jobs:
   windows:
-    runs-on: windows-latest
+    name: windows${{ matrix.suffix }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: windows-latest, toolchain: amd64, suffix: '' }
+          - { arch: arm64, runner: windows-11-arm, toolchain: arm64, suffix: -arm64 }
     env:
       SkipTypesetTests: true # they have their own step, last
     steps:
@@ -19,6 +26,7 @@ jobs:
         with:
           swift-version: swift-6.4.4-release
           swift-build: 6.4.4-RELEASE
+          build_arch: ${{ matrix.toolchain }}
       - uses: actions/checkout@v6
         with:
           submodules: true
@@ -39,7 +47,7 @@ jobs:
       - run: dotnet test Glassine.slnx
 
       - name: List and collect the DLLs to ship
-        run: ./tools/Copy-NativeDependencies.ps1 -Library $env:GlassineNativeDir/GlassineMarkdownC.dll -Destination artifacts/native
+        run: ./tools/Copy-NativeDependencies.ps1 -Library $env:GlassineNativeDir/GlassineMarkdownC.dll -Destination artifacts/native -Architecture ${{ matrix.arch }}
 
       # The runtime folder is on PATH after the Swift install, which would hide
       # a missing DLL. Take it off, check that the library then fails to load,
@@ -58,6 +66,12 @@ jobs:
           dotnet test Glassine.slnx --no-build
           exit $LASTEXITCODE
 
+      # The converter's own tests, with the digests recorded on a Mac. The
+      # shared package's repository runs them for macOS and x64.
+      - name: Test the Swift package
+        if: matrix.arch == 'arm64'
+        run: swift test --package-path external/glassine/Core --scratch-path .build/swift-tests
+
       - name: Test the typesetter
         timeout-minutes: 20
         env:
@@ -68,6 +82,6 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: typeset
+          name: typeset${{ matrix.suffix }}
           path: artifacts/typeset
           retention-days: 5

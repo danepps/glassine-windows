@@ -45,7 +45,9 @@ macOS (zsh), for working on the library without a PC:
   PDFium cannot: an outline, and corrected internal links.
 - `tests/Glassine.Pdf.Tests`: its tests, with PDFs made for them.
 - `tools/Copy-NativeDependencies.ps1`: collects the DLLs `GlassineMarkdownC.dll`
-  needs at run time, for shipping.
+  needs at run time, for shipping. On an ARM64 PC add `-Architecture arm64`.
+- `tools/Test-Architecture.ps1`: fails if a DLL is for the wrong processor. The
+  collecting and publishing scripts run it.
 - `src/Glassine.Typeset`: turns Markdown into a PDF with an offscreen WebView2.
   The PDF has the headings as its bookmarks. Windows only. A Mac compiles it
   but cannot run it.
@@ -72,6 +74,15 @@ macOS (zsh), for working on the library without a PC:
 By default it is an ordinary folder with an exe, carrying the Windows App SDK.
 `-p:WindowsPackageType=MSIX` makes a package from the same project. The identity
 and pictures in the package manifest are placeholders.
+
+For ARM64 add `-Runtime win-arm64`, with `GlassineNativeDir` set to DLLs
+collected on an ARM64 PC. Sizes:
+
+| | x64 | ARM64 |
+| --- | ---: | ---: |
+| Swift Markdown library and its runtime | 65.5 MB, 19 DLLs | 64.7 MB, 18 DLLs |
+| Package (MSIX, Native AOT) | 33.0 MB | 32.1 MB |
+| Folder with the exe (Native AOT) | 136.5 MiB | 142.6 MiB |
 
 To test and time a build, on a PC that nobody is using meanwhile:
 

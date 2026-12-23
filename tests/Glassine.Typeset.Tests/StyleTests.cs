@@ -61,7 +61,7 @@ public sealed class StyleTests(TypesetterFixture shared, ITestOutputHelper outpu
         Assert.Null(result.Problem);
         using var pdf = new PdfReader(result.Pdf);
         output.WriteLine(pdf.AllText());
-        foreach (var word in new[] { "difficult", "office", "five", "flights", "waffle", "lamp" })
+        foreach (var word in new[] { "official", "difficult", "office", "five", "flights", "waffle", "lamp" })
             Assert.Contains(word, pdf.AllText(), StringComparison.OrdinalIgnoreCase);
         Assert.NotEmpty(pdf.Fonts());
         Assert.All(pdf.Fonts(), font =>

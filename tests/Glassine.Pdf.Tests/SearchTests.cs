@@ -114,6 +114,32 @@ public class SearchTests
         });
     }
 
+    /// <summary>Files Glassine did not make say U+FB03; so may the query, pasted from one.</summary>
+    [Fact]
+    public void JoinedLettersAreFoundByTheirLetters()
+    {
+        using var document = Fixture.Open("scripts");
+        foreach (var (query, word) in new[] { ("office", "office"), ("o\uFB03ce", "office"), ("offi", "offi"), ("coffee", "coffee") })
+        {
+            var match = Assert.Single(document.Search(query));
+            Assert.Equal(word, match.Text);
+            Assert.Equal(document.Pages[0].Text.Bounds(match.Range), Assert.Single(match.Rects));
+        }
+    }
+
+    [Fact]
+    public void WordsWithADoubledItalicLetterAreFound()
+    {
+        using var document = Fixture.Open("overhang");
+        var matches = document.Search("official").ToList();
+        Assert.Equal(["official", "official"], matches.Select(match => match.Text));
+        // The advances of all eight letters, at 12 points.
+        Assert.All(matches, match => Assert.Equal(34.68, Assert.Single(match.Rects).Width, 0.01));
+        Assert.Single(document.Search("off the cliff"));
+        Assert.Single(document.Search("bold off"));
+        Assert.Empty(document.Search("of icial"));
+    }
+
     [Fact]
     public void ScansAndOtherScripts()
     {
