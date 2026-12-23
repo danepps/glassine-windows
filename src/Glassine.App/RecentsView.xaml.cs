@@ -43,9 +43,12 @@ public sealed partial class RecentsView : UserControl
     private void Fill(string? select)
     {
         var shown = Recents.Filter(rows, Filter.Text);
-        List.ItemsSource = shown;
+        bool hadKeys = XamlRoot is not null && FocusManager.GetFocusedElement(XamlRoot) is var focused
+            && (focused == List || focused is ListViewItem item && List.IndexFromContainer(item) >= 0);
+        if (List.ItemsSource is not List<RecentRow> old || !old.SequenceEqual(shown)) List.ItemsSource = shown;
         List.SelectedIndex = shown.Count == 0 ? -1 : Math.Max(0, shown.FindIndex(row => row.Path == select));
         Empty.Text = shown.Count > 0 ? "" : rows.Count == 0 ? "No recent documents" : "No matches";
+        if (hadKeys) TakeKeys(); // which went with the old rows, to whatever comes after the list
     }
 
     /// <summary>To the list, or to the filter while there is none.</summary>
@@ -53,7 +56,13 @@ public sealed partial class RecentsView : UserControl
     {
         wantsKeys = List.Items.Count == 0; // it may still be being read
         if (wantsKeys) Filter.Focus(FocusState.Programmatic);
-        else List.Focus(FocusState.Programmatic);
+        else
+        {
+            // The row itself, which has to be there first.
+            if (Chosen is { } row) List.ScrollIntoView(row);
+            List.UpdateLayout();
+            ((List.ContainerFromIndex(List.SelectedIndex) as Control) ?? List).Focus(FocusState.Programmatic);
+        }
     }
 
     internal void Find()
