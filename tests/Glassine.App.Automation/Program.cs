@@ -11,6 +11,7 @@ using Screen = Glassine.App.Automation.Screen;
 // links   <exe> <folder>           those of links, the contents and going to a page
 // memo    <exe> <folder>           the Markdown ones alone
 // tabs    <exe> <folder>           those of tabs, recent documents, settings and the password
+// handovers <exe> <times> <folder>  launches while another window closes or does not answer, and what became of each
 // backdrops <exe> <folder>         photographs of it over a patterned background
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 System.Windows.Forms.Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
@@ -29,6 +30,8 @@ switch (command)
     case "memo": Memo(); break;
     case "tabs": Tabs(); break;
     case "backdrops": Backdrops(); break;
+    case "handovers": return HandOver(int.Parse(args[2])) ? 0 : 1;
+    case "cold": Cold(int.Parse(args[2])); break; // temporary
     default: throw new ArgumentException(command);
 }
 return 0;
@@ -64,6 +67,61 @@ void Measure(string label)
         double[] sorted = [.. times.OfType<double>().Order()];
         return sorted.Length == 0 ? "" : ((sorted[(sorted.Length - 1) / 2] + sorted[sorted.Length / 2]) / 2).ToString("0");
     }
+}
+
+// Whether every file came to be shown.
+bool HandOver(int times)
+{
+    string first = Path.Combine(folder, "first.pdf"), second = Path.Combine(folder, "second.pdf");
+    SamplePdf.Write(first, 3);
+    SamplePdf.Write(second, 5);
+    Dictionary<string, string> Settings() => new() { ["SETTINGS"] = Path.Combine(folder, $"{Guid.NewGuid():N}", "settings.json") };
+    bool good = true;
+    void Report(string what, IEnumerable<(Outcome Outcome, double Seconds)> trials)
+    {
+        var all = trials.ToList();
+        good &= all.All(trial => trial.Outcome is Outcome.Shown or Outcome.ClosedWithTheWindow);
+        Console.WriteLine($"{what}: {all.Count} launches, {string.Join(", ", all.CountBy(trial => trial.Outcome).Select(count => $"{count.Value} {count.Key}"))}, slowest shown {all.Where(trial => trial.Outcome == Outcome.Shown).Select(trial => trial.Seconds).DefaultIfEmpty().Max():0.0} s");
+    }
+
+    // From well before the window is asked to close to when it has gone.
+    for (int after = -90; after <= 90; after += 10)
+        Report($"closing, launched at {after} ms", Enumerable.Range(0, times).Select(time => Handovers.WhileClosing(exe, first, second, after + time % 10, Settings())));
+    Report("not answering", Enumerable.Range(0, Math.Min(times, 5)).Select(_ => Handovers.WhileNotAnswering(exe, first, second, null, Settings())));
+    Report("not answering, then ended", Enumerable.Range(0, Math.Min(times, 5)).Select(_ => Handovers.WhileNotAnswering(exe, first, second, TimeSpan.FromSeconds(1), Settings())));
+    return good;
+}
+
+// Temporary: is a cold launch with no window slow, or stuck, and where?
+void Cold(int times)
+{
+    using var cloth = new Backcloth(pattern: false);
+    List<double> seen = [];
+    for (int time = 0; time < times; time++)
+    {
+        string trace = Path.Combine(folder, $"trace-{time}.txt");
+        Launches.DropFileCache();
+        using var process = AppSession.Start(exe, sample, new Dictionary<string, string> { ["TRACE"] = trace });
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        double next = 5;
+        while (clock.Elapsed.TotalSeconds < 150)
+        {
+            process.Refresh();
+            if (process.HasExited || process.MainWindowTitle.StartsWith("sample-200")) break;
+            if (clock.Elapsed.TotalSeconds > next)
+            {
+                next += next < 25 ? 5 : 25;
+                Console.WriteLine($"cold {time} at {clock.Elapsed.TotalSeconds:0} s: processor {process.TotalProcessorTime.TotalMilliseconds:0} ms, {process.WorkingSet64 >> 20} MB, title '{process.MainWindowTitle}', marks {(File.Exists(trace) ? string.Join(' ', File.ReadAllLines(trace)) : "none")}, threads "
+                    + string.Join(' ', process.Threads.Cast<System.Diagnostics.ProcessThread>().Select(thread => thread.ThreadState == System.Diagnostics.ThreadState.Wait ? $"{thread.WaitReason}" : $"{thread.ThreadState}")));
+            }
+            Thread.Sleep(2);
+        }
+        seen.Add(clock.Elapsed.TotalSeconds);
+        if (!process.HasExited) process.Kill();
+        process.WaitForExit();
+    }
+    seen.Sort();
+    Console.WriteLine($"cold: {times} launches, median {seen[times / 2]:0.0} s, slowest {string.Join(' ', seen.TakeLast(5).Select(value => value.ToString("0.0")))} s, over 25 s: {seen.Count(value => value > 25)}, never: {seen.Count(value => value >= 150)}");
 }
 
 void Scroll(string label)
