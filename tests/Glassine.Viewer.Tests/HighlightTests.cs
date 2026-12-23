@@ -311,6 +311,17 @@ public class HighlightTests
     }
 
     [Fact]
+    public void WhatIsAddedToAPageThatWasReadIsFoundThere()
+    {
+        using var copy = new Copy();
+        copy.Mark(Words);
+        Assert.Single(copy.Edits.ReadAll());
+        var second = copy.Mark("harbour");
+        Assert.Equal(2, copy.Edits.ReadAll().Count);
+        Assert.True(copy.Edits.SetNote(second, "found"));
+    }
+
+    [Fact]
     public void TheHighlightUnderThePointerIsTheUppermost()
     {
         using var copy = new Copy();

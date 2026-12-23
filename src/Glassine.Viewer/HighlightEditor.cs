@@ -124,6 +124,7 @@ public sealed class HighlightEditor
                 throw;
             }
             if (added.Count == 0) return [];
+            Forget(PagesOf(added));
             history.Did("Highlight", () => TakeOff(added), () => PutBack(added));
         }
         Tell(PagesOf(added));

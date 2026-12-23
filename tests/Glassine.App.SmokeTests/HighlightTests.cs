@@ -189,7 +189,7 @@ public class HighlightTests
         Settle("");
         using var app = Open();
         Highlight(app, 4);
-        Highlight(app, 30);
+        Highlight(app, 20);
         var (x, y) = SamplePdf.LineStart(4);
         app.OpenPageMenu(x + 8, y);
         app.Pick("Highlight Color");
@@ -204,14 +204,14 @@ public class HighlightTests
 
         app.ShowHighlights();
         app.WaitForText("HighlightsStatus", text => text == "2 highlights", "the count");
-        Assert.Equal([$"Page 1|{Word(4)}|Note: Which wharf?", $"Page 1|{Word(30)}"], app.HighlightRows().Select(row => row.TrimEnd('|')));
+        Assert.Equal([$"Page 1|{Word(4)}|Note: Which wharf?", $"Page 1|{Word(20)}"], app.HighlightRows().Select(row => row.TrimEnd('|')));
         app.Press(VirtualKeyShort.END);
         app.WaitForText("PageReadout", text => text == "Page 3 of 3", "the last page");
         app.ClickOn(Word(4)); // the line in the list
         app.WaitForText("PageReadout", text => text == "Page 1 of 3", "the page of the highlight");
         app.Press(VirtualKeyShort.DELETE);
         app.WaitForText("HighlightsStatus", text => text == "1 highlight", "one to be left");
-        Assert.Equal(Word(30), Assert.Single(Saved("one highlight", found => found.Count == 1)).Text);
+        Assert.Equal(Word(20), Assert.Single(Saved("one highlight", found => found.Count == 1)).Text);
         app.Press(VirtualKeyShort.KEY_Z, VirtualKeyShort.CONTROL);
         app.WaitForText("HighlightsStatus", text => text == "2 highlights", "the deleted one back");
         Assert.Equal("Which wharf?", Saved("both", found => found.Count == 2)[0].Annotation.Contents);

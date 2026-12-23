@@ -159,8 +159,13 @@ public sealed class AppSession : IDisposable
     /// <summary>Answers a dialog, and waits for it to go.</summary>
     public void Answer(string button)
     {
-        ClickOn(button);
-        WaitFor($"the dialog to go after '{button}'", () => Has(button) ? null : this, TimeSpan.FromSeconds(10));
+        // By what XAML calls its three buttons: the window itself has a 'Close' too.
+        AutomationElement? Look() => ((string[])["PrimaryButton", "SecondaryButton", "CloseButton"])
+            .Select(id => Window.FindFirstDescendant(by => by.ByAutomationId(id).And(by.ByName(button)))).FirstOrDefault(found => found is not null);
+        var there = WaitFor($"the button '{button}'", Look);
+        Thread.Sleep(500); // for the dialog to finish opening
+        Click(there);
+        WaitFor($"the dialog to go after '{button}'", () => Look() is null ? this : null, TimeSpan.FromSeconds(10));
         Thread.Sleep(300);
     }
 
