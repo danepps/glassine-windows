@@ -18,7 +18,10 @@ public sealed record HighlightRow(PdfHighlight Highlight, string Page, string Pa
     /// <summary>What a highlight marks, for the list and over its note.</summary>
     public static string PassageOf(PdfHighlight highlight) => highlight.Text.Length == 0 ? "Highlight (no extractable text)" : highlight.Text;
 
-    /// <summary>Reads every page the first time, so not for the interface's thread.</summary>
+    /// <summary>
+    /// Reads every page the first time, so not for the interface's thread. Rows
+    /// read twice are equal unless something on their page has changed.
+    /// </summary>
     /// <exception cref="ObjectDisposedException"/>
     public static List<HighlightRow> Read(ViewerDocument document) =>
     [
