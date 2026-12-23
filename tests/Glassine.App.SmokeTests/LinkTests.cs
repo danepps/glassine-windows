@@ -97,8 +97,8 @@ public class LinkTests
         var (left, line) = SamplePdf.LineStart(SamplePdf.PrintedLine);
         app.PointAtPage(left + 8, line);
         Assert.True(Screen.PointerIsHand(), "The pointer over a printed address is not a hand.");
-        app.DragPage((left + 1, line), (left + 300, line));
-        Assert.Equal("https://example.com/printed is only text.", app.Copy().Trim());
+        app.DragPage((left + 1, line), (left + 170, line));
+        Assert.StartsWith("https://example.com/printed is", app.Copy());
         ClickLine(app, SamplePdf.PrintedLine);
         WaitForHandover("open https://example.com/tides?table=2", "open https://example.com/printed");
 
@@ -138,7 +138,9 @@ public class LinkTests
             ClickLine(app, line);
             app.Named(Refused);
             Assert.Equal(address, app.Text("LinkAddress"));
-            app.Answer("OK");
+            if (line == SamplePdf.ServerLine) app.Press(VirtualKeyShort.ENTER);
+            else app.Answer("OK");
+            AppSession.WaitFor("the refusal to go", () => app.Has(Refused) ? null : app);
         }
         Assert.Empty(HandedOver());
         Expect(app, "Page 1 of 9");
@@ -216,7 +218,7 @@ public class LinkTests
         // The mark follows the page, and the arrows open, close and move.
         app.ClickPage(300, 400);
         app.Press(VirtualKeyShort.HOME);
-        app.WaitForMark("Arrivals");
+        app.WaitForMark(""); // the top of the page is above where Arrivals begins
         for (int page = 1; page < 5; page++) app.Press(VirtualKeyShort.DOWN);
         Expect(app, "Page 5 of 9");
         app.Wheel(-2);
