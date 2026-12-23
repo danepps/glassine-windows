@@ -15,6 +15,9 @@ public sealed record TypesetResult(
     /// </summary>
     public MarkdownLayout Layout { get; init; }
 
+    /// <summary>The <see cref="MarkdownResult.HashOfHtml"/> of what was typeset.</summary>
+    public string HashOfHtml { get; init; } = "";
+
     /// <summary>
     /// Why the file could not be finished, for a log; null when it was. Such a
     /// file can be read and printed, but has no bookmarks, and its internal links lead

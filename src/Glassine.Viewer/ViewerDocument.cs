@@ -16,11 +16,16 @@ public sealed class ViewerDocument : IDisposable
     /// <param name="outline">The outline when it is known from elsewhere, as for Markdown; otherwise the file's own is read.</param>
     /// <param name="file">Where the PDF is kept; null when it is not the reader's file, as for typeset Markdown, and so cannot be changed.</param>
     /// <param name="path">The full path of what was opened, when that is not <paramref name="file"/>.</param>
-    public ViewerDocument(PdfDocument pdf, string name, IReadOnlyList<OutlineRow>? outline = null, PdfFile? file = null, string? path = null)
+    /// <param name="stamp">Of the file at <paramref name="path"/>, taken before it was read.</param>
+    /// <param name="page">A hash of the page it was typeset from, with its pictures.</param>
+    public ViewerDocument(PdfDocument pdf, string name, IReadOnlyList<OutlineRow>? outline = null, PdfFile? file = null, string? path = null,
+        FileStamp? stamp = null, string? page = null)
     {
         Pdf = pdf;
         this.name = name;
         this.path = path;
+        this.stamp = stamp;
+        TypesetFrom = page;
         File = file;
         Highlights = new(this);
         PageSizes = pdf.ReadPageSizes();
@@ -30,6 +35,7 @@ public sealed class ViewerDocument : IDisposable
 
     private readonly string name;
     private readonly string? path;
+    private FileStamp? stamp;
     private readonly Lazy<IReadOnlyList<OutlineRow>> outline;
 
     public PdfDocument Pdf { get; }
@@ -41,6 +47,19 @@ public sealed class ViewerDocument : IDisposable
 
     /// <summary>Where the document is, which its relative links count from: the Markdown file's path for typeset Markdown. Null when it is not known.</summary>
     public string? Path => File?.Path ?? path;
+
+    /// <summary>The version of the file at <see cref="Path"/> that this is.</summary>
+    public FileStamp? Stamp => File is { } file ? file.Stamp : stamp;
+
+    /// <summary>For typeset Markdown, a hash of the page it was made from: another version of the file that gives the same looks the same.</summary>
+    public string? TypesetFrom { get; }
+
+    /// <summary>The file has been written again, and says what it did.</summary>
+    public void Accept(FileStamp now)
+    {
+        if (File is { } file) file.Accept(now);
+        else stamp = now;
+    }
 
     public HighlightEditor Highlights { get; }
 

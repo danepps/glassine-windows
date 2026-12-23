@@ -25,6 +25,9 @@ internal static class Probe
     /// </summary>
     public static string? HandoverPath { get; } = Read("HANDOVER");
 
+    /// <summary>A file to write down what is seen of the files that are open: see <see cref="FollowLog"/>.</summary>
+    public static string? FollowPath { get; } = Read("FOLLOW");
+
     /// <summary>Open a window with nothing in it, to see what the framework itself costs.</summary>
     public static bool BareWindow { get; } = Read("BARE_WINDOW") == "1";
 

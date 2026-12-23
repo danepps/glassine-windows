@@ -98,9 +98,25 @@ public sealed class HighlightEditor
 
     private PdfAnnotation? Now(PdfAnnotation annotation) => On(annotation.PageIndex).Annotations.FirstOrDefault(known => known.Id == annotation.Id);
 
-    public string Markdown(IEnumerable<PdfHighlight> highlights) => HighlightMarkdown.Render(
-        [.. highlights.Select(highlight => highlight.ToExcerpt(pdf.PageLabels[highlight.Annotation.PageIndex]))],
-        Path.GetFileNameWithoutExtension(document.Name), document.File?.Path);
+    public string Markdown(IEnumerable<PdfHighlight> highlights) => Markdown(Excerpts(highlights));
+
+    public string Markdown(IReadOnlyList<HighlightExcerpt> excerpts) =>
+        HighlightMarkdown.Render(excerpts, Path.GetFileNameWithoutExtension(document.Name), document.File?.Path);
+
+    private List<HighlightExcerpt> Excerpts(IEnumerable<PdfHighlight> highlights) =>
+        [.. highlights.Select(highlight => highlight.ToExcerpt(pdf.PageLabels[highlight.Annotation.PageIndex]))];
+
+    /// <summary>
+    /// What would be lost if another version of the file took this one's place: with something
+    /// unsaved, every highlight and note that is not in the other. Reads every page, as <see cref="ReadAll"/>.
+    /// </summary>
+    /// <param name="other">Null when it cannot be read.</param>
+    public IReadOnlyList<HighlightExcerpt> MissingFrom(ViewerDocument? other)
+    {
+        if (!IsEdited) return [];
+        var there = other is null ? [] : other.Highlights.Excerpts(other.Highlights.ReadAll()).ToHashSet();
+        return Excerpts(ReadAll()).FindAll(excerpt => !there.Contains(excerpt));
+    }
 
     // Changing
 
@@ -316,7 +332,8 @@ public sealed class HighlightEditor
         }
     }
 
-    private SavePoint Point => new(history.State, stamps);
+    /// <summary>How the document is now.</summary>
+    public SavePoint Point => new(history.State, stamps);
 
     /// <summary>The whole document as a file, and what to tell <see cref="Saved"/> once it is written.</summary>
     public (byte[] Bytes, SavePoint Point) ToBytes()

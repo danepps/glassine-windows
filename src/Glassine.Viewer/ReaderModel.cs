@@ -120,6 +120,14 @@ public sealed class ReaderModel : INotifyPropertyChanged
     /// <param name="wasWrong">A password was given, and it was not the right one.</param>
     public void AskPassword(bool wasWrong)
     {
+        if (document is not null)
+        {
+            // The file has been read again, and is protected now.
+            document = null;
+            Outline = new([]);
+            IsChoosingPage = false;
+            foreach (string name in (string[])[nameof(HasDocument), nameof(WindowTitle), nameof(Readout), nameof(ZoomText)]) Changed(name);
+        }
         Message = "";
         PasswordPrompt = wasWrong ? "Invalid Password" : "Please enter the password below.";
         IsLocked = true;
@@ -139,6 +147,8 @@ public sealed class ReaderModel : INotifyPropertyChanged
     /// <param name="sidebar">Whether the sidebar is open. When null, it opens for a document with an outline.</param>
     public void Show(ViewerDocument shown, bool? sidebar = null)
     {
+        page = 0;
+        Outline = new([]);
         Take(shown);
         IsSidebarOpen = sidebar ?? IsSidebarOpen;
         isSidebarDecided = sidebar is not null;
@@ -148,20 +158,26 @@ public sealed class ReaderModel : INotifyPropertyChanged
         Pane = SidebarPane.Contents;
     }
 
-    /// <summary>Shows the same document typeset anew. Everything around it stays as it is.</summary>
-    public void ShowAgain(ViewerDocument shown) => Take(shown);
+    /// <summary>
+    /// Shows another version of the same document, its file changed or typeset anew. Everything
+    /// around it stays as it is. Its outline should have been read by now, off the interface's thread.
+    /// </summary>
+    public void ShowAgain(ViewerDocument shown)
+    {
+        page = Math.Min(page, shown.PageSizes.Count - 1);
+        Take(shown);
+        ShowOutline(shown, shown.Outline);
+    }
 
     private void Take(ViewerDocument shown)
     {
         document = shown;
-        page = 0;
         Message = "";
         IsLocked = false;
         Changed(nameof(HasDocument));
         Changed(nameof(WindowTitle));
         Changed(nameof(Readout));
         Changed(nameof(ZoomText));
-        Outline = new([]);
     }
 
     /// <summary>Brings out the find field, and the results in the sidebar.</summary>
@@ -196,7 +212,7 @@ public sealed class ReaderModel : INotifyPropertyChanged
     public void ShowOutline(ViewerDocument from, IReadOnlyList<OutlineRow> rows)
     {
         if (from != document) return;
-        Outline = new(rows);
+        Outline = Outline.With(rows);
         HasNoHeadings = rows.Count == 0;
         if (Pane == SidebarPane.Contents && !isSidebarDecided) IsSidebarOpen = rows.Count > 0; // or the reader is already finding something
         isSidebarDecided = true;
