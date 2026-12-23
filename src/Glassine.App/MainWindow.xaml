@@ -57,7 +57,7 @@
                 <MenuFlyoutSeparator />
                 <MenuFlyoutItem Text="Export Highlights as Markdown…" Loaded="OnWholeItemLoaded" IsEnabled="{x:Bind Model.CanExportHighlights, Mode=OneWay}" Click="{x:Bind ExportHighlights}" />
                 <MenuFlyoutSeparator />
-                <MenuFlyoutItem x:Name="SettingsItem" Text="Settings…" Click="{x:Bind ShowSettings}" KeyboardAcceleratorTextOverride="Ctrl+," />
+                <MenuFlyoutItem Text="Settings…" Click="{x:Bind ShowSettings}" KeyboardAcceleratorTextOverride="Ctrl+," />
             </MenuBarItem>
             <MenuBarItem Title="Edit" AutomationProperties.AutomationId="EditMenu">
                 <!-- Undo and Redo have their keys from OnKey, and the page takes the next two's itself: in the find field all of them are the field's. -->

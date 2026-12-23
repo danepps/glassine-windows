@@ -32,13 +32,12 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(Handle);
 
-        // The + and - of the main keyboard and the comma, which VirtualKey has no
-        // names for, so XAML cannot say them. Shift, because + is above = on many layouts.
-        const VirtualKey plus = (VirtualKey)187, minus = (VirtualKey)189, comma = (VirtualKey)188;
+        // The + and - of the main keyboard, which VirtualKey has no names for, so
+        // XAML cannot say them. Shift, because + is above = on many layouts.
+        const VirtualKey plus = (VirtualKey)187, minus = (VirtualKey)189;
         ZoomInItem.KeyboardAccelerators.Add(new() { Key = plus, Modifiers = VirtualKeyModifiers.Control });
         ZoomInItem.KeyboardAccelerators.Add(new() { Key = plus, Modifiers = VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift });
         ZoomOutItem.KeyboardAccelerators.Add(new() { Key = minus, Modifiers = VirtualKeyModifiers.Control });
-        SettingsItem.KeyboardAccelerators.Add(new() { Key = comma, Modifiers = VirtualKeyModifiers.Control });
         foreach (var color in HighlightColor.All) HighlightInMenu.Items.Add(ReaderView.ColorItem(color, () => Reader?.HighlightIn(color.Color)));
 
         Title = Model.WindowTitle;
@@ -171,9 +170,13 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
     private void OnKey(object sender, KeyRoutedEventArgs e)
     {
         if (!PdfView.IsDown(VirtualKey.Control) || PdfView.IsDown(VirtualKey.Menu)) return;
+        const VirtualKey comma = (VirtualKey)188;
         bool shift = PdfView.IsDown(VirtualKey.Shift);
         switch (e.Key)
         {
+            case comma when !shift: // as an accelerator it would not come out of a text box, which takes it for an accent
+                ShowSettings();
+                break;
             case VirtualKey.Tab:
                 Step(shift ? -1 : 1);
                 break;
