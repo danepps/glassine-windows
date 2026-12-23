@@ -28,6 +28,7 @@ public class TextTests
     [InlineData("scan")]
     [InlineData("scripts")]
     [InlineData("rotated")]
+    [InlineData("overhang")]
     public void EveryIndexHasABoxExceptLineBreaks(string name)
     {
         using var document = Fixture.Open(name);
@@ -60,6 +61,24 @@ public class TextTests
         Assert.Equal(ship, text.CharacterAt(text.BoxAt(ship).Center()));
         // A letter after the pairs is still where its own index says.
         Fixture.Near(new PdfRect(212, 576, 10, 20), text.BoxAt(text.Find("ship").Location), 1);
+    }
+
+    /// <summary>PDFium reads the first line as 'An of icial of er': see <see cref="DroppedLetters"/>.</summary>
+    [Fact]
+    public void ALetterWiderThanItsAdvanceIsNotLostWhenItIsDoubled()
+    {
+        using var document = Fixture.Open("overhang");
+        var text = document.Pages[0].Text;
+        Assert.Equal(["An official offer", "off the cliff", "pfff said she", "bold off", "official in a form"], text.Lines.Select(line => line.Text));
+
+        // The letter put back stands an advance after the one before it: 0.278 em of 12 points.
+        int first = text.Find("official").Location + 1;
+        PdfRect one = text.BoxAt(first), two = text.BoxAt(first + 1);
+        Fixture.Near(new PdfRect(one.X + 3.336, one.Y, one.Width, one.Height), two, 0.01);
+        int third = text.Find("pfff").Location + 3;
+        Assert.Equal(text.BoxAt(third - 2).X + 2 * 3.336, text.BoxAt(third).X, 0.01);
+        int inForm = text.Find("official in").Location + 1;
+        Assert.Equal(text.BoxAt(inForm).X + 3.336, text.BoxAt(inForm + 1).X, 0.01);
     }
 
     [Fact]
