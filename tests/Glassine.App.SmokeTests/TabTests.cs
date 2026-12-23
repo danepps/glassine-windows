@@ -144,6 +144,27 @@ public class TabTests
         Assert.Equal(0, app.Quit());
     }
 
+    /// <summary>The first app is held still, and then in turn ended or left so.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAppThatDoesNotAnswerHoldsUpNoFile(bool ends)
+    {
+        var (outcome, seconds) = Handovers.WhileNotAnswering(exe, Sample("first.pdf", 12), Sample("second.pdf", 7), ends ? TimeSpan.FromSeconds(1) : null, settings);
+        Assert.True(outcome == Outcome.Shown, $"{outcome} after {seconds:0.0} s.\n{AppSession.Errors()}");
+    }
+
+    [Fact]
+    public void AFileOpenedAsTheWindowClosesIsNotLost()
+    {
+        string first = Sample("first.pdf", 12), second = Sample("second.pdf", 7);
+        for (int after = -60; after <= 30; after += 6)
+        {
+            var (outcome, seconds) = Handovers.WhileClosing(exe, first, second, after, settings);
+            Assert.True(outcome is Outcome.Shown or Outcome.ClosedWithTheWindow, $"{outcome} after {seconds:0.0} s, launched {after} ms after closing.\n{AppSession.Errors()}");
+        }
+    }
+
     [Fact]
     public void TabsAreDraggedIntoAnotherOrder()
     {

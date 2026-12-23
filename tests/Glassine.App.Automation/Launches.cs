@@ -38,6 +38,22 @@ public static partial class Launches
         return done;
     }
 
+    /// <summary>Whether a process is working, waiting for the disk or waiting for something else, and the last of what it has loaded.</summary>
+    public static string StateOf(Process process)
+    {
+        try
+        {
+            process.Refresh();
+            var threads = process.Threads.Cast<ProcessThread>().CountBy(thread => thread.ThreadState == System.Diagnostics.ThreadState.Wait ? $"{thread.WaitReason}" : $"{thread.ThreadState}");
+            var modules = process.Modules.Cast<ProcessModule>().Select(module => module.ModuleName).ToList();
+            return $"{process.TotalProcessorTime.TotalMilliseconds:0} ms of processor time, {process.WorkingSet64 >> 20} MB, threads {string.Join(", ", threads.Select(count => $"{count.Value} {count.Key}"))}, {modules.Count} modules, last {string.Join(", ", modules.TakeLast(4))}";
+        }
+        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return $"not to be had: {error.Message}";
+        }
+    }
+
     public static Launch Time(string exe, string? document, Dictionary<string, string> settings)
     {
         string timeline = Path.Combine(Path.GetTempPath(), $"glassine-{Guid.NewGuid():N}.json");
@@ -53,6 +69,7 @@ public static partial class Launches
                 if (Stopwatch.GetElapsedTime(start) > TimeSpan.FromSeconds(25) || process.HasExited)
                 {
                     foreach (string line in WindowsOf(process.Id)) Console.WriteLine($"  its window: {line}");
+                    Console.WriteLine($"  its state: {StateOf(process)}");
                     throw new TimeoutException($"The launch never showed {(window is null ? "a window" : "its page")}. Exited: {process.HasExited}\n{AppSession.Errors()}");
                 }
                 if (handle == 0 && (handle = VisibleWindow(process.Id)) == 0)

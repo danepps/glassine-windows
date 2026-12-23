@@ -39,6 +39,6 @@ public partial class App : Application
         foreach (string file in files) main.Open(file, file == files[0] ? first : null);
         if (files.Length == 0) main.AddTab();
         main.Closed += (_, _) => SingleInstance.Leave();
-        SingleInstance.Listen(more => main.DispatcherQueue.TryEnqueue(() => main.Receive(more)));
+        SingleInstance.Listen(() => main.DispatcherQueue.TryEnqueue(main.ReceiveFiles));
     }
 }
