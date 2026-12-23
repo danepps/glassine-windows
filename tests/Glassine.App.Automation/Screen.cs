@@ -82,6 +82,13 @@ public static partial class Screen
     [LibraryImport("user32")] private static partial uint GetWindowThreadProcessId(nint window, out int process);
     [LibraryImport("ntdll")] private static partial int NtQueryInformationProcess(nint process, int what, [Out] nint[] basic, int size, out int written);
 
+    /// <summary>The Start menu has the keys, itself or by its search field.</summary>
+    public static bool StartIsInFront()
+    {
+        GetWindowThreadProcessId(GetForegroundWindow(), out int front);
+        return Process.GetProcessesByName("StartMenuExperienceHost").Concat(Process.GetProcessesByName("SearchHost")).Any(process => process.Id == front);
+    }
+
     /// <summary>Which program has the window in front, and what started it; and the same of wsl.exe, which opens windows of its own on GitHub's machines.</summary>
     public static string InFront()
     {

@@ -24,6 +24,16 @@ public sealed class AppSession : IDisposable
         Process = Start(exe, document, settings);
         Window = WaitFor("the window", () => FindWindow());
         Window.Move(40, 20); // so that all of it is on the screen
+        ToFront();
+    }
+
+    /// <summary>Puts the window in front, for keys to go to it. A new desktop of Windows 11 opens its Start menu by itself, which stays over any window until it is closed.</summary>
+    private void ToFront()
+    {
+        Window.SetForeground();
+        if (!Screen.StartIsInFront()) return;
+        Keyboard.Type(VirtualKeyShort.ESCAPE);
+        WaitFor("the Start menu to close", () => Screen.StartIsInFront() ? null : this);
         Window.SetForeground();
     }
 
@@ -424,7 +434,7 @@ public sealed class AppSession : IDisposable
 
     public void Type(string text)
     {
-        Window.SetForeground();
+        ToFront();
         Keyboard.Type(text);
         Wait.UntilInputIsProcessed();
     }
@@ -479,7 +489,7 @@ public sealed class AppSession : IDisposable
 
     public void Press(VirtualKeyShort key, params VirtualKeyShort[] with)
     {
-        Window.SetForeground();
+        ToFront();
         using (Keyboard.Pressing(with)) Keyboard.Type(key); // Press alone never lets go, and a button waits for that
         Wait.UntilInputIsProcessed();
     }
