@@ -209,7 +209,7 @@ public class HighlightTests
         AppSession.WaitFor("the find field", () => app.Find("FindField"));
         app.ClickOn("Highlights");
         app.WaitForText("HighlightsStatus", text => text == "2 highlights", "the count");
-        Assert.Equal([$"Page 1|{Word(4)}|Note: Which wharf?", $"Page 1|{Word(20)}"], app.HighlightRows().Select(row => row.TrimEnd('|')));
+        app.WaitForHighlightRows($"Page 1|{Word(4)}|Note: Which wharf?", $"Page 1|{Word(20)}");
         app.ClickPage(300, 400); // the keys were the tabs'
         app.Press(VirtualKeyShort.END);
         app.WaitForText("PageReadout", text => text == "Page 3 of 3", "the last page");

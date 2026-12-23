@@ -55,6 +55,13 @@ public sealed partial class HighlightList : UserControl
         var wanted = (select ?? Choice.Rows.Select(row => row.Annotation.Id)).ToHashSet();
         mayCopy = canCopy;
         Status.Text = status;
+        if (select is null && List.ItemsSource is List<HighlightRow> shown && shown.SequenceEqual(rows))
+        {
+            // Shown again as it was. New rows, even the same ones, would empty it for a moment and lose its place.
+            next = null;
+            Offer();
+            return;
+        }
         filling = true;
         List.ItemsSource = rows;
         var chosen = rows.Where(row => wanted.Contains(row.Annotation.Id)).ToList();

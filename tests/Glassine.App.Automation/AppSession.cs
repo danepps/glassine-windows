@@ -211,6 +211,17 @@ public sealed class AppSession : IDisposable
     /// <summary>The words of each line of the list of highlights.</summary>
     public string[] HighlightRows() => RowsOf("Highlights");
 
+    /// <summary>Waits for the list of highlights to have these lines. XAML makes them a frame after the count over them.</summary>
+    public void WaitForHighlightRows(params string[] wanted)
+    {
+        string[] found = [];
+        WaitFor(() => $"the highlights {string.Join(" / ", wanted)} (found {string.Join(" / ", found)})", () =>
+        {
+            found = [.. HighlightRows().Select(row => row.TrimEnd('|'))];
+            return found.SequenceEqual(wanted) ? found : null;
+        }, TimeSpan.FromSeconds(10));
+    }
+
     // Places on the first page, which must be scrolled to its top and 612 points wide.
 
     private (double Scale, double Left, double Top) FirstPage()

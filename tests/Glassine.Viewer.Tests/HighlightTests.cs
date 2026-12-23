@@ -311,6 +311,24 @@ public class HighlightTests
     }
 
     [Fact]
+    public void RowsAreTheSameUntilSomethingChanges()
+    {
+        using var copy = new Copy();
+        var first = copy.Mark(Words);
+        var rows = HighlightRow.Read(copy.Document);
+        Assert.Equal(rows, HighlightRow.Read(copy.Document));
+        foreach (Action change in (Action[])[() => copy.Edits.SetNote(first, "a note"), () => copy.Edits.SetColor(first, HighlightColor.Pink.Color),
+            () => copy.Mark("harbour"), () => copy.Edits.Undo(), () => copy.Edits.Remove([first])])
+        {
+            change();
+            var after = HighlightRow.Read(copy.Document);
+            Assert.NotEqual(rows, after);
+            Assert.Equal(after, HighlightRow.Read(copy.Document));
+            rows = after;
+        }
+    }
+
+    [Fact]
     public void WhatIsAddedToAPageThatWasReadIsFoundThere()
     {
         using var copy = new Copy();
