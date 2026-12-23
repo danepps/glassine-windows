@@ -77,6 +77,13 @@ public sealed partial class PdfDocument : IDisposable
         return Open(copy.ToArray(), password);
     }
 
+    /// <summary>Opens another version of the same file, with the password this one was opened with.</summary>
+    /// <inheritdoc cref="Open(byte[], string?)"/>
+    public PdfDocument OpenAgain(byte[] bytes) => Open(bytes, handle.Password);
+
+    /// <summary>Whether these are the bytes of the file as it was opened.</summary>
+    public bool WasOpenedFrom(ReadOnlySpan<byte> bytes) => handle.Bytes.AsSpan().SequenceEqual(bytes);
+
     internal DocumentHandle Handle => handle;
 
     /// <summary>The size in bytes of the file as it was opened.</summary>

@@ -29,6 +29,10 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         this.app = app;
         InitializeComponent();
         Dialogs = new(Root);
+        Dialogs.Closed += () =>
+        {
+            foreach (var tab in tabs) tab.Reader?.LookAtFile(); // none was read again meanwhile
+        };
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(Handle);
 
@@ -71,7 +75,9 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         system.ColorValuesChanged += (_, _) => DispatcherQueue.TryEnqueue(ShowLook);
         Activated += (_, e) =>
         {
-            if (e.WindowActivationState != WindowActivationState.Deactivated) current?.Recents?.Reload(); // dates and places move on
+            if (e.WindowActivationState == WindowActivationState.Deactivated) return;
+            current?.Recents?.Reload(); // dates and places move on
+            Reader?.LookAtFile();
         };
         AppWindow.Closing += (_, e) =>
         {

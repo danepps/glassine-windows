@@ -60,7 +60,8 @@ macOS (zsh), for working on the library without a PC:
   fonts; only the Font pages workflow runs it.
 - `src/Glassine.Viewer`: the rules of the viewer: page layout, tiles and their
   cache, zoom, scrolling, dark paper, selecting, finding, links, outlines,
-  highlights, saving, settings, recent documents and places kept. Needs no PC.
+  highlights, saving, settings, recent documents, places kept and following files
+  that change. Needs no PC.
 - `tests/Glassine.Viewer.Tests`: its tests.
 - `src/Glassine.App`: the app. See below.
 - `tests/Glassine.App.Automation`: drives the app from outside: photographs,
@@ -179,8 +180,21 @@ Highlights are written into the PDF itself a moment after each change, and on
 closing. The page's own menu (right button, or the menu key) has the other
 colours, notes and deleting. On dark paper a highlight is drawn in a darker tint of
 its colour, so that the light letters on it can be read; the PDF keeps the colour
-itself. The Mac app has no such tints. If another program has changed the file meanwhile,
-Glassine does not write over it.
+itself. The Mac app has no such tints.
+
+When another program writes an open file, Glassine reads it again by itself:
+Markdown is typeset anew and stays at the same heading, a PDF stays at the same
+page, and what was searched for is searched for again. What was open stays in
+sight until the new version is ready, and also when the file is deleted or cannot
+be read. As on the Mac:
+
+- The file on disk wins over highlights that are not saved yet. Glassine does not
+  write over it, and offers those that are not in it as Markdown.
+- Only the document itself is watched, not the pictures in a Markdown file. They are
+  read again when it is saved.
+
+A file is also looked at whenever its tab or window comes to the front, because
+Windows does not tell of every change on a network drive.
 
 The first highlight brings a question: whether to put a name on highlights and
 notes, and which. The answer is in Settings.

@@ -4,6 +4,7 @@ using Glassine.Core;
 using Glassine.Viewer;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -40,6 +41,9 @@ internal sealed partial class PdfView : UserControl
     private readonly SolidColorBrush gutter = new();
     private readonly PageSurface surface = new();
     private readonly TileCache<DrawnTile> cache = new(0);
+    private readonly Canvas cover = new() { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+    private readonly List<WriteableBitmap> covering = []; // on the cover
+    private readonly Stack<WriteableBitmap> spare = new(); // of a document that has gone, to be drawn over; see TileCache for why
 
     private ViewerDocument? document;
     private TileQueue? queue;
@@ -76,7 +80,8 @@ internal sealed partial class PdfView : UserControl
         marks.Element.VerticalAlignment = VerticalAlignment.Top;
         scroller.Content = sheet;
         scroller.Background = gutter;
-        Content = new Grid { Children = { scroller, new Canvas { Children = { hint }, IsHitTestVisible = false } } };
+        AutomationProperties.SetAccessibilityView(cover, AccessibilityView.Raw);
+        Content = new Grid { Children = { scroller, cover, new Canvas { Children = { hint }, IsHitTestVisible = false } } };
         SetGutter();
 
         scroller.ViewChanged += (_, _) =>
@@ -141,11 +146,16 @@ internal sealed partial class PdfView : UserControl
         if (layout is not null && layout.Scale != PixelsPerPoint) Arrange(Anchor(0, 0), 0, 0);
     }
 
-    /// <summary>Shows a document. The view closes the one before.</summary>
+    /// <summary>
+    /// Shows a document. The view closes the one before, and what was in the window stays
+    /// in sight until the new one has been drawn. Out of sight, it is laid out on waking.
+    /// </summary>
     /// <param name="at">Where to open it; from its top, fitted to the window's width, when that is null or the page is not there.</param>
     public void Show(ViewerDocument shown, ReadingPosition? at = null)
     {
-        Close();
+        Cover();
+        Clear();
+        if (isAsleep) spare.Clear();
         document = shown;
         revisions = new(shown.PageSizes.Count);
         int revision = 0; // of the page being drawn; both of these run on the queue's thread
@@ -155,8 +165,15 @@ internal sealed partial class PdfView : UserControl
             DrawTile(key, pixels);
         }, (key, pixels, _) =>
         {
-            if (pixels is null) return; // a damaged page stays blank
             var from = queue!;
+            if (pixels is null)
+            {
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (from == queue) Uncover(); // a damaged page stays blank
+                });
+                return;
+            }
             int drawn = revision;
             if (!DispatcherQueue.TryEnqueue(() => Accept(from, key, pixels, drawn))) from.Return(key, pixels);
         });
@@ -174,18 +191,59 @@ internal sealed partial class PdfView : UserControl
     /// <summary>Closes the document. Waits for a tile that is being drawn, which takes a few milliseconds.</summary>
     public void Close()
     {
+        Uncover();
+        Clear();
+        spare.Clear();
+    }
+
+    private void Clear()
+    {
         queue?.Dispose();
         document?.Dispose();
         queue = null;
         owed = null;
         document = null;
+        start = null;
         layout = null;
         lastWhole = null;
         plan = TilePlan.Empty;
         onScreen = [];
         SetSelectable(null);
         surface.Show(plan, _ => null, Density, default);
-        cache.Clear();
+        foreach (var tile in cache.Clear())
+            if (!covering.Contains(tile.Bitmap)) spare.Push(tile.Bitmap);
+    }
+
+    /// <summary>Lays over the view what is in it, as it is.</summary>
+    private void Cover()
+    {
+        if (layout is null || isAsleep || cover.Visibility == Visibility.Visible) return;
+        var window = Window;
+        cover.Background = gutter;
+        cover.Clip = new RectangleGeometry { Rect = new(0, 0, scroller.ViewportWidth, scroller.ViewportHeight) };
+        foreach (var page in plan.Pages) Put(new Border { Background = new SolidColorBrush(ToColor(ViewerDocument.PaperColor(Paper))) }, page.Bounds);
+        foreach (var tile in plan.StandIns.Concat(plan.Tiles))
+        {
+            if (cache.Get(tile.Key) is not { Bitmap: var bitmap }) continue;
+            covering.Add(bitmap);
+            Put(new Image { Stretch = Stretch.Fill, Source = bitmap }, tile.Bounds);
+        }
+        cover.Visibility = Visibility.Visible;
+
+        void Put(FrameworkElement element, PixelRect bounds)
+        {
+            PageSurface.Place(element, bounds with { X = bounds.X - window.X, Y = bounds.Y - window.Y }, Density);
+            cover.Children.Add(element);
+        }
+    }
+
+    private void Uncover()
+    {
+        if (cover.Visibility == Visibility.Collapsed) return;
+        cover.Visibility = Visibility.Collapsed;
+        cover.Children.Clear();
+        foreach (var bitmap in covering) spare.Push(bitmap);
+        covering.Clear();
     }
 
     /// <summary>What is on these pages has changed. They stay as they are until they have been drawn again.</summary>
@@ -250,18 +308,24 @@ internal sealed partial class PdfView : UserControl
         HistoryChanged?.Invoke(history);
     }
 
-    /// <summary>Where the reader is: the page at the top of the window, and points from its top, with a pixel's allowance for rounding.</summary>
+    /// <summary>
+    /// Where the reader is: the page at the top of the window, and points from its top, with a pixel's allowance
+    /// for rounding. Until the document has been laid out, where it is to open, if that is known.
+    /// </summary>
     public (int Page, double Top)? Place =>
-        layout?.PlaceAt(Window.Y) is var (at, top) ? (at, top + Density / layout.Scale) : null;
+        layout is null ? start is { } place ? (place.Page, place.Top ?? 0) : null
+        : layout.PlaceAt(Window.Y) is var (at, top) ? (at, top + Density / layout.Scale) : null;
 
-    /// <summary>The place at the top left of the window and the zoom, to come back to another time. Null until the document has been laid out.</summary>
+    /// <summary>The place at the top left of the window and the zoom, to come back to another time. Until the document has been laid out, as for <see cref="Place"/>.</summary>
     public ReadingPosition? Position =>
-        layout?.SpotAt(Window) is var (at, top, left) ? new(at, top, left, fitsWidth ? null : zoom) : null;
+        layout is null ? start : layout.SpotAt(Window) is var (at, top, left) ? new(at, top, left, fitsWidth ? null : zoom) : null;
 
     /// <summary>The view is out of sight. It keeps no more than what was in the window, to have that at once when it is back.</summary>
     public void Rest()
     {
         isAsleep = true;
+        Uncover();
+        spare.Clear();
         queue?.Want([]);
         cache.Trim(onScreen.Contains);
     }
@@ -269,7 +333,8 @@ internal sealed partial class PdfView : UserControl
     public void Wake()
     {
         isAsleep = false;
-        Refresh();
+        if (layout is null) Arrange(default, 0, 0); // shown while out of sight
+        else Refresh();
     }
 
     /// <summary>In device-independent pixels from the top of the document.</summary>
@@ -309,8 +374,9 @@ internal sealed partial class PdfView : UserControl
     /// <summary>Lays the pages out again, and scrolls so that a place on a page is at a point of the window.</summary>
     private void Arrange(PageAnchor keep, double x, double y)
     {
-        if (document is null || scroller.ViewportWidth <= 0) return;
         bool first = layout is null;
+        // Out of sight, the scroller goes nowhere, and the place would be lost.
+        if (document is null || scroller.ViewportWidth <= 0 || first && isAsleep) return;
         if (fitsWidth) zoom = ZoomLevels.FitWidth(document.PageSizes, scroller.ViewportWidth, Gap);
         layout = new(document.PageSizes, PixelsPerPoint, scroller.ViewportWidth * Density, (int)Math.Round(Gap * Density));
 
@@ -365,6 +431,7 @@ internal sealed partial class PdfView : UserControl
         if (plan.MissingInView == 0 && !announced)
         {
             announced = true;
+            Uncover();
             FirstDrawn?.Invoke();
         }
     }
@@ -381,7 +448,7 @@ internal sealed partial class PdfView : UserControl
     private void Accept(TileQueue from, TileKey key, byte[] pixels, int revision)
     {
         // Over the same tile from before a change, which may be on screen, or over one no longer needed.
-        if (from == queue) cache.Add(key, new(PageSurface.Upload(pixels, (cache.Get(key) ?? cache.Recycle(onScreen.Contains))?.Bitmap), revision));
+        if (from == queue) cache.Add(key, new(PageSurface.Upload(pixels, (cache.Get(key) ?? cache.Recycle(onScreen.Contains))?.Bitmap ?? (spare.TryPop(out var old) ? old : null)), revision));
         from.Return(key, pixels);
         if (refreshQueued || from != queue) return;
         refreshQueued = DispatcherQueue.TryEnqueue(Refresh); // once for all the tiles that are waiting

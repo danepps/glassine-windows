@@ -21,6 +21,7 @@ public sealed partial class ReaderView
 
     private readonly DispatcherTimer savingSoon = new() { Interval = savingPause };
     private bool canEdit, looked, leaving;
+    private ViewerDocument? listed; // whose highlights are in the list
     private int listings;
     private int[]? toSelect;
 
@@ -30,22 +31,27 @@ public sealed partial class ReaderView
         Pages.MenuAsked += OpenPageMenu;
         HighlightList.Chosen += highlight =>
         {
+            if (!IsListed) return;
             Pages.ClearSelection();
             Pages.BringIntoSight(highlight.PageIndex, highlight.Bounds.InsetBy(-16, -24));
         };
-        HighlightList.RecolorAsked += Recolor;
-        HighlightList.DeleteAsked += Delete;
-        HighlightList.NoteAsked += OpenNote;
-        HighlightList.CopyAsked += CopyAsMarkdown;
+        HighlightList.RecolorAsked += (highlight, color) => { if (IsListed) Recolor(highlight, color); };
+        HighlightList.DeleteAsked += highlights => { if (IsListed) Delete(highlights); };
+        HighlightList.NoteAsked += highlight => { if (IsListed) OpenNote(highlight); };
+        HighlightList.CopyAsked += highlights => { if (IsListed) CopyAsMarkdown(highlights); };
         HighlightList.ExportAsked += ExportHighlights;
     }
 
+    /// <summary>False for a moment after the file has been read again: the list still has the highlights of the version before.</summary>
+    private bool IsListed => listed is not null && listed == Pages.Document;
+
     /// <summary>Readies the tab for a document that has just been shown.</summary>
-    private async void BeginHighlighting(ViewerDocument document)
+    /// <param name="again">It is another version of the one before.</param>
+    private async void BeginHighlighting(ViewerDocument document, bool again)
     {
         savingSoon.Stop();
         canEdit = looked = false;
-        toSelect = null;
+        toSelect = again ? [] : null; // what was selected is not in this version by the same number
         document.Highlights.Changed += pages =>
         {
             if (document != Pages.Document) return;
@@ -57,6 +63,7 @@ public sealed partial class ReaderView
             savingSoon.Start();
         };
         Offer();
+        if (again) ListHighlights();
         try
         {
             bool allowed = await Task.Run(() => document.Highlights.CanEdit); // a form has to be looked through
@@ -154,6 +161,7 @@ public sealed partial class ReaderView
     private void OpenPageMenu(PagePoint? at, Windows.Foundation.Point position)
     {
         if (Pages.Document is not { } document) return;
+        bool Still() => document == Pages.Document; // the file can be read again while the menu is open
         var menu = new MenuFlyout();
         if (at is { } point && document.Highlights.At(point) is { } highlight)
         {
@@ -161,12 +169,12 @@ public sealed partial class ReaderView
             bool can = document.Highlights.CanChange(annotation);
             var colors = new MenuFlyoutSubItem { Text = "Highlight Color", IsEnabled = can };
             foreach (var color in HighlightColor.All)
-                colors.Items.Add(ColorItem(color, () => Recolor(annotation, color.Color), isChosen: HighlightColor.TitleOf(annotation.Color) == color.Title));
+                colors.Items.Add(ColorItem(color, () => { if (Still()) Recolor(annotation, color.Color); }, isChosen: HighlightColor.TitleOf(annotation.Color) == color.Title));
             menu.Items.Add(colors);
-            menu.Add("Delete Highlight", can, () => Delete((PdfAnnotation[])[annotation]));
-            menu.Add(!can ? "View Note\u2026" : annotation.Contents.Length > 0 ? "Edit Note\u2026" : "Add Note\u2026",
+            Add("Delete Highlight", can, () => Delete((PdfAnnotation[])[annotation]));
+            Add(!can ? "View Note\u2026" : annotation.Contents.Length > 0 ? "Edit Note\u2026" : "Add Note\u2026",
                 can || annotation.Contents.Length > 0, () => OpenNote(annotation));
-            menu.Add("Copy Highlight as Markdown", document.CanCopy, () => CopyAsMarkdown((PdfHighlight[])[highlight]));
+            Add("Copy Highlight as Markdown", document.CanCopy, () => CopyAsMarkdown((PdfHighlight[])[highlight]));
         }
         else
         {
@@ -177,17 +185,22 @@ public sealed partial class ReaderView
         menu.Items.Add(new MenuFlyoutSeparator());
         if (at is { } place && Pages.LinkAt(place) is { Target.Address: { Length: > 0 } address })
         {
-            menu.Add("Open Link", true, () => Follow(address));
-            menu.Add("Copy Link", true, () => CopyLink(address));
+            Add("Open Link", true, () => Follow(address));
+            Add("Copy Link", true, () => CopyLink(address));
         }
-        menu.Add("Copy", Model.CanCopy, () => Copy(isRaw: false));
+        Add("Copy", Model.CanCopy, () => Copy(isRaw: false));
         if (Model.HasSelection)
         {
-            menu.Add("Copy Without Cleanup", Model.CanCopy, () => Copy(isRaw: true));
-            menu.Add("Use Selection for Find", true, FindSelection);
+            Add("Copy Without Cleanup", Model.CanCopy, () => Copy(isRaw: true));
+            Add("Use Selection for Find", true, FindSelection);
         }
-        menu.Add("Select All", true, Pages.SelectAll);
+        Add("Select All", true, Pages.SelectAll);
         menu.ShowAt(Pages, position);
+
+        void Add(string text, bool enabled, Action work) => menu.Add(text, enabled, () =>
+        {
+            if (Still()) work();
+        });
     }
 
     internal static MenuFlyoutItem ColorItem(HighlightColor color, Action work, bool? isChosen = null)
@@ -216,6 +229,7 @@ public sealed partial class ReaderView
                 return (read, HighlightRow.Status(document, read.Count));
             });
             if (listing != listings || document != Pages.Document) return;
+            listed = document;
             HighlightList.Show(rows, status, document.CanCopy, toSelect);
             toSelect = null;
         }
@@ -228,6 +242,7 @@ public sealed partial class ReaderView
     internal async void ExportHighlights()
     {
         if (Pages.Document is not { CanCopy: true } document) return;
+        using var hold = Hold();
         var highlights = await Task.Run(document.Highlights.ReadAll);
         if (highlights.Count == 0) return;
         string markdown = document.Highlights.Markdown(highlights); // before the picker, so that it is of one moment
@@ -280,6 +295,13 @@ public sealed partial class ReaderView
     {
         if (Pages.Document is not { File: not null } document || await TrySaveAsync(document) is not { } error) return;
         if (document != Pages.Document || leaving) return; // whoever is leaving is told
+        // As on the Mac the file wins: it is read again, and what is lost by that is offered.
+        if (error is FileChangedException && follower is not null) follower.Stir();
+        else await TellNotSavedAsync(document, error);
+    }
+
+    private async Task TellNotSavedAsync(ViewerDocument document, Exception error)
+    {
         bool changed = error is FileChangedException;
         var (heading, text) = Explain(document, error);
         switch (await Dialogs.AskAsync(heading, text, "Save As\u2026", changed ? "Copy as Markdown" : null, changed ? "Cancel" : "OK"))
@@ -312,6 +334,10 @@ public sealed partial class ReaderView
         {
             return error;
         }
+        finally
+        {
+            LookAtFile();
+        }
     }
 
     internal async void SaveAs()
@@ -322,11 +348,16 @@ public sealed partial class ReaderView
     /// <returns>Whether it was saved.</returns>
     private async Task<bool> SaveAsAsync(ViewerDocument document)
     {
+        using var hold = Hold();
         if (await PickNewFileAsync(document, Path.GetFileNameWithoutExtension(document.Name), "PDF", ".pdf") is not { } path) return false;
         try
         {
             await document.File!.SaveAsAsync(document, path);
-            if (document == Pages.Document) Model.Renamed();
+            if (document == Pages.Document)
+            {
+                Model.Renamed();
+                FollowFile(document);
+            }
             app.History.Opened(path, document.Pdf.PageCount);
             KeepPlace();
             app.SaveHistory();
@@ -375,6 +406,7 @@ public sealed partial class ReaderView
         finally
         {
             leaving = false;
+            LookAtFile();
         }
     }
 }

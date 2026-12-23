@@ -301,18 +301,25 @@ public class HighlightTests
     }
 
     [Fact]
-    public void AFileChangedByAnotherProgramIsNotWrittenOver()
+    public void AFileChangedByAnotherProgramIsNotWrittenOverOnClosing()
     {
         Settle("");
         using var app = Open();
         byte[] theirs = [.. File.ReadAllBytes(document), .. "\n% theirs\n"u8];
-        File.WriteAllBytes(document, theirs);
-        Highlight(app, 4);
-        app.Named("\u201Cwharf.pdf\u201D was changed by another program.");
-        Assert.Contains($"> {Word(4)}", AppSession.Copied(() => app.Answer("Copy as Markdown")));
-        app.Press(VirtualKeyShort.KEY_W, VirtualKeyShort.CONTROL);
-        app.ClickOn("Don\u2019t Save"); // and the window is gone
-        Assert.True(app.Process.WaitForExit(20_000), "It did not close.");
+        // Held, so that it cannot be read again before the tab is closed.
+        using (var held = new FileStream(document, FileMode.Open, FileAccess.ReadWrite, FileShare.Read))
+        {
+            held.Write(theirs);
+            held.Flush(flushToDisk: true);
+            Highlight(app, 4);
+            app.Press(VirtualKeyShort.KEY_W, VirtualKeyShort.CONTROL);
+            app.Named("\u201Cwharf.pdf\u201D was changed by another program.");
+            app.Answer("Cancel");
+            Assert.True(Marked(app, 4, Yellow) > 0.3, "The highlight has gone.");
+            app.Press(VirtualKeyShort.KEY_W, VirtualKeyShort.CONTROL);
+            app.ClickOn("Don\u2019t Save"); // and the window is gone
+            Assert.True(app.Process.WaitForExit(20_000), "It did not close.");
+        }
         Assert.Equal(theirs, File.ReadAllBytes(document));
     }
 

@@ -1,0 +1,173 @@
+using Glassine.App.Diagnostics;
+using Glassine.App.Services;
+using Glassine.Core;
+using Glassine.Pdf;
+using Glassine.Viewer;
+using Microsoft.UI.Xaml.Controls;
+
+namespace Glassine.App;
+
+/// <summary>
+/// Following the file: when another program writes it, it is read again and the
+/// reader stays where they were. When that happens is for <see cref="FileFollower"/>.
+/// </summary>
+public sealed partial class ReaderView : IFollowed
+{
+    private FileWatch? watch;
+    private FileFollower? follower;
+    private int holds;
+
+    /// <summary>Follows the document's file, if it is not followed already.</summary>
+    private void FollowFile(ViewerDocument document)
+    {
+        if (document != Pages.Document || document.Path is not { } path) return;
+        if (watch?.Path != path)
+        {
+            UnfollowFile();
+            follower = new(this, TimeProvider.System, work => DispatcherQueue.TryEnqueue(() => work()));
+            watch = new(path, follower.Stir);
+            Pages.Released += LookAtFile;
+        }
+        LookAtFile();
+    }
+
+    private void UnfollowFile()
+    {
+        Pages.Released -= LookAtFile;
+        follower?.Dispose();
+        watch?.Dispose();
+        if (watch is not null) FollowLog.Note($"watching {FileWatch.Count}");
+        (follower, watch) = (null, null);
+    }
+
+    /// <summary>
+    /// Sees whether the file has changed. Windows says so itself, but not always on a
+    /// network, nor for what happened while the document could not be replaced.
+    /// </summary>
+    internal void LookAtFile() => follower?.Look();
+
+    /// <summary>Keeps the document as it is until the end of something that needs it so.</summary>
+    private Holder Hold() => new(this);
+
+    private sealed class Holder : IDisposable
+    {
+        private readonly ReaderView view;
+
+        public Holder(ReaderView view)
+        {
+            this.view = view;
+            view.holds++;
+        }
+
+        public void Dispose()
+        {
+            view.holds--;
+            view.LookAtFile();
+        }
+    }
+
+    FileStamp? IFollowed.Shown => Pages.Document?.Stamp;
+
+    // A note being written or a file being chosen is about the document as it is, and a drag selects in it.
+    bool IFollowed.IsBusy => Pages.Document is not { } document || document.File is { IsSaving: true }
+        || latest is { Document.IsCompleted: false } || holds > 0 || leaving || Dialogs.IsOpen || Pages.IsPressed;
+
+    private bool IsBusy => ((IFollowed)this).IsBusy;
+
+    async Task<FileStamp?> IFollowed.LookAsync(bool anew)
+    {
+        if (watch is not { } mine) return null;
+        var now = await Task.Run(() => mine.Look(anew));
+        FollowLog.Note($"{(now is null ? "missing" : "seen")} {Path.GetFileName(mine.Path)}");
+        if (anew) FollowLog.Note($"watching {FileWatch.Count}");
+        return now;
+    }
+
+    async Task<FollowResult> IFollowed.ReloadAsync(bool mayBeEmpty)
+    {
+        if (Pages.Document is not { } shown || latest is not { } opening) return FollowResult.Later;
+        // Neither replaced meanwhile nor busy, so that this can take its place.
+        bool CanGo() => shown == Pages.Document && !IsBusy;
+
+        Reopened read;
+        try
+        {
+            read = await app.Opener.ReopenAsync(shown, opening.Look, mayBeEmpty);
+        }
+        catch (PdfPasswordException locked)
+        {
+            if (!CanGo()) return FollowResult.Later;
+            Lock(shown, locked.PasswordWasGiven);
+            return FollowResult.Done;
+        }
+        catch (Exception)
+        {
+            // Half written, usually, and there will be more. What is open stays.
+            return CanGo() ? FollowResult.Unready : FollowResult.Later;
+        }
+
+        if (read.Document is not { } next)
+        {
+            if (!CanGo()) return FollowResult.Later;
+            shown.Accept(read.Stamp);
+            if (HasUnsaved) savingSoon.Start(); // it can have been put off because of the date
+            return FollowResult.Done;
+        }
+
+        IReadOnlyList<HighlightExcerpt> lost = [];
+        for (HighlightEditor.SavePoint? counted = null; CanGo() && HasUnsaved && counted != shown.Highlights.Point;)
+        {
+            counted = shown.Highlights.Point;
+            try
+            {
+                lost = await Task.Run(() => shown.Highlights.MissingFrom(next));
+            }
+            catch (ObjectDisposedException)
+            {
+                break; // closed meanwhile
+            }
+        }
+        if (!CanGo())
+        {
+            next.Dispose();
+            return FollowResult.Later;
+        }
+        if (!HasUnsaved) lost = []; // undone meanwhile
+        string markdown = lost.Count == 0 ? "" : shown.Highlights.Markdown(lost);
+        Put(next);
+        FollowLog.Note($"reloaded {next.Name}");
+        if (lost.Count > 0) OfferLost(next.Name, markdown, lost.Count);
+        return FollowResult.Done;
+    }
+
+    void IFollowed.GaveUp()
+    {
+        if (Pages.Document is { } document && HasUnsaved && !IsBusy) _ = TellNotSavedAsync(document, new FileChangedException());
+    }
+
+    /// <summary>The new version of the file has another password. As it is no longer the reader's to see, it is asked for, as on opening.</summary>
+    private void Lock(ViewerDocument shown, bool wasWrong)
+    {
+        // Protected from now on, but the highlights not yet saved are the reader's own.
+        var lost = shown.Highlights.MissingFrom(null);
+        string markdown = lost.Count == 0 ? "" : shown.Highlights.Markdown(lost);
+        KeepPlace();
+        savingSoon.Stop();
+        Find.SetDocument(null);
+        Pages.Close();
+        Offer();
+        AskPassword(wasWrong);
+        FollowLog.Note($"locked {shown.Name}");
+        if (lost.Count > 0) OfferLost(shown.Name, markdown, lost.Count);
+    }
+
+    /// <summary>Tells of highlights just made that are not in the new version of the file. The words are the Mac's.</summary>
+    private async void OfferLost(string name, string markdown, int count)
+    {
+        var answer = await Dialogs.AskAsync($"\u201C{name}\u201D was changed by another program.",
+            count == 1 ? "A highlight or note you had just made was not yet saved and is not in the new version."
+                : $"{count} highlights or notes you had just made were not yet saved and are not in the new version.",
+            "Copy as Markdown", null, "Discard");
+        if (answer == ContentDialogResult.Primary && !await TextClipboard.SetAsync(markdown)) Beep();
+    }
+}

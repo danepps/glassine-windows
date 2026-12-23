@@ -17,6 +17,9 @@ internal sealed class Dialogs(FrameworkElement root)
 
     public bool IsOpen => !showing.IsCompleted;
 
+    /// <summary>A dialog has closed. Another may be about to open.</summary>
+    public event Action? Closed;
+
     private async Task<ContentDialogResult> ShowAsync(ContentDialog dialog)
     {
         while (IsOpen) await showing;
@@ -24,7 +27,14 @@ internal sealed class Dialogs(FrameworkElement root)
         dialog.RequestedTheme = root.ActualTheme;
         var shown = dialog.ShowAsync().AsTask();
         showing = shown;
-        return await shown;
+        try
+        {
+            return await shown;
+        }
+        finally
+        {
+            Closed?.Invoke();
+        }
     }
 
     /// <param name="first">The button that Enter presses: the primary one if there is one, unless said otherwise.</param>

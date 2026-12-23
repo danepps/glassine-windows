@@ -74,6 +74,20 @@ public sealed class OutlineTree
         Visible = new(all);
     }
 
+    /// <summary>The outline of another version of the document, with what was closed in this one closed.</summary>
+    public OutlineTree With(IReadOnlyList<OutlineRow> rows)
+    {
+        if (rows.SequenceEqual(all.Select(entry => entry.Row))) return this; // and the list stays where it is
+        var tree = new OutlineTree(rows);
+        var closed = all.Where(entry => !entry.IsExpanded).Select(PlaceOf).ToHashSet();
+        if (closed.Count > 0)
+            foreach (var entry in tree.all.Where(entry => closed.Contains(PlaceOf(entry)))) tree.Collapse(entry);
+        return tree;
+
+        // The titles it is under, and its own.
+        static string PlaceOf(OutlineEntry entry) => entry.Parent is { } parent ? $"{PlaceOf(parent)}\n{entry.Title}" : entry.Title;
+    }
+
     /// <summary>The entries in sight: those with nothing closed above them.</summary>
     public ObservableCollection<OutlineEntry> Visible { get; }
 
