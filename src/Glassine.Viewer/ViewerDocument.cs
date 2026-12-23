@@ -58,15 +58,31 @@ public sealed class ViewerDocument : IDisposable
     /// <summary>The selected text, as it should be pasted. Reads every page of it, so not for the interface's thread.</summary>
     /// <param name="isWord">Whether a dictionary has the word, for hyphens at line ends. Null when there is none.</param>
     /// <exception cref="ObjectDisposedException"/>
-    public string CopyText(TextSelection selection, Func<string, bool>? isWord = null)
-    {
-        return Pdf.CopyText(Spans(), isWord);
+    public string CopyText(TextSelection selection, Func<string, bool>? isWord = null) => Pdf.CopyText(Spans(selection), isWord);
 
-        IEnumerable<PdfTextSpan> Spans()
-        {
-            for (int page = selection.FirstPage; page <= selection.LastPage; page++)
-                if (LengthOf(page) is { } length && selection.RangeOn(page, length) is { } range) yield return new(page, range);
-        }
+    /// <summary>The selected text as it is in the file, with the line breaks and hyphens of the page. Not for the interface's thread either.</summary>
+    /// <exception cref="ObjectDisposedException"/>
+    public string RawText(TextSelection selection) =>
+        string.Join('\n', Spans(selection).Select(span => Pdf.Pages[span.PageIndex].Text.TextIn(span.Range)));
+
+    /// <summary>What to search for to find a selection again.</summary>
+    /// <returns>
+    /// The words, on one line, and whether they were on several. A search goes
+    /// page by page, so they end with the first page, or when they are too many for the find field.
+    /// </returns>
+    /// <exception cref="ObjectDisposedException"/>
+    public (string Words, bool WereOnSeveralLines) WordsToFind(TextSelection selection)
+    {
+        const int most = 200;
+        string words = Spans(selection).Select(span => Pdf.Pages[span.PageIndex].Text.TextIn(span.Range).Trim()).FirstOrDefault(text => text.Length > 0) ?? "";
+        if (words.Length > most) words = words[..(char.IsHighSurrogate(words[most - 1]) ? most - 1 : most)].TrimEnd();
+        return (words.Replace('\n', ' '), words.Contains('\n'));
+    }
+
+    private IEnumerable<PdfTextSpan> Spans(TextSelection selection)
+    {
+        for (int page = selection.FirstPage; page <= selection.LastPage; page++)
+            if (LengthOf(page) is { } length && selection.RangeOn(page, length) is { } range) yield return new(page, range);
 
         int? LengthOf(int page)
         {
@@ -88,7 +104,10 @@ public sealed class ViewerDocument : IDisposable
         if (width < size || height < size) target.Clear();
         if (width <= 0 || height <= 0) return;
         page.Render(new(left, top, width, height), tile.Look.Scale, target, stride);
-        if (tile.Look.Paper is { } paper) Dark(paper).Apply(target);
+        if (tile.Look.Paper is not { } paper) return;
+        if (HighlightMap.Make(Dark(paper), Highlights.DrawnOn(tile.Page), page, tile.Look.Scale, left, top) is not { } marks) Dark(paper).Apply(target);
+        else
+            using (marks) Dark(paper).Apply(target, marks);
     }
 
     private static readonly DarkPixels[] dark = [.. Enum.GetValues<DarkPaper>().Select(paper => new DarkPixels(paper))];

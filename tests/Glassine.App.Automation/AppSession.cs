@@ -189,6 +189,53 @@ public sealed class AppSession : IDisposable
         Thread.Sleep(500);
     }
 
+    /// <summary>Opens one of the window's menus and leaves it open.</summary>
+    public void OpenMenu(string menuId)
+    {
+        Click(WaitFor(menuId, () => Find(menuId)));
+        WaitForMenu();
+    }
+
+    /// <summary>Opens the menu of a tab.</summary>
+    public void OpenTabMenu(string title)
+    {
+        Settle(); // they make room for each other
+        Click(TabNamed(title), MouseButton.Right);
+        WaitForMenu();
+    }
+
+    /// <summary>Opens the menu of a recent document.</summary>
+    public void OpenRecentMenu(string name)
+    {
+        Click(RecentNamed(name), MouseButton.Right);
+        WaitForMenu();
+    }
+
+    /// <summary>Waits for a menu to be open, whichever it is.</summary>
+    public void WaitForMenu()
+    {
+        WaitFor("a menu", () => ItemsOfMenu().Length > 0 ? this : null, TimeSpan.FromSeconds(10));
+        Thread.Sleep(500); // for it to finish opening
+    }
+
+    /// <summary>The items of the menu that is open, from the top, those that cannot be chosen in brackets.</summary>
+    public string[] MenuNow() => [.. ItemsOfMenu().Select(item => item.IsEnabled ? item.Name : $"({item.Name})")];
+
+    /// <summary>Where on the screen the menu that is open begins.</summary>
+    public Point MenuCorner() => ItemsOfMenu()[0].BoundingRectangle.Location;
+
+    /// <summary>Sends the open menu away.</summary>
+    public void DismissMenu()
+    {
+        Press(VirtualKeyShort.ESCAPE);
+        WaitFor("the menu to go", () => ItemsOfMenu().Length == 0 ? this : null, TimeSpan.FromSeconds(10));
+        Thread.Sleep(300);
+    }
+
+    // The names along the menu bar are menu items too, but of a class of their own.
+    private AutomationElement[] ItemsOfMenu() => [.. Window.FindAllDescendants(by => by.ByControlType(ControlType.MenuItem))
+        .Where(item => item.Properties.ClassName.ValueOrDefault is { } name && name.Contains("MenuFlyout")).OrderBy(item => item.BoundingRectangle.Y)];
+
     /// <summary>Shows the sidebar's list of highlights, by the menu.</summary>
     public void ShowHighlights()
     {
@@ -212,8 +259,10 @@ public sealed class AppSession : IDisposable
     public void ClickTab(string title)
     {
         Settle(); // they make room for each other
-        Click(WaitFor($"the tab {title}", () => TabItems().FirstOrDefault(tab => tab.Properties.Name.ValueOrDefault == title)));
+        Click(TabNamed(title));
     }
+
+    private AutomationElement TabNamed(string title) => WaitFor($"the tab {title}", () => TabItems().FirstOrDefault(tab => tab.Properties.Name.ValueOrDefault == title));
 
     /// <summary>Drags a tab over another as a hand does.</summary>
     public void DragTab(string title, string over)
@@ -239,11 +288,13 @@ public sealed class AppSession : IDisposable
     /// <summary>The words of each recent document.</summary>
     public string[] RecentRows() => RowsOf("Recents");
 
+    private AutomationElement RecentNamed(string name) => WaitFor($"{name} among the recent documents",
+        () => Find("Recents")?.FindFirstDescendant(by => by.ByName(name).And(by.ByControlType(ControlType.Text))));
+
     /// <summary>Clicks the row of a recent document, so many times in a row.</summary>
     public void ClickRecent(string name, int times = 1)
     {
-        var row = WaitFor($"{name} among the recent documents", () => Find("Recents")?.FindFirstDescendant(by => by.ByName(name).And(by.ByControlType(ControlType.Text))));
-        Click(row);
+        Click(RecentNamed(name));
         for (int click = 1; click < times; click++)
         {
             Thread.Sleep(50);
@@ -403,14 +454,14 @@ public sealed class AppSession : IDisposable
         .Select(row => string.Join('|', row.FindAllDescendants(by => by.ByControlType(ControlType.Text)).Select(text => text.Properties.Name.ValueOrDefault)))];
 
     /// <summary>Goes to the element, stops there as a hand would, and clicks. A press that comes with the move can be lost.</summary>
-    private static void Click(AutomationElement element)
+    private static void Click(AutomationElement element, MouseButton button = MouseButton.Left)
     {
         var bounds = element.BoundingRectangle;
         Screen.MovePointer(new Point(bounds.X + bounds.Width / 2 - 3, bounds.Y + bounds.Height / 2));
         Thread.Sleep(100);
         Screen.MovePointer(new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2));
         Thread.Sleep(200);
-        Mouse.Click();
+        Mouse.Click(button);
     }
 
     public void Press(VirtualKeyShort key, params VirtualKeyShort[] with)

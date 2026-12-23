@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using FlaUI.Core.WindowsAPI;
 using Glassine.App.Automation;
+using Glassine.Pdf;
 using Screen = Glassine.App.Automation.Screen;
 
 // measure <exe> <label> <folder>   times launches
@@ -10,6 +11,7 @@ using Screen = Glassine.App.Automation.Screen;
 // highlights <exe> <folder>        those of highlights alone
 // links   <exe> <folder>           those of links, the contents and going to a page
 // memo    <exe> <folder>           the Markdown ones alone
+// colours <exe> <folder>           those of every highlight colour on dark paper
 // tabs    <exe> <folder>           those of tabs, recent documents, settings and the password
 // handovers <exe> <times> <folder>  launches while another window closes or does not answer, and what became of each
 // backdrops <exe> <folder>         photographs of it over a patterned background
@@ -29,6 +31,7 @@ switch (command)
     case "links": Links(); break;
     case "memo": Memo(); break;
     case "tabs": Tabs(); break;
+    case "colours": Colours(); break;
     case "backdrops": Backdrops(); break;
     case "handovers": return HandOver(int.Parse(args[2])) ? 0 : 1;
     default: throw new ArgumentException(command);
@@ -162,6 +165,54 @@ void Shots()
     Links();
     Memo();
     Tabs();
+    Colours();
+}
+
+// Every highlight colour on every dark paper, by itself, and then with each found and partly selected.
+void Colours()
+{
+    string marked = Path.Combine(Path.GetTempPath(), "sample-colours.pdf");
+    string[][] lines = SamplePdf.Lines(1);
+    for (int line = 0; line < 20; line++) lines[0][line] = "The harbour board met on the first Monday, and the beacon was lit again at dusk. ";
+    SamplePdf.Write(marked, lines);
+    using (var pdf = PdfDocument.Open(marked))
+    {
+        var printed = pdf.Pages[0].Text.Lines;
+        foreach (var (index, color) in HighlightColor.All.Index())
+        {
+            int first = 3 + 4 * index; // after the heading
+            pdf.Pages[0].AddMarkup(PdfAnnotationKind.Highlight, new(printed[first].Range.Location, printed[first + 1].Range.End - printed[first].Range.Location), color.Color);
+        }
+        pdf.SaveToFile(marked);
+    }
+    Try("colours", () =>
+    {
+        using var app = new AppSession(exe, marked);
+        app.WaitForText("PageReadout", text => text == "Page 1 of 1", "page 1");
+        foreach (string paper in (string[])["Black Paper", "Charcoal Paper", "Gray Paper"])
+        {
+            string name = "70-colours-" + paper.Split(' ')[0].ToLowerInvariant();
+            app.Choose("ViewMenu", paper);
+            app.PointAtPage(20, 400);
+            Save(app, name);
+            app.Press(VirtualKeyShort.KEY_F, VirtualKeyShort.CONTROL);
+            app.Fill("FindField", "beacon");
+            app.WaitForText("FindCount", text => text == "Match 1 of 20", "the first match");
+            for (int step = 0; step < 16; step++)
+            {
+                if (step is 2 or 6 or 10 or 14)
+                {
+                    // The reader is at the first line of a colour. Its second is selected, down to the middle of the next colour.
+                    app.DragPage((72 + 60, SamplePdf.LineStart(step + 1).Y), (72 + 160, SamplePdf.LineStart(step + 4).Y));
+                    Save(app, $"{name}-at-{step}");
+                }
+                app.Press(VirtualKeyShort.F3);
+            }
+            app.Press(VirtualKeyShort.KEY_F, VirtualKeyShort.CONTROL);
+            app.Press(VirtualKeyShort.ESCAPE);
+        }
+        Console.WriteLine($"exit code {app.Quit()}");
+    });
 }
 
 // Tabs, the list of recent documents, the settings and the password.
@@ -197,6 +248,18 @@ void Tabs()
         app.Press(VirtualKeyShort.KEY_T, VirtualKeyShort.CONTROL);
         AppSession.WaitFor("the list", () => app.RecentRows().Length == 3 ? app : null);
         Save(app, "52-recents");
+        app.OpenRecentMenu("Tide tables.pdf");
+        Save(app, "52a-recents-menu");
+        app.DismissMenu();
+        app.OpenTabMenu("Harbour memo.md");
+        Save(app, "52b-tab-menu");
+        app.DismissMenu();
+        app.OpenMenu("FileMenu");
+        Save(app, "52c-file-menu");
+        app.Pick("Clear History\u2026");
+        app.Named("Clear history?");
+        Save(app, "52d-clear-history");
+        app.Answer("Cancel");
         app.ClickTab("Wharf survey.pdf");
         app.Choose("ViewMenu", "Black Paper");
         Save(app, "53-tabs-black");
@@ -314,6 +377,14 @@ void Highlights()
             if (line == 8) Save(app, "23-colours");
             app.Pick(color);
         }
+        app.ClickPage(x + 8, SamplePdf.LineStart(14).Y, times: 2);
+        app.OpenMenu("EditMenu");
+        Save(app, "23a-edit-menu");
+        app.DismissMenu();
+        app.Press(VirtualKeyShort.F10, VirtualKeyShort.SHIFT);
+        app.WaitForMenu();
+        Save(app, "23b-menu-by-the-keys");
+        app.DismissMenu();
         app.OpenPageMenu(x + 8, SamplePdf.LineStart(10).Y);
         Save(app, "24-menu-of-a-highlight");
         app.Pick("Add Note\u2026");

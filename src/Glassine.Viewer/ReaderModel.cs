@@ -71,6 +71,8 @@ public sealed class ReaderModel : INotifyPropertyChanged
     /// <summary>There is a selection, and the document lets it be copied.</summary>
     public bool CanCopy { get; private set => Set(ref field, value); }
 
+    public bool HasSelection { get; private set => Set(ref field, value); }
+
     /// <summary>There is a selection, and the document takes highlights.</summary>
     public bool CanHighlight { get; private set => Set(ref field, value); }
 
@@ -89,6 +91,7 @@ public sealed class ReaderModel : INotifyPropertyChanged
     {
         var edits = from?.Highlights;
         CanSave = canEdit;
+        HasSelection = hasSelection;
         CanCopy = hasSelection && from is { CanCopy: true };
         CanHighlight = canEdit && hasSelection;
         (CanUndo, UndoText) = Named("Undo", edits?.UndoName);

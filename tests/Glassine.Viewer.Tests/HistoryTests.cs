@@ -46,6 +46,45 @@ public sealed class HistoryTests : IDisposable
     }
 
     [Fact]
+    public void ClearedItKeepsNothingOfWhatWasThere()
+    {
+        var before = Open();
+        before.Opened("/papers/tides.pdf", 12);
+        before.Remember("/papers/tides.pdf", new(3));
+        before.Remember("/papers/memo.md", new(2)); // which is not in the list
+        before.Save();
+        string Kept() => File.ReadAllText(File_);
+        Assert.Contains("tides.pdf", Kept());
+
+        var history = Open(); // nothing of it has been read yet
+        history.Clear();
+        Assert.Empty(history.Recents);
+        Assert.Null(history.PositionIn("/papers/tides.pdf"));
+        Assert.True(history.Save());
+        Assert.DoesNotContain("papers", Kept());
+        Assert.Equal(File_, Assert.Single(Directory.GetFiles(Path.GetDirectoryName(File_)!))); // no copy is left beside it
+        Assert.Empty(Open().Recents);
+        Assert.Null(Open().PositionIn("/papers/memo.md"));
+
+        // What is read afterwards is kept as ever.
+        history.Remember("/papers/open.pdf", new(1));
+        history.Save();
+        Assert.Contains("open.pdf", Kept());
+        Assert.DoesNotContain("tides", Kept());
+    }
+
+    [Fact]
+    public void ClearingWritesOverADamagedFile()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(File_)!);
+        File.WriteAllText(File_, "{ \"recents\": [ \"/papers/tides.pdf\"");
+        var history = Open();
+        history.Clear();
+        Assert.True(history.Save());
+        Assert.DoesNotContain("tides", File.ReadAllText(File_));
+    }
+
+    [Fact]
     public void OnlySoManyAreKept()
     {
         var history = Open();

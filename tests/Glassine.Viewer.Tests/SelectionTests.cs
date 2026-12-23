@@ -63,6 +63,23 @@ public class SelectionTests
     }
 
     [Fact]
+    public void TextIsAlsoCopiedAsItIsOnThePage()
+    {
+        using var reader = new Reader("columns.pdf");
+        reader.Selector.Press(reader.At(0, "whether"), 1, extend: false);
+        reader.Selector.Drag(reader.At(0, "ferry", after: true));
+        Assert.Equal("whether the constitution of the ferry", reader.Copied);
+        var selection = reader.Selector.Selection!;
+        Assert.Equal("whether the consti-\ntution of the ferry", reader.Document.RawText(selection));
+        Assert.Equal(("whether the consti- tution of the ferry", true), reader.Document.WordsToFind(selection));
+
+        reader.Selector.Press(reader.At(0, "harbour"), 2, extend: false);
+        Assert.Equal(("harbour", false), reader.Document.WordsToFind(reader.Selector.Selection!));
+        reader.Selector.SelectAll();
+        Assert.InRange(reader.Document.WordsToFind(reader.Selector.Selection!).Words.Length, 150, 200);
+    }
+
+    [Fact]
     public void ADragForwardsOrBackwardsIsCopiedAsFlowingText()
     {
         using var reader = new Reader("columns.pdf");

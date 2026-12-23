@@ -163,10 +163,10 @@ public sealed partial class ReaderView
             foreach (var color in HighlightColor.All)
                 colors.Items.Add(ColorItem(color, () => Recolor(annotation, color.Color), isChosen: HighlightColor.TitleOf(annotation.Color) == color.Title));
             menu.Items.Add(colors);
-            Add("Delete Highlight", can, () => Delete((PdfAnnotation[])[annotation]));
-            Add(!can ? "View Note\u2026" : annotation.Contents.Length > 0 ? "Edit Note\u2026" : "Add Note\u2026",
+            menu.Add("Delete Highlight", can, () => Delete((PdfAnnotation[])[annotation]));
+            menu.Add(!can ? "View Note\u2026" : annotation.Contents.Length > 0 ? "Edit Note\u2026" : "Add Note\u2026",
                 can || annotation.Contents.Length > 0, () => OpenNote(annotation));
-            Add("Copy Highlight as Markdown", document.CanCopy, () => CopyAsMarkdown((PdfHighlight[])[highlight]));
+            menu.Add("Copy Highlight as Markdown", document.CanCopy, () => CopyAsMarkdown((PdfHighlight[])[highlight]));
         }
         else
         {
@@ -177,18 +177,17 @@ public sealed partial class ReaderView
         menu.Items.Add(new MenuFlyoutSeparator());
         if (at is { } place && Pages.LinkAt(place) is { Target.Address: { Length: > 0 } address })
         {
-            Add("Open Link", true, () => Follow(address));
-            Add("Copy Link", true, () => CopyLink(address));
+            menu.Add("Open Link", true, () => Follow(address));
+            menu.Add("Copy Link", true, () => CopyLink(address));
         }
-        Add("Copy", Model.CanCopy, Copy);
-        menu.ShowAt(Pages, position);
-
-        void Add(string text, bool enabled, Action work)
+        menu.Add("Copy", Model.CanCopy, () => Copy(isRaw: false));
+        if (Model.HasSelection)
         {
-            var item = new MenuFlyoutItem { Text = text, IsEnabled = enabled };
-            item.Click += (_, _) => work();
-            menu.Items.Add(item);
+            menu.Add("Copy Without Cleanup", Model.CanCopy, () => Copy(isRaw: true));
+            menu.Add("Use Selection for Find", true, FindSelection);
         }
+        menu.Add("Select All", true, Pages.SelectAll);
+        menu.ShowAt(Pages, position);
     }
 
     internal static MenuFlyoutItem ColorItem(HighlightColor color, Action work, bool? isChosen = null)

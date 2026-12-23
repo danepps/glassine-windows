@@ -72,6 +72,10 @@ public sealed class HighlightEditor
     /// <summary>A page's highlights, in reading order.</summary>
     public IReadOnlyList<PdfHighlight> ReadOn(int page) => document.File is null ? [] : On(page).Highlights;
 
+    /// <summary>The highlights to be seen on a page, those drawn last at the end.</summary>
+    internal IEnumerable<PdfAnnotation> DrawnOn(int page) => document.File is null ? [] : On(page).Annotations.Where(annotation =>
+        annotation.Kind == PdfAnnotationKind.Highlight && (annotation.Flags & (PdfAnnotationFlags.Hidden | PdfAnnotationFlags.NoView)) == 0);
+
     /// <summary>
     /// How many annotations of any kind name an author. A pop-up repeats the name of the note
     /// it belongs to, so it counts only when nothing else has one. Reads every page, as <see cref="ReadAll"/>.

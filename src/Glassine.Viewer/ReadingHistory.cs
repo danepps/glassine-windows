@@ -74,6 +74,20 @@ public sealed class ReadingHistory(string path, TimeProvider? time = null)
         lock (gate) isChanged |= Read().RemoveAll(known => IsSame(known.Path, document)) > 0;
     }
 
+    /// <summary>
+    /// Forgets every document and the place reached in each. The next save
+    /// writes over what was kept, even where that could not be read.
+    /// </summary>
+    public void Clear()
+    {
+        lock (gate)
+        {
+            recents = [];
+            positions.Clear();
+            isChanged = true;
+        }
+    }
+
     public ReadingPosition? PositionIn(string document)
     {
         lock (gate)

@@ -1,11 +1,13 @@
 using System.Runtime.InteropServices;
 using Glassine.App.Diagnostics;
 using Glassine.App.Services;
+using Glassine.App.Viewing;
 using Glassine.Core;
 using Glassine.Viewer;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using DispatcherQueuePriority = Microsoft.UI.Dispatching.DispatcherQueuePriority;
 
 namespace Glassine.App;
@@ -119,6 +121,7 @@ public sealed partial class MainWindow
     private Tab Add()
     {
         var tab = new Tab(new TabViewItem(), current);
+        tab.Item.ContextRequested += (_, e) => OpenTabMenu(tab, e);
         tabs.Add(tab);
         Strip.TabItems.Insert(current is null ? 0 : Strip.TabItems.IndexOf(current.Item) + 1, tab.Item);
         return tab;
@@ -169,7 +172,7 @@ public sealed partial class MainWindow
         PropertyChanged?.Invoke(this, new(nameof(Model)));
     }
 
-    private void TakeKeys()
+    internal void TakeKeys()
     {
         if (Dialogs.IsOpen) return;
         Reader?.TakeKeys();
@@ -193,6 +196,36 @@ public sealed partial class MainWindow
 
     private void OnAddTab(TabView sender, object args) => AddTab();
 
+    // The menu of a tab
+
+    private void OpenTabMenu(Tab tab, ContextRequestedEventArgs e)
+    {
+        string path = tab.Reader?.FilePath ?? "";
+        var menu = new MenuFlyout();
+        menu.Add("Close", true, () => CloseTab(tab));
+        menu.Add("Close Others", tabs.Count > 1, () => CloseOthers(tab));
+        menu.Items.Add(new MenuFlyoutSeparator());
+        menu.Add("Copy Path", path.Length > 0, () => CopyPath(path));
+        menu.Add("Show in File Explorer", path.Length > 0, () => ShowInExplorer(path));
+        menu.Closed += (_, _) => DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, TakeKeys);
+        if (e.TryGetPosition(tab.Item, out var at)) menu.ShowAt(tab.Item, at);
+        else menu.ShowAt(tab.Item);
+        e.Handled = true;
+    }
+
+    private static async void CopyPath(string path)
+    {
+        if (!await TextClipboard.SetAsync(path)) ReaderView.Beep();
+    }
+
+    /// <summary>Selects a file in File Explorer, or says that it cannot be shown.</summary>
+    internal async void ShowInExplorer(string path)
+    {
+        if (await ReaderView.Succeeds(() => Handover.ShowAsync(path))) return;
+        await Dialogs.AskAsync($"\u201C{Path.GetFileName(path)}\u201D could not be shown.", "The file is not there, or Windows did not allow it.", null, null, "OK");
+        TakeKeys();
+    }
+
     // Closing
 
     private void OnTabClosing(TabView sender, TabViewTabCloseRequestedEventArgs args)
@@ -207,24 +240,39 @@ public sealed partial class MainWindow
         if (tabs.FirstOrDefault(tab => tab.Reader == reader) is { } tab) CloseTab(tab);
     }
 
+    private async void CloseTab(Tab tab) => await CloseAsync(tab);
+
+    /// <summary>Closes the other tabs, up to one the reader would rather keep.</summary>
+    private async void CloseOthers(Tab kept)
+    {
+        foreach (var tab in tabs.Where(tab => tab != kept).ToList())
+        {
+            if (!tabs.Contains(tab)) continue;
+            if (!tabs.Contains(kept) || !await CloseAsync(tab)) return; // it is the one in front now
+        }
+        if (tabs.Contains(kept)) BringForward(kept);
+    }
+
     /// <summary>Closes a tab once what is unsaved in it is saved, and the window with the last.</summary>
-    private async void CloseTab(Tab tab)
+    /// <returns>False when the reader would rather keep it.</returns>
+    private async Task<bool> CloseAsync(Tab tab)
     {
         if (tab.Reader is { } reader)
         {
             if (reader.HasUnsaved) BringForward(tab); // there may be something to ask
-            if (!await reader.LeaveAsync()) return;
+            if (!await reader.LeaveAsync()) return false;
         }
-        if (!tabs.Contains(tab)) return; // closed meanwhile
+        if (!tabs.Contains(tab)) return true; // closed meanwhile
         if (tabs.Count > 1)
         {
             Remove(tab);
             app.SaveHistory();
-            return;
+            return true;
         }
         Reader?.KeepPlace();
         mayClose = true;
         Close();
+        return true;
     }
 
     private void Remove(Tab tab)

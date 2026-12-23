@@ -138,9 +138,31 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
     {
         if (Dialogs.IsOpen) return;
         bool kept = true;
-        await Dialogs.ShowSettingsAsync(app.Settings.Current, change => kept = app.Settings.Update(change));
+        bool clear = await Dialogs.ShowSettingsAsync(app.Settings.Current, change => kept = app.Settings.Update(change));
         TakeKeys();
         if (!kept) await SayNotKept();
+        if (clear) ClearHistory();
+    }
+
+    /// <summary>
+    /// Asks, and then forgets the recent documents and the places kept. On the
+    /// Mac, Clear Menu empties only the system's list of recent files.
+    /// </summary>
+    internal async void ClearHistory()
+    {
+        if (Dialogs.IsOpen) return;
+        var answer = await Dialogs.AskAsync("Clear history?",
+            "This removes the list of recent documents, and the place Glassine remembers in each document you have read. The documents themselves are not touched.\n\n"
+            + "Open documents stay open, and your place in them is remembered again from now on. This cannot be undone.",
+            "Clear History", null, "Cancel", ContentDialogButton.Close);
+        if (answer == ContentDialogResult.Primary)
+        {
+            app.History.Clear();
+            foreach (var tab in tabs) tab.Recents?.Reload();
+            if (!await Task.Run(app.History.Save))
+                await Dialogs.AskAsync("The history could not be cleared.", "Windows did not let Glassine write its file. It will be tried again while Glassine is open.", null, null, "OK");
+        }
+        TakeKeys();
     }
 
     // The keys
@@ -204,12 +226,14 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
     private void ExportHighlights() => Reader?.ExportHighlights();
     private void Undo() => Reader?.Undo();
     private void Redo() => Reader?.Redo();
-    private void Copy() => Reader?.Copy();
+    private void Copy() => Reader?.Copy(isRaw: false);
+    private void CopyRaw() => Reader?.Copy(isRaw: true);
     private void SelectAll() => Reader?.Pages.SelectAll();
     private void HighlightSelection() => Reader?.HighlightSelection();
     private void RemoveAuthorNames() => Reader?.RemoveAuthorNames();
     private void FindNext() => Reader?.FindNext();
     private void FindPrevious() => Reader?.FindPrevious();
+    private void FindSelection() => Reader?.FindSelection();
     private void ShowHighlights() => Reader?.ShowHighlights();
     private void ZoomIn() => Reader?.Pages.ZoomIn();
     private void ZoomOut() => Reader?.Pages.ZoomOut();

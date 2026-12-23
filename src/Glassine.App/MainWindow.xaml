@@ -33,6 +33,7 @@
                         <KeyboardAccelerator Modifiers="Control,Shift" Key="O" />
                     </MenuFlyoutItem.KeyboardAccelerators>
                 </MenuFlyoutItem>
+                <MenuFlyoutItem Text="Clear History…" Click="{x:Bind ClearHistory}" />
                 <MenuFlyoutItem Text="New Tab" Click="{x:Bind AddTab}">
                     <MenuFlyoutItem.KeyboardAccelerators>
                         <KeyboardAccelerator Modifiers="Control" Key="T" />
@@ -64,6 +65,11 @@
                 <MenuFlyoutItem Text="{x:Bind Model.RedoText, Mode=OneWay}" IsEnabled="{x:Bind Model.CanRedo, Mode=OneWay}" Click="{x:Bind Redo}" KeyboardAcceleratorTextOverride="Ctrl+Y" />
                 <MenuFlyoutSeparator />
                 <MenuFlyoutItem Text="Copy" IsEnabled="{x:Bind Model.CanCopy, Mode=OneWay}" Click="{x:Bind Copy}" KeyboardAcceleratorTextOverride="Ctrl+C" />
+                <MenuFlyoutItem Text="Copy Without Cleanup" IsEnabled="{x:Bind Model.CanCopy, Mode=OneWay}" Click="{x:Bind CopyRaw}">
+                    <MenuFlyoutItem.KeyboardAccelerators>
+                        <KeyboardAccelerator Modifiers="Control,Shift" Key="C" />
+                    </MenuFlyoutItem.KeyboardAccelerators>
+                </MenuFlyoutItem>
                 <MenuFlyoutItem Text="Select All" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" Click="{x:Bind SelectAll}" KeyboardAcceleratorTextOverride="Ctrl+A" />
                 <MenuFlyoutSeparator />
                 <MenuFlyoutItem Text="Highlight" IsEnabled="{x:Bind Model.CanHighlight, Mode=OneWay}" Click="{x:Bind HighlightSelection}">
@@ -87,6 +93,11 @@
                 <MenuFlyoutItem Text="Find Previous" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" Click="{x:Bind FindPrevious}">
                     <MenuFlyoutItem.KeyboardAccelerators>
                         <KeyboardAccelerator Modifiers="Shift" Key="F3" />
+                    </MenuFlyoutItem.KeyboardAccelerators>
+                </MenuFlyoutItem>
+                <MenuFlyoutItem Text="Use Selection for Find" IsEnabled="{x:Bind Model.HasSelection, Mode=OneWay}" Click="{x:Bind FindSelection}">
+                    <MenuFlyoutItem.KeyboardAccelerators>
+                        <KeyboardAccelerator Modifiers="Control" Key="E" />
                     </MenuFlyoutItem.KeyboardAccelerators>
                 </MenuFlyoutItem>
             </MenuBarItem>
