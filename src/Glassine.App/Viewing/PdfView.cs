@@ -51,6 +51,7 @@ internal sealed partial class PdfView : UserControl
     private readonly NavigationHistory history = new();
     private (PageLayout Layout, double X, double Y)? placed; // what PlaceChanged last told of
     private (double X, double Y)? pending; // asked of the scroller and not yet done
+    private (double X, double Y)? owed; // to be asked of it once it knows how large the document is
     private double zoom = 1;
     private bool fitsWidth = true, refreshQueued, announced, isAsleep;
     private ReadingPosition? start; // where the document is to open
@@ -80,7 +81,7 @@ internal sealed partial class PdfView : UserControl
 
         scroller.ViewChanged += (_, _) =>
         {
-            pending = null;
+            if (owed is null) pending = null;
             Refresh();
         };
         scroller.SizeChanged += (_, _) => Arrange(keep: Anchor(0, 0), 0, 0);
@@ -179,6 +180,7 @@ internal sealed partial class PdfView : UserControl
         queue?.Dispose();
         document?.Dispose();
         queue = null;
+        owed = null;
         document = null;
         layout = null;
         lastWhole = null;
@@ -276,13 +278,21 @@ internal sealed partial class PdfView : UserControl
     /// <summary>In device-independent pixels from the top of the document.</summary>
     public void ScrollToTop(double top) => ScrollTo(Offset.X, top);
 
-    private void ScrollTo(double x, double y)
+    private void ScrollTo(double x, double y, bool isAgain = false)
     {
         if (layout is null) return;
         x = Math.Clamp(x, 0, Math.Max(0, layout.Width / Density - scroller.ViewportWidth));
         y = Math.Clamp(y, 0, Math.Max(0, layout.Height / Density - scroller.ViewportHeight));
         pending = (x, y);
-        if (!scroller.ChangeView(x, y, null, disableAnimation: true)) pending = null; // it is there already
+        owed = null;
+        // Within XAML's own laying out, as when the window's size has changed, the scroller still
+        // has the document's old size, and would stop at its end. So it is asked again afterwards.
+        if (!isAgain && Math.Abs(scroller.ExtentHeight - Math.Max(layout.Height / Density, scroller.ViewportHeight)) > 1
+            && DispatcherQueue.TryEnqueue(() =>
+            {
+                if (owed is var (toX, toY)) ScrollTo(toX, toY, isAgain: true);
+            })) owed = pending;
+        else if (!scroller.ChangeView(x, y, null, disableAnimation: true)) pending = null; // it is there already
         Refresh();
     }
 

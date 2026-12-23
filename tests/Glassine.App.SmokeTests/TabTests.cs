@@ -12,8 +12,6 @@ public class TabTests
     private static readonly string exe = Environment.GetEnvironmentVariable("GLASSINE_APP")
         ?? throw new InvalidOperationException("Set GLASSINE_APP to the path of Glassine.exe.");
 
-    private static readonly string harbour = Path.Combine(AppContext.BaseDirectory, "Fixtures", "harbour.md");
-
     private readonly string folder = Directory.CreateTempSubdirectory("glassine-smoke-").FullName;
     private readonly Dictionary<string, string> settings;
 
@@ -292,10 +290,13 @@ public class TabTests
     {
         using var app = new AppSession(exe, Sample("first.pdf", 12), settings);
         Expect(app, "Page 1 of 12");
-        LaunchAgain(harbour);
-        AppSession.WaitFor("the outline", () => app.OutlineItems().Length == 7 ? app : null);
-        app.ClickOutline("Recommendations");
-        app.WaitForMark("Recommendations");
+        string report = Path.Combine(folder, "report.md");
+        File.WriteAllText(report, string.Concat(Enumerable.Range(1, 9).Select(part => $"## Part {part}\n\n"
+            + string.Concat(Enumerable.Range(1, 12).Select(at => $"Paragraph {at} of an invented report, long enough to be a line.\n\n")))));
+        LaunchAgain(report);
+        AppSession.WaitFor("the outline", () => app.OutlineItems().Length == 9 ? app : null);
+        app.ClickOutline("Part 6");
+        app.WaitForMark("Part 6");
         string pages = app.Text("PageReadout");
 
         app.Press(VirtualKeyShort.OEM_COMMA, VirtualKeyShort.CONTROL);
@@ -304,7 +305,7 @@ public class TabTests
         app.Select("SettingsMarkdownSize", "20 pt");
         app.Answer("Close");
         app.WaitForText("PageReadout", text => text.Length > 0 && text.Split(" of ")[^1] != pages.Split(" of ")[^1], $"another number of pages than in '{pages}'");
-        app.WaitForMark("Recommendations"); // the reader is where they were
+        app.WaitForMark("Part 6"); // the reader is where they were
         Assert.Equal(0, Margin());
         app.ClickTab("first.pdf");
         Expect(app, "Page 1 of 12");
