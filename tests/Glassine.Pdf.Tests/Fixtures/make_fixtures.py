@@ -366,8 +366,9 @@ def scan():
     return doc.finish(f"/MarkInfo << /Marked true >> /StructTreeRoot {root} 0 R")
 
 
-def box_font(advances, blank):
-    """A TrueType font of plain boxes: the least a renderer will accept."""
+def box_font(advances, blank, boxes={}):
+    """A TrueType font of plain boxes: the least a renderer will accept. `boxes`
+    has the left and right edges of glyphs that do not keep to their advance."""
     def table_sum(data):
         data += b"\0" * (-len(data) % 4)
         return sum(struct.unpack(f">{len(data) // 4}I", data)) & 0xFFFFFFFF
@@ -376,6 +377,7 @@ def box_font(advances, blank):
     for glyph, advance in enumerate(advances):
         # A mark that takes no room sits over the letter before it.
         left, right, bottom, top = (50, advance - 50, 0, 700) if advance else (-300, -200, 720, 790)
+        left, right = boxes.get(glyph, (left, right))
         if glyph not in blank:
             glyf += struct.pack(">hhhhhHH4B4h4h", 1, left, bottom, right, top, 3, 0, 1, 1, 1, 1,
                                 left, 0, right - left, 0, bottom, top - bottom, 0, bottom - top)
@@ -452,6 +454,60 @@ def scripts():
     return doc.finish()
 
 
+def overhang():
+    """Text drawn as Chromium draws it: every letter a piece of its own, in a space of 1/300 inch,
+    at four fifths of the size asked for. The f is that of an italic, far wider than its advance."""
+    size = 15
+    advances = {"f": 278, "i": 278, "l": 278, " ": 250}
+
+    def line(text, x, y, repeat=0.0):
+        """`repeat` draws each word again that far to the right, in ems, as programs without a bold font do."""
+        out = "BT\n/F2 %d Tf\n" % size
+        for word in text.split(" "):
+            start = x
+            for shift in (0, repeat * size) if repeat else (0,):
+                x = start + shift
+                for c in word:
+                    out += f"1 0 0 -1 {x:g} {y} Tm <{codes[c]:04X}> Tj\n"
+                    x += advances.get(c, 500) * size / 1000
+                x -= shift
+            out += f"1 0 0 -1 {x:g} {y} Tm <{codes[' ']:04X}> Tj\n"
+            x += advances[" "] * size / 1000
+        return out + "ET\n"
+
+    first = ["An official offer", "off the cliff", "pfff said she"]
+    codes = {c: code for code, c in enumerate(sorted(set("".join(first) + "bold in a form")), 1)}
+    scale = "q .24 0 0 -.24 0 792 cm q 3.3333333 0 0 3.3333333 300 300 cm\n"
+    content = scale + "".join(line(text, 0, 30 * at) for at, text in enumerate(first))
+    content += line("bold off", 0, 90, repeat=0.03) + "Q Q\nq 1 0 0 1 0 -120 cm /X1 Do Q\n"
+
+    doc = Pages()
+    pdf = doc.pdf
+    doc.reserve(1)
+    pairs = "\n".join(f"<{code:04X}> <{ord(c):04X}>" for c, code in codes.items())
+    cmap = pdf.stream(
+        "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CMapName /Fixture def\n"
+        "/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n"
+        f"{len(codes)} beginbfchar\n{pairs}\nendbfchar\nendcmap\nend\nend\n")
+    widths = [advances.get(c, 500) for c in codes]
+    font_file = pdf.stream(box_font([500] + widths, {codes[" "]}, {codes["f"]: (-170, 470)}))
+    descriptor = pdf.add("<< /Type /FontDescriptor /FontName /FixtureItalic /Flags 68 /FontBBox [-200 -200 1000 800]"
+                         " /ItalicAngle -16 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80"
+                         f" /FontFile2 {font_file} 0 R >>")
+    child = pdf.add("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /FixtureItalic /CIDToGIDMap /Identity"
+                    " /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >>"
+                    f" /DW 500 /W [1 [{' '.join(map(str, widths))}]] /FontDescriptor {descriptor} 0 R >>")
+    font = pdf.add("<< /Type /Font /Subtype /Type0 /BaseFont /FixtureItalic /Encoding /Identity-H"
+                   f" /DescendantFonts [{child} 0 R] /ToUnicode {cmap} 0 R >>")
+    fonts = f"/Resources << /Font << /F2 {font} 0 R >>"
+    form = pdf.stream(scale + line("official in a form", 0, 0) + "Q Q\n",
+                      f"/Type /XObject /Subtype /Form /BBox [0 0 612 792] {fonts} >>")
+    body = pdf.stream(content)
+    pdf.add(f"<< /Type /Page /Parent {doc.tree} 0 R /MediaBox [0 0 612 792] /Contents {body} 0 R"
+            f" {fonts} /XObject << /X1 {form} 0 R >> >> >>", doc.numbers[0])
+    return doc.finish()
+
+
 def signed():
     """A form with an unsigned signature field two levels down, which must stay read-only."""
     doc = Pages()
@@ -475,6 +531,7 @@ def main():
     save("addresses.pdf", addresses())
     save("scan.pdf", scan())
     save("scripts.pdf", scripts())
+    save("overhang.pdf", overhang())
     save("signature-field.pdf", signed())
     # Cut off in the first page's text: no pages, no cross-reference table.
     save("damaged.pdf", book[:600])

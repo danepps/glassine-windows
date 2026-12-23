@@ -26,6 +26,9 @@ that each holds exactly what its tests need. It needs Python 3 and, for
 - `scripts.pdf`: Chinese, Japanese, Hebrew, Arabic, accents typed both ways,
   ligatures, and characters outside the basic plane, in a font made by the
   script that draws a box for each.
+- `overhang.pdf`: letters drawn one at a time and scaled down, as Chromium does,
+  in a font whose f is wider than its advance; a line drawn twice to look bold;
+  and the same in a form.
 - `signature-field.pdf`: an empty signature field inside another field.
 - `locked.pdf`: `labels.pdf` encrypted. It opens with `reader`; the owner's
   password is `owner`.
