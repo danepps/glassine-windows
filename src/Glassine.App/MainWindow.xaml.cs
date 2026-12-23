@@ -136,12 +136,13 @@ public sealed partial class MainWindow : Window
                 OutlineList.ItemsSource = Model.Outline.ToList(); // a type of its own, which Native AOT has to know at build time
                 break;
             case nameof(ReaderModel.Pane):
-                Panes.SelectedItem = Model.Pane switch
+                var button = Model.Pane switch
                 {
                     SidebarPane.Results => ResultsPane,
                     SidebarPane.Highlights => HighlightsPane,
                     _ => ContentsPane,
                 };
+                button.IsChecked = true;
                 if (Model.ShowsHighlights) ListHighlights();
                 break;
             case nameof(ReaderModel.Paper):
@@ -256,11 +257,11 @@ public sealed partial class MainWindow : Window
         e.Handled = true;
     }
 
-    private void OnPaneChosen(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    private void OnPaneChosen(object sender, RoutedEventArgs e)
     {
-        if (sender.SelectedItem == ContentsPane && !Model.ShowsContents) Model.ShowPane(SidebarPane.Contents);
-        else if (sender.SelectedItem == ResultsPane && !Model.ShowsResults) OpenFind();
-        else if (sender.SelectedItem == HighlightsPane && !Model.ShowsHighlights) ShowHighlights();
+        if (ReferenceEquals(sender, ContentsPane) && !Model.ShowsContents) Model.ShowPane(SidebarPane.Contents);
+        else if (ReferenceEquals(sender, ResultsPane) && !Model.ShowsResults) OpenFind();
+        else if (ReferenceEquals(sender, HighlightsPane) && !Model.ShowsHighlights) ShowHighlights();
     }
 
     private void SelectResult(FindHit hit)

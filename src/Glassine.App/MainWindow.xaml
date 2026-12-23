@@ -145,24 +145,24 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
-                <SelectorBar x:Name="Panes" HorizontalAlignment="Center" SelectionChanged="OnPaneChosen">
-                    <!-- Pictures, as on the Mac: the words do not fit beside each other, and the bar then hides some. -->
-                    <SelectorBarItem x:Name="ContentsPane" AutomationProperties.Name="Contents" ToolTipService.ToolTip="Contents" IsSelected="True">
-                        <SelectorBarItem.Icon>
-                            <FontIcon Glyph="&#xE8FD;" />
-                        </SelectorBarItem.Icon>
-                    </SelectorBarItem>
-                    <SelectorBarItem x:Name="ResultsPane" AutomationProperties.Name="Search Results" ToolTipService.ToolTip="Search Results">
-                        <SelectorBarItem.Icon>
-                            <FontIcon Glyph="&#xE721;" />
-                        </SelectorBarItem.Icon>
-                    </SelectorBarItem>
-                    <SelectorBarItem x:Name="HighlightsPane" AutomationProperties.Name="Highlights" ToolTipService.ToolTip="Highlights">
-                        <SelectorBarItem.Icon>
-                            <FontIcon Glyph="&#xE7E6;" />
-                        </SelectorBarItem.Icon>
-                    </SelectorBarItem>
-                </SelectorBar>
+                <!-- Pictures, as on the Mac. Not a SelectorBar: it draws only what it takes to be in sight, and in a pane that is just opening that can be its first item alone. -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4" Margin="0,4">
+                    <StackPanel.Resources>
+                        <Style x:Key="PaneButton" TargetType="ToggleButton" BasedOn="{StaticResource DefaultToggleButtonStyle}">
+                            <Setter Property="Padding" Value="14,6" />
+                            <Setter Property="MinWidth" Value="0" />
+                        </Style>
+                    </StackPanel.Resources>
+                    <RadioButton x:Name="ContentsPane" AutomationProperties.Name="Contents" ToolTipService.ToolTip="Contents" Style="{StaticResource PaneButton}" Checked="OnPaneChosen" IsChecked="True">
+                        <FontIcon Glyph="&#xE8FD;" FontSize="16" />
+                    </RadioButton>
+                    <RadioButton x:Name="ResultsPane" AutomationProperties.Name="Search Results" ToolTipService.ToolTip="Search Results" Style="{StaticResource PaneButton}" Checked="OnPaneChosen">
+                        <FontIcon Glyph="&#xE721;" FontSize="16" />
+                    </RadioButton>
+                    <RadioButton x:Name="HighlightsPane" AutomationProperties.Name="Highlights" ToolTipService.ToolTip="Highlights" Style="{StaticResource PaneButton}" Checked="OnPaneChosen">
+                        <FontIcon Glyph="&#xE7E6;" FontSize="16" />
+                    </RadioButton>
+                </StackPanel>
                 <ListView Grid.Row="1" Visibility="{x:Bind Model.ShowsContents, Mode=OneWay}" x:Name="OutlineList" AutomationProperties.AutomationId="Outline" AutomationProperties.Name="Table of Contents"
                           SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnOutlineClick">
                     <ListView.ItemTemplate>
