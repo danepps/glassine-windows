@@ -98,6 +98,9 @@ To test and time a build, on a PC that nobody is using meanwhile:
 | A window down | Page Down, Space | Page Down, Space |
 | A window up | Page Up, Shift+Space | Page Up, Shift+Space |
 
-To settle: the sidebar key, since Ctrl+Win+S is not an app's to take; and
-whether arrows should move by a page, as on the Mac, or by lines, as most
-Windows readers do.
+The sidebar key is F4, since Ctrl+Win+S is not an app's to take. Arrows move
+by a page, as on the Mac.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
