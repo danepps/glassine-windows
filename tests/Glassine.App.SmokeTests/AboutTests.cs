@@ -43,7 +43,7 @@ public class AboutTests
         // The reader's own log, put back as it was afterwards.
         string log = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Glassine", "errors.log"), handover = Path.Combine(folder, "handover.txt");
         string? before = File.Exists(log) ? File.ReadAllText(log) : null;
-        File.Delete(log);
+        if (before is not null) File.Delete(log); // without the log its folder may not be there either
         try
         {
             using (var app = Open())
@@ -76,8 +76,8 @@ public class AboutTests
         }
         finally
         {
-            if (before is null) File.Delete(log);
-            else File.WriteAllText(log, before);
+            if (before is not null) File.WriteAllText(log, before);
+            else if (File.Exists(log)) File.Delete(log);
         }
     }
 }
