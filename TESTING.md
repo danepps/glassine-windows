@@ -35,6 +35,7 @@ Nothing is installed. To remove Glassine, delete its folder and the one under
 - Password-protected PDFs, to read but not to highlight.
 - Dark mode, dark paper, zoom, and the style and size of Markdown.
 - It opens a document where you left it.
+- When another program saves an open file, Glassine shows the new version.
 
 Open files with Ctrl+O, or drop them on the list of recent documents. The
 [README](README.md#keyboard-shortcuts) has all the keys.
@@ -42,7 +43,6 @@ Open files with Ctrl+O, or drop them on the list of recent documents. The
 ## What is missing
 
 - Printing, and exporting Markdown as a PDF.
-- Seeing that a file has changed on disk. Close its tab and open it again.
 - Images from the web in Markdown. Glassine does not go online for a document.
 - Updates. Download a newer build instead.
 - Opening a file by double-clicking it in File Explorer.
@@ -55,6 +55,7 @@ Open files with Ctrl+O, or drop them on the list of recent documents. The
 - Highlights and notes: save, then open the PDF in another reader.
 - Dark mode.
 - A display with high scaling, or a second display.
+- Editing an open Markdown file in your usual editor and saving it.
 - Closing and opening it again quickly.
 
 ## Reporting
