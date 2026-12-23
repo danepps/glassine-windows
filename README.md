@@ -1,9 +1,9 @@
 # Glassine for Windows
 
 The Windows version of [Glassine](https://github.com/danepps/glassine), a
-reader for PDFs and Markdown. Private until launch. There is no app yet, only
-two C# libraries: one that calls the shared Markdown code, and one with the
-Mac app's rules for pages, links, selections and copied text.
+reader for PDFs and Markdown. It is unfinished and not yet released: there is
+a first app window that opens PDFs and Markdown, over the libraries listed
+below.
 
 The plan: a C# and WinUI 3 app, PDFium for PDFs, an offscreen WebView2 to
 typeset Markdown into pages, and the Markdown pipeline shared with the Mac

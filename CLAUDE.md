@@ -1,7 +1,7 @@
 # Glassine for Windows: notes for agents
 
-This repository is private until launch and will be made public then, so
-treat every commit as if it were already public: no personal contact details,
+This repository is public, and so are its history, workflow logs and uploaded
+artifacts: no personal contact details,
 account or device identifiers, secrets, real document titles or folder paths,
 host names, or other people's details. The rules in the Mac repository's
 `CLAUDE.md` (`danepps/glassine`) apply here unchanged.
