@@ -153,6 +153,10 @@ jobs:
             if ($LASTEXITCODE) { $failed = $true }
           }
           if ($failed) { exit 1 }
+      - name: Check how late launches are treated
+        if: always()
+        timeout-minutes: 5
+        run: '& $env:HARNESS limits artifacts/app/aot/Glassine.exe artifacts/measured'
       - name: Time launches
         if: always()
         timeout-minutes: 20
