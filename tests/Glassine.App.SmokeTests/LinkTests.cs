@@ -206,14 +206,17 @@ public class LinkTests
         app.Press(VirtualKeyShort.LEFT, VirtualKeyShort.ALT);
         app.WaitForMark("Morning");
 
+        app.Settle();
         app.ClickOn("Collapse Morning");
-        Assert.Equal(["Arrivals", "Morning", "Evening", "Boats", "Ferries", "Closing"], app.OutlineTitles());
+        app.WaitForTitles("Arrivals", "Morning", "Evening", "Boats", "Ferries", "Closing");
+        app.Settle();
         app.ClickOn("Collapse Arrivals");
-        Assert.Equal(["Arrivals", "Boats", "Ferries", "Closing"], app.OutlineTitles());
+        app.WaitForTitles("Arrivals", "Boats", "Ferries", "Closing");
         app.WaitForMark("Arrivals"); // what is in sight of where the reader is
         Expect(app, "Page 2 of 9"); // which has not moved
+        app.Settle();
         app.ClickOn("Expand Arrivals");
-        Assert.Equal(["Arrivals", "Morning", "Evening", "Boats", "Ferries", "Closing"], app.OutlineTitles());
+        app.WaitForTitles("Arrivals", "Morning", "Evening", "Boats", "Ferries", "Closing");
 
         // The mark follows the page, and the arrows open, close and move.
         app.ClickPage(300, 400);
@@ -229,9 +232,9 @@ public class LinkTests
         app.WaitForMark("Boats");
         Expect(app, "Page 5 of 9");
         app.Press(VirtualKeyShort.LEFT);
-        Assert.DoesNotContain("Ferries", app.OutlineTitles());
+        app.WaitForTitles("Arrivals", "Morning", "Evening", "Boats", "Closing");
         app.Press(VirtualKeyShort.RIGHT);
-        Assert.Contains("Ferries", app.OutlineTitles());
+        app.WaitForTitles("Arrivals", "Morning", "Evening", "Boats", "Ferries", "Closing");
         app.Quit();
     }
 

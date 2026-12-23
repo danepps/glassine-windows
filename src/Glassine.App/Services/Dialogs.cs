@@ -4,7 +4,6 @@ using Glassine.Viewer;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.System;
 
@@ -39,34 +38,22 @@ internal sealed class Dialogs(FrameworkElement root)
     });
 
     /// <summary>Shows the whole of an address and asks whether to open it. Enter and Escape do not.</summary>
-    public async Task<bool> AskToOpenAsync(string address) => await ShowAsync(ClosedByEnter(new()
+    public async Task<bool> AskToOpenAsync(string address) => await ShowAsync(new()
     {
         Title = LinkWords.Question,
         Content = Address(address, LinkWords.Warning),
         PrimaryButtonText = "Open",
         CloseButtonText = "Cancel",
         DefaultButton = ContentDialogButton.Close,
-    })) == ContentDialogResult.Primary;
+    }) == ContentDialogResult.Primary;
 
-    public Task RefuseAsync(string address, LinkRefusal refusal) => ShowAsync(ClosedByEnter(new()
+    public Task RefuseAsync(string address, LinkRefusal refusal) => ShowAsync(new()
     {
         Title = LinkWords.Refused,
         Content = Address(address, LinkWords.Reason(refusal)),
         CloseButtonText = "OK",
         DefaultButton = ContentDialogButton.Close,
-    }));
-
-    /// <summary>The address can be selected, so it has the keys at first, and it keeps Enter from the default button.</summary>
-    private ContentDialog ClosedByEnter(ContentDialog dialog)
-    {
-        dialog.PreviewKeyDown += (_, e) =>
-        {
-            if (e.Key != VirtualKey.Enter || FocusManager.GetFocusedElement(root.XamlRoot) is Button) return;
-            e.Handled = true;
-            dialog.Hide();
-        };
-        return dialog;
-    }
+    });
 
     private static StackPanel Address(string address, string text)
     {

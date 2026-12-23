@@ -205,7 +205,7 @@ public sealed class AppSession : IDisposable
         Thread.Sleep(1500);
         Keyboard.Type(path);
         Wait.UntilInputIsProcessed();
-        Keyboard.Press(VirtualKeyShort.ENTER);
+        Keyboard.Type(VirtualKeyShort.ENTER);
     }
 
     /// <summary>The words of each line of the list of highlights.</summary>
@@ -344,7 +344,7 @@ public sealed class AppSession : IDisposable
     public void Press(VirtualKeyShort key, params VirtualKeyShort[] with)
     {
         Window.SetForeground();
-        using (Keyboard.Pressing(with)) Keyboard.Press(key);
+        using (Keyboard.Pressing(with)) Keyboard.Type(key); // Press alone never lets go, and a button waits for that
         Wait.UntilInputIsProcessed();
     }
 
@@ -371,7 +371,15 @@ public sealed class AppSession : IDisposable
     private static string TitleOf(AutomationElement item) =>
         item.FindAllDescendants(by => by.ByControlType(ControlType.Text)).Select(text => text.Properties.Name.ValueOrDefault ?? "").LastOrDefault(text => text.Length > 1) ?? "";
 
-    public void ClickOutline(string title) => Click(WaitFor($"'{title}' in the contents", () => OutlineItems().FirstOrDefault(item => TitleOf(item) == title)));
+    /// <summary>Waits first for the rows to stop moving, as they do for a moment after one is closed or opened.</summary>
+    public void ClickOutline(string title)
+    {
+        Settle();
+        Click(WaitFor($"'{title}' in the contents", () => OutlineItems().FirstOrDefault(item => TitleOf(item) == title)));
+    }
+
+    public void WaitForTitles(params string[] titles) =>
+        WaitFor(() => $"the contents to be {string.Join(", ", titles)} (found {string.Join(", ", OutlineTitles())})", () => OutlineTitles().SequenceEqual(titles) ? this : null, TimeSpan.FromSeconds(10));
 
     public void WaitForMark(string title) => WaitFor(() => $"'{title}' to be marked in the contents (found '{OutlineMark()}')", () => OutlineMark() == title ? this : null, TimeSpan.FromSeconds(10));
 
