@@ -85,10 +85,10 @@ jobs:
         run: ./tools/Clear-RunnerDesktop.ps1
       - run: ./tools/Publish-App.ps1 -Variants aot, trimmed -Runtime win-$env:ARCH -Destination artifacts/app
       - name: Smoke tests
-        timeout-minutes: 10
+        timeout-minutes: 25
         env:
           GLASSINE_APP: ${{ github.workspace }}\artifacts\app\aot\Glassine.exe
-        run: dotnet test tests/Glassine.App.SmokeTests -c Release --no-build --filter ListExperiment --logger "console;verbosity=normal"
+        run: dotnet test tests/Glassine.App.SmokeTests -c Release --no-build --filter "ListExperiment|ChangesAHighlight" --logger "console;verbosity=normal"
       - name: Photograph
         if: always()
         timeout-minutes: 10
