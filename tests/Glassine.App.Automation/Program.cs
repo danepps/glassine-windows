@@ -5,6 +5,7 @@ using Glassine.App.Automation;
 using Screen = Glassine.App.Automation.Screen;
 
 // measure <exe> <label> <folder>   times launches
+// limits  <exe> <folder>           checks what measure does with launches that take too long
 // scroll  <exe> <label> <folder>   the scripted scroll, three times
 // shots   <exe> <folder>           photographs of the app at work
 // highlights <exe> <folder>        those of highlights alone
@@ -25,6 +26,7 @@ SamplePdf.Write(sample, 200);
 switch (command)
 {
     case "measure": Measure(args[2]); break;
+    case "limits": return Limits() ? 0 : 1;
     case "scroll": Scroll(args[2]); break;
     case "shots": Shots(); break;
     case "highlights": Highlights(); break;
@@ -45,18 +47,47 @@ void Measure(string label)
     var table = new StringBuilder();
     foreach (var (name, document, settings) in ((string, string?, Dictionary<string, string>)[])
         [("bare window", null, new() { ["BARE_WINDOW"] = "1" }), ("empty app", null, []), ("page 1 of 200", sample, [])])
+        table.Append(Rows(label, name, document, settings, () => Launches.Limit, Launches.Limit,
+            late => Console.WriteLine($"::warning title=A launch left out of the timings::{late.Replace("%", "%25")}")));
+    File.WriteAllText(Path.Combine(folder, $"launch-{label}.md"), Head() + table);
+    Console.WriteLine(Head() + table);
+}
+
+string Head() => "| build | window | launch | seen: window | seen: page | main | app | window | activated | opened | first frame | page shown |\n|---|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|\n";
+
+// The first launch and the cold ones wait for the disk, which on a shared
+// machine can stand still for longer than the limit. Such a launch gets a row
+// that says what it was doing, and no time. A warm one has no such excuse.
+string Rows(string label, string name, string? document, Dictionary<string, string> settings, Func<TimeSpan> diskLimit, TimeSpan warmLimit, Action<string> warn)
+{
+    var rows = new StringBuilder();
+    List<string> late = [];
+    Launches.Launch? FromDisk(string kind)
     {
-        var first = Launches.Time(exe, document, settings);
-        var cold = Enumerable.Range(0, 4).Select(_ => Launches.DropFileCache() ? Launches.Time(exe, document, settings) : null).OfType<Launches.Launch>().ToList();
-        Launches.Time(exe, document, settings); // fills the cache again; not counted
-        var warm = Enumerable.Range(0, 10).Select(_ => Launches.Time(exe, document, settings)).ToList();
-        table.AppendLine($"| {label} | {name} | first | {Row([first])}");
-        if (cold.Count > 0) table.AppendLine($"| {label} | {name} | cold, median of {cold.Count} | {Row(cold)}");
-        table.AppendLine($"| {label} | {name} | warm, median of {warm.Count} | {Row(warm)}");
+        var limit = diskLimit();
+        try { return Launches.Time(exe, document, settings, limit); }
+        catch (Launches.LateException e)
+        {
+            string what = $"{kind}, over {limit.TotalSeconds} s";
+            late.Add($"| {label} | {name} | {what}: {e.State.Replace('|', '/')} | {Row([])}");
+            warn($"{label}, {name}, {what}: {e.State}. {e.Errors.ReplaceLineEndings(" ")}");
+            return null;
+        }
     }
-    string head = "| build | window | launch | seen: window | seen: page | main | app | window | activated | opened | first frame | page shown |\n|---|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|\n";
-    File.WriteAllText(Path.Combine(folder, $"launch-{label}.md"), head + table);
-    Console.WriteLine(head + table);
+    void Add(string kind, List<Launches.Launch> launches)
+    {
+        if (launches.Count > 0) rows.AppendLine($"| {label} | {name} | {kind} | {Row(launches)}");
+        foreach (string row in late) rows.AppendLine(row);
+        late.Clear();
+    }
+
+    Add("first", [.. new[] { FromDisk("first") }.OfType<Launches.Launch>()]);
+    var cold = Enumerable.Range(0, 4).Select(_ => Launches.DropFileCache() ? FromDisk("cold") : null).OfType<Launches.Launch>().ToList();
+    Add($"cold, median of {cold.Count}{(late.Count > 0 ? $", {late.Count} left out" : "")}", cold);
+    Launches.Time(exe, document, settings, Launches.Limit); // fills the cache again; not counted
+    var warm = Enumerable.Range(0, 10).Select(_ => Launches.Time(exe, document, settings, warmLimit)).ToList();
+    Add($"warm, median of {warm.Count}", warm);
+    return rows.ToString();
 
     static string Row(List<Launches.Launch> launches)
     {
@@ -70,6 +101,42 @@ void Measure(string label)
         double[] sorted = [.. times.OfType<double>().Order()];
         return sorted.Length == 0 ? "" : ((sorted[(sorted.Length - 1) / 2] + sorted[sorted.Length / 2]) / 2).ToString("0");
     }
+}
+
+// Whether launches over the limit are treated as they should be. The limit is
+// one that no launch can keep, so that this needs no slow machine.
+bool Limits()
+{
+    using var cloth = new Backcloth(pattern: false);
+    var brief = TimeSpan.FromMilliseconds(50);
+    Dictionary<string, string> bare = new() { ["BARE_WINDOW"] = "1" };
+    bool good = true;
+    void Check(string what, bool holds)
+    {
+        good &= holds;
+        Console.WriteLine($"{(holds ? "ok" : "WRONG")}: {what}");
+    }
+
+    List<string> warnings = [];
+    Queue<TimeSpan> limits = new([brief, brief, Launches.Limit, brief, Launches.Limit]); // the first launch and four cold ones
+    string rows = Rows("check", "bare window", null, bare, limits.Dequeue, Launches.Limit, warnings.Add);
+    Console.WriteLine(Head() + rows);
+    string[] lines = rows.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+    Check("a first launch over the limit has a row", lines.Count(line => line.Contains("| first, over 0.05 s: ")) == 1);
+    Check("cold launches over the limit have a row each", lines.Count(line => line.Contains("| cold, over 0.05 s: ")) == 2);
+    Check("the median says how many it leaves out", lines.Count(line => line.Contains("| cold, median of 2, 2 left out | ")) == 1);
+    Check("each has a warning", warnings.Count == 3);
+    Check("the warm launches are timed after them", lines.Count(line => line.Contains("| warm, median of 10 | ")) == 1);
+
+    bool failed = false;
+    try { Rows("check", "bare window", null, bare, () => Launches.Limit, brief, warnings.Add); }
+    catch (Launches.LateException e)
+    {
+        failed = true;
+        Console.WriteLine(e.Message);
+    }
+    Check("a warm launch over the limit fails", failed);
+    return good;
 }
 
 // Whether every file came to be shown.

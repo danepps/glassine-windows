@@ -26,6 +26,17 @@ public static partial class Launches
 
     public sealed record Launch(double WindowSeen, double? PageSeen, Dictionary<string, double> Marks);
 
+    /// <summary>A launch that was still running at the limit, with no window yet.</summary>
+    /// <param name="state">What it was doing.</param>
+    public sealed class LateException(string state, string errors) : TimeoutException($"The launch never showed a window. Exited: False\n{state}\n{errors}")
+    {
+        public string State => state;
+        public string Errors => errors;
+    }
+
+    /// <summary>How long a launch may take.</summary>
+    public static TimeSpan Limit { get; } = TimeSpan.FromSeconds(25);
+
     /// <summary>Empties Windows' cache of files, so that the next launch reads the disk. Needs an administrator.</summary>
     public static bool DropFileCache()
     {
@@ -54,7 +65,10 @@ public static partial class Launches
         }
     }
 
-    public static Launch Time(string exe, string? document, Dictionary<string, string> settings)
+    /// <summary>Times one launch and ends it.</summary>
+    /// <exception cref="LateException">It has shown no window within the limit. It is ended all the same.</exception>
+    /// <exception cref="TimeoutException">It ended by itself, or showed a window and not its page.</exception>
+    public static Launch Time(string exe, string? document, Dictionary<string, string> settings, TimeSpan limit)
     {
         string timeline = Path.Combine(Path.GetTempPath(), $"glassine-{Guid.NewGuid():N}.json");
         settings = new(settings) { ["TIMELINE"] = timeline };
@@ -66,11 +80,12 @@ public static partial class Launches
             nint handle = 0;
             while (window is null || document is not null && page is null)
             {
-                if (Stopwatch.GetElapsedTime(start) > TimeSpan.FromSeconds(25) || process.HasExited)
+                if (Stopwatch.GetElapsedTime(start) > limit || process.HasExited)
                 {
-                    foreach (string line in WindowsOf(process.Id)) Console.WriteLine($"  its window: {line}");
-                    Console.WriteLine($"  its state: {StateOf(process)}");
-                    throw new TimeoutException($"The launch never showed {(window is null ? "a window" : "its page")}. Exited: {process.HasExited}\n{AppSession.Errors()}");
+                    bool ended = process.HasExited;
+                    string state = string.Join("; ", [StateOf(process), .. WindowsOf(process.Id).Select(line => $"window '{line}'")]);
+                    if (window is null && !ended) throw new LateException(state, AppSession.Errors());
+                    throw new TimeoutException($"The launch never showed {(window is null ? "a window" : "its page")}. Exited: {ended}\n{state}\n{AppSession.Errors()}");
                 }
                 if (handle == 0 && (handle = VisibleWindow(process.Id)) == 0)
                 {
