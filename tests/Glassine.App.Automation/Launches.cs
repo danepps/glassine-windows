@@ -1,0 +1,117 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+
+namespace Glassine.App.Automation;
+
+/// <summary>Times launches from outside and collects the app's own account of each.</summary>
+/// <remarks>
+/// 'seen' is the time from just before the process is created to the first look
+/// at the screen that finds the window, or the coloured band of the page. It
+/// includes everything a person waits for, plus up to one look (a few
+/// milliseconds) of lateness. The app's own marks count from the creation of the
+/// process and stop where XAML hands its frame to the compositor.
+/// </remarks>
+public static partial class Launches
+{
+    [LibraryImport("ntdll")] private static partial int NtSetSystemInformation(int kind, in int command, int length);
+    [LibraryImport("ntdll")] private static partial int RtlAdjustPrivilege(int privilege, byte enable, byte currentThread, out byte was);
+
+    private delegate bool WindowCallback(nint window, nint state);
+    [DllImport("user32")] private static extern bool EnumWindows(WindowCallback callback, nint state);
+    [DllImport("user32")] private static extern bool EnumChildWindows(nint parent, WindowCallback callback, nint state);
+    [DllImport("user32", CharSet = CharSet.Unicode)] private static extern int GetWindowText(nint window, System.Text.StringBuilder text, int length);
+    [LibraryImport("user32")] private static partial uint GetWindowThreadProcessId(nint window, out int process);
+    [LibraryImport("user32")] private static partial int IsWindowVisible(nint window);
+
+    public sealed record Launch(double WindowSeen, double? PageSeen, Dictionary<string, double> Marks);
+
+    /// <summary>Empties Windows' cache of files, so that the next launch reads the disk. Needs an administrator.</summary>
+    public static bool DropFileCache()
+    {
+        const int memoryList = 80, flushModified = 3, purgeStandby = 4, profileSingleProcess = 13;
+        if (RtlAdjustPrivilege(profileSingleProcess, 1, 0, out _) < 0) return false;
+        bool done = true;
+        foreach (int command in (int[])[flushModified, purgeStandby])
+            done &= NtSetSystemInformation(memoryList, command, sizeof(int)) >= 0;
+        Thread.Sleep(1500);
+        return done;
+    }
+
+    public static Launch Time(string exe, string? document, Dictionary<string, string> settings)
+    {
+        string timeline = Path.Combine(Path.GetTempPath(), $"glassine-{Guid.NewGuid():N}.json");
+        settings = new(settings) { ["TIMELINE"] = timeline };
+        long start = Stopwatch.GetTimestamp();
+        using var process = AppSession.Start(exe, document, settings);
+        try
+        {
+            double? window = null, page = null;
+            nint handle = 0;
+            while (window is null || document is not null && page is null)
+            {
+                if (Stopwatch.GetElapsedTime(start) > TimeSpan.FromSeconds(25) || process.HasExited)
+                {
+                    foreach (string line in WindowsOf(process.Id)) Console.WriteLine($"  its window: {line}");
+                    throw new TimeoutException($"The launch never showed {(window is null ? "a window" : "its page")}. Exited: {process.HasExited}\n{AppSession.Errors()}");
+                }
+                if (handle == 0 && (handle = VisibleWindow(process.Id)) == 0)
+                {
+                    Thread.Sleep(1);
+                    continue;
+                }
+                var frame = Screen.FrameOf(handle);
+                if (frame.Height < 100) continue;
+                using var strip = Screen.Capture(new(frame.X + frame.Width / 2 + 40, frame.Y + 4, 1, frame.Height - 8));
+                double now = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                for (int y = 0; y < strip.Height; y += 3)
+                {
+                    var pixel = strip.GetPixel(0, y);
+                    if (window is null && !Screen.Near(pixel, 0xFF00FF, 8)) window = now;
+                    if (page is null && Screen.Near(pixel, SamplePdf.Swatches[0], 6)) page = now;
+                }
+            }
+            string marks = AppSession.WaitForFile(timeline, TimeSpan.FromSeconds(10));
+            return new(window.Value, page, JsonSerializer.Deserialize<Dictionary<string, double>>(marks)!);
+        }
+        finally
+        {
+            if (!process.HasExited) process.Kill();
+            process.WaitForExit();
+        }
+    }
+
+    /// <summary>The words in a process's windows: what a message box from before the app proper says.</summary>
+    private static List<string> WindowsOf(int process)
+    {
+        List<string> lines = [];
+        void Add(nint window)
+        {
+            var text = new System.Text.StringBuilder(1000);
+            GetWindowText(window, text, text.Capacity);
+            if (text.Length > 0) lines.Add(text.ToString().ReplaceLineEndings(" "));
+        }
+        EnumWindows((window, _) =>
+        {
+            GetWindowThreadProcessId(window, out int owner);
+            if (owner != process || IsWindowVisible(window) == 0) return true;
+            Add(window);
+            EnumChildWindows(window, (child, _) => { Add(child); return true; }, 0);
+            return true;
+        }, 0);
+        return lines;
+    }
+
+    private static nint VisibleWindow(int process)
+    {
+        nint found = 0;
+        EnumWindows((window, _) =>
+        {
+            GetWindowThreadProcessId(window, out int owner);
+            if (owner != process || IsWindowVisible(window) == 0) return true;
+            if (Screen.FrameOf(window) is { Width: > 300, Height: > 300 }) found = window;
+            return found == 0;
+        }, 0);
+        return found;
+    }
+}

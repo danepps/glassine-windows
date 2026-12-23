@@ -4,11 +4,13 @@
     <Project Path="src/Glassine.Markdown/Glassine.Markdown.csproj" />
     <Project Path="src/Glassine.Pdf/Glassine.Pdf.csproj" />
     <Project Path="src/Glassine.Typeset/Glassine.Typeset.csproj" />
+    <Project Path="src/Glassine.Viewer/Glassine.Viewer.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Glassine.Core.Tests/Glassine.Core.Tests.csproj" />
     <Project Path="tests/Glassine.Markdown.Tests/Glassine.Markdown.Tests.csproj" />
     <Project Path="tests/Glassine.Pdf.Tests/Glassine.Pdf.Tests.csproj" />
     <Project Path="tests/Glassine.Typeset.Tests/Glassine.Typeset.Tests.csproj" />
+    <Project Path="tests/Glassine.Viewer.Tests/Glassine.Viewer.Tests.csproj" />
   </Folder>
 </Solution>

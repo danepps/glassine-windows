@@ -1,9 +1,11 @@
-using System.Drawing;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text;
 using Glassine.Markdown;
 using Microsoft.Web.WebView2.Core;
+using Windows.Foundation;
+using Windows.Storage.Streams;
 
 namespace Glassine.Typeset;
 
@@ -15,6 +17,11 @@ internal readonly record struct Print(byte[] Pdf, MarkdownLayout Layout);
 /// One hidden WebView2 that loads a page from memory and prints it. Used on
 /// the message loop's thread only. After any exception it is thrown away.
 /// </summary>
+/// <remarks>
+/// On WebView2's WinRT interface. The usual .NET one cannot be used in the app:
+/// it needs COM interop that trimming and Native AOT leave out, and WinUI
+/// brings a native DLL with the same name as its managed one.
+/// </remarks>
 internal sealed class Browser
 {
     private static readonly TimeSpan ExitLimit = TimeSpan.FromSeconds(10);
@@ -35,7 +42,7 @@ internal sealed class Browser
     private Page? page;
     private ulong? ownNavigation;
 
-    private sealed record Page(byte[] Html, PageAddress Address);
+    private sealed record Page(IRandomAccessStream Html, PageAddress Address);
 
     public bool HasFailed => failure.Task.IsCompleted;
 
@@ -51,16 +58,18 @@ internal sealed class Browser
     {
         try
         {
-            var environment = await CoreWebView2Environment.CreateAsync(options.BrowserFolder, options.UserDataFolder,
-                new CoreWebView2EnvironmentOptions(Arguments)
+            var environment = await CoreWebView2Environment.CreateWithOptionsAsync(options.BrowserFolder, options.UserDataFolder,
+                new CoreWebView2EnvironmentOptions
                 {
+                    AdditionalBrowserArguments = Arguments,
                     // Keeps crash dumps, which can hold a document's text, from being sent to Microsoft.
                     IsCustomCrashReportingEnabled = true,
-                }).WaitAsync(options.Timeout);
+                }).AsTask().WaitAsync(options.Timeout);
             var controllerOptions = environment.CreateCoreWebView2ControllerOptions();
             controllerOptions.IsInPrivateModeEnabled = true; // no history, cache or other trace on disk
-            var controller = await environment.CreateCoreWebView2ControllerAsync(hostWindow, controllerOptions)
-                .WaitAsync(options.Timeout);
+            var controller = await environment.CreateCoreWebView2ControllerAsync(
+                CoreWebView2ControllerWindowReference.CreateFromWindowHandle((ulong)hostWindow), controllerOptions)
+                .AsTask().WaitAsync(options.Timeout);
             var browser = new Browser(environment, controller);
             try
             {
@@ -73,7 +82,7 @@ internal sealed class Browser
                 throw;
             }
         }
-        catch (Exception e) when (e is WebView2RuntimeNotFoundException or FileNotFoundException or DirectoryNotFoundException)
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
         {
             throw new TypesetException(TypesetFailure.RuntimeMissing, "The WebView2 runtime was not found.", e);
         }
@@ -144,7 +153,7 @@ internal sealed class Browser
     private void OnRequest(object? sender, CoreWebView2WebResourceRequestedEventArgs e)
     {
         if (page?.Address.IsDocument(e.Request.Uri) == true)
-            e.Response = environment.CreateWebResourceResponse(new MemoryStream(page.Html, writable: false), 200, "OK", "Content-Type: text/html; charset=utf-8");
+            e.Response = environment.CreateWebResourceResponse(page.Html.CloneStream(), 200, "OK", "Content-Type: text/html; charset=utf-8");
         else if (!e.Request.Uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
             e.Response = environment.CreateWebResourceResponse(null, 403, "Refused", "");
     }
@@ -158,7 +167,7 @@ internal sealed class Browser
             // print out afresh, but a measured height is only right at its width.
             // The height is the Mac's too: it is the least a page can measure.
             var width = (int)Math.Round(options.PageWidth * 4 / 3 / options.Scale);
-            controller.Bounds = new Rectangle(0, 0, width, (int)Math.Round(options.PageHeight));
+            controller.Bounds = new Rect(0, 0, width, (int)Math.Round(options.PageHeight));
 
             await LoadAsync(NameUntitled(html), address, cancellation);
             cancellation.ThrowIfCancellationRequested();
@@ -184,7 +193,10 @@ internal sealed class Browser
 
     private async Task LoadAsync(string html, PageAddress address, CancellationToken cancellation)
     {
-        page = new(Encoding.UTF8.GetBytes(html), address);
+        using var content = new InMemoryRandomAccessStream();
+        await content.WriteAsync(Encoding.UTF8.GetBytes(html).AsBuffer());
+        content.Seek(0);
+        page = new(content, address);
         ownNavigation = null;
         loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
         try
@@ -210,7 +222,7 @@ internal sealed class Browser
         string text;
         try
         {
-            text = await OrFailure(view.ExecuteScriptAsync(options.HeightScript));
+            text = await OrFailure(view.ExecuteScriptAsync(options.HeightScript).AsTask());
         }
         catch (Exception e) when (e is COMException or InvalidOperationException or ArgumentException)
         {
@@ -253,10 +265,13 @@ internal sealed class Browser
         // To memory rather than a file, so that no copy of the document is left on disk.
         try
         {
-            using var printed = await OrFailure(view.PrintToPdfStreamAsync(settings));
-            var bytes = new MemoryStream();
-            if (printed is not null) await printed.CopyToAsync(bytes);
-            if (bytes.Length > 0) return bytes.ToArray();
+            using var printed = await OrFailure(view.PrintToPdfStreamAsync(settings).AsTask());
+            if (printed is { Size: > 0 })
+            {
+                var bytes = new byte[printed.Size];
+                await printed.ReadAsync(bytes.AsBuffer(), (uint)bytes.Length, InputStreamOptions.None);
+                return bytes;
+            }
             throw new TypesetException(TypesetFailure.PrintFailed, "The browser could not print the page.");
         }
         catch (Exception e) when (e is COMException or InvalidOperationException or ArgumentException)

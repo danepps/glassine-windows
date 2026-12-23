@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Glassine.Core\Glassine.Core.csproj" />
+    <ProjectReference Include="..\Glassine.Pdf\Glassine.Pdf.csproj" />
+  </ItemGroup>
+
+</Project>
