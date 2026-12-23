@@ -37,4 +37,4 @@ jobs:
       - if: matrix.what == 'cold'
         run: ./tests/Glassine.App.Automation/bin/Release/net11.0-windows/Glassine.App.Automation.exe cold artifacts/app/trimmed/Glassine.exe 900 artifacts/probe
       - if: matrix.what == 'handovers'
-        run: ./tests/Glassine.App.Automation/bin/Release/net11.0-windows/Glassine.App.Automation.exe handovers artifacts/app/aot/Glassine.exe 10 artifacts/probe
+        run: ./tests/Glassine.App.Automation/bin/Release/net11.0-windows/Glassine.App.Automation.exe handovers artifacts/app/aot/Glassine.exe 20 artifacts/probe

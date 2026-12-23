@@ -75,7 +75,7 @@ bool HandOver(int times)
     string first = Path.Combine(folder, "first.pdf"), second = Path.Combine(folder, "second.pdf");
     SamplePdf.Write(first, 3);
     SamplePdf.Write(second, 5);
-    Dictionary<string, string> Settings() => new() { ["SETTINGS"] = Path.Combine(folder, $"{Guid.NewGuid():N}", "settings.json") };
+    Dictionary<string, string> Settings() => new() { ["SETTINGS"] = Path.Combine(folder, $"{Guid.NewGuid():N}", "settings.json"), ["TRACE"] = Path.Combine(folder, $"{Guid.NewGuid():N}.txt") };
     bool good = true;
     void Report(string what, IEnumerable<(Outcome Outcome, double Seconds)> trials)
     {
@@ -111,7 +111,7 @@ void Cold(int times)
             if (clock.Elapsed.TotalSeconds > next)
             {
                 next += next < 25 ? 5 : 25;
-                Console.WriteLine($"cold {time} at {clock.Elapsed.TotalSeconds:0} s: title '{process.MainWindowTitle}', marks {(File.Exists(trace) ? string.Join(' ', File.ReadAllLines(trace)) : "none")}, {Launches.StateOf(process)}");
+                Console.WriteLine($"cold {time} at {clock.Elapsed.TotalSeconds:0} s: {(clock.Elapsed.TotalSeconds > 60 ? AppSession.Errors() : "")} title '{process.MainWindowTitle}', marks {(File.Exists(trace) ? Handovers.Read(trace) : "none")}, {Launches.StateOf(process)}");
             }
             Thread.Sleep(2);
         }

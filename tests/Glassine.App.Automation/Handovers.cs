@@ -47,7 +47,10 @@ public static partial class Handovers
         Until(clock, lead + after);
         using var launch = AppSession.Start(exe, second, settings);
         closing.Join();
-        return Watch(exe, since, second, launch, closed, clock);
+        long asked = Environment.TickCount64 - (long)(clock.Elapsed.TotalMilliseconds - closed);
+        var result = Watch(exe, since, second, launch, closed, clock);
+        if (result.Item1 == Outcome.Lost) Console.WriteLine($"lost: first {app.Id}, second {launch.Id}, asked to close {asked % 100000}, launch ended {(launch.ExitTime - launch.StartTime).TotalMilliseconds:0} ms after its start: {Read(settings["TRACE"])}");
+        return result;
     }
 
     /// <summary>Gives a file to a launch while the app that is running is held still, as one that has stopped answering.</summary>
@@ -129,6 +132,12 @@ public static partial class Handovers
             try { return app.StartTime >= since && string.Equals(app.MainModule?.FileName, Path.GetFullPath(exe), StringComparison.OrdinalIgnoreCase); }
             catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { return false; } // it has ended
         })];
+
+    public static string Read(string path) // temporary
+    {
+        using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        return reader.ReadToEnd().ReplaceLineEndings(" ");
+    }
 
     private static void Until(Stopwatch clock, double milliseconds)
     {
