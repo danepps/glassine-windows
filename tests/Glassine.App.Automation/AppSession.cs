@@ -279,7 +279,7 @@ public sealed class AppSession : IDisposable
         Settle();
         Rectangle Bounds(string name) => TabItems().First(tab => tab.Properties.Name.ValueOrDefault == name).BoundingRectangle;
         Rectangle from = Bounds(title), to = Bounds(over);
-        Drag(new(from.X + from.Width / 3, from.Y + from.Height / 2), new(to.X + (to.X > from.X ? to.Width * 3 / 4 : to.Width / 4), to.Y + to.Height / 2), 20);
+        Drag(new(from.X + from.Width / 3, from.Y + from.Height / 2), new(to.X + (to.X > from.X ? to.Width * 3 / 4 : to.Width / 4), to.Y + to.Height / 2), 20, hold: 500);
         Thread.Sleep(500);
     }
 
@@ -394,17 +394,21 @@ public sealed class AppSession : IDisposable
         Drag(start, end, 10);
     }
 
-    private static void Drag(Point start, Point end, int steps)
+    /// <param name="hold">Milliseconds to stay at the end before letting go. Windows takes a moment to begin moving a thing, and one let go sooner stays where it was.</param>
+    private static void Drag(Point start, Point end, int steps, int hold = 0)
     {
         Thread.Sleep(600);
-        Screen.MovePointer(start);
+        Screen.MovePointer(new Point(start.X - 3, start.Y)); // as in Click
         Thread.Sleep(100);
+        Screen.MovePointer(start);
+        Thread.Sleep(200);
         Mouse.Down();
         for (int step = 1; step <= steps; step++)
         {
             Screen.MovePointer(new Point(start.X + (end.X - start.X) * step / steps, start.Y + (end.Y - start.Y) * step / steps));
             Thread.Sleep(30);
         }
+        Thread.Sleep(hold);
         Mouse.Up();
         Thread.Sleep(150);
     }
