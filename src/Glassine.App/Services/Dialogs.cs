@@ -141,11 +141,11 @@ internal sealed class Dialogs(FrameworkElement root)
         }
     }
 
-    /// <summary>The settings there are so far: the author's name. Kept as it is typed, so there is nothing to confirm.</summary>
-    /// <param name="keep">Is told only of what is typed: opening the settings and closing them decides nothing.</param>
-    public Task ShowSettingsAsync(AnnotationAuthor author, Action<AnnotationAuthor> keep)
+    /// <summary>The settings. Each is kept as it is chosen, and seen at once, so there is nothing to confirm.</summary>
+    /// <param name="change">Is told only of what the reader does: opening the settings and closing them decides nothing.</param>
+    public Task ShowSettingsAsync(AppSettings settings, Action<Func<AppSettings, AppSettings>> change)
     {
-        string last = author.Name ?? "";
+        string last = AnnotationAuthor.FromStored(settings.AnnotationAuthor).Name ?? "";
         var name = new TextBox { Text = last, Header = "Author name:", PlaceholderText = "No name", IsSpellCheckEnabled = false };
         Name(name, "SettingsAuthorName", "Author name");
         name.Loaded += (_, _) => name.SelectAll();
@@ -153,21 +153,64 @@ internal sealed class Dialogs(FrameworkElement root)
         {
             if (name.Text == last) return; // XAML also tells of the text it was given to begin with
             last = name.Text;
-            keep(AnnotationAuthor.FromAnswer(last));
+            change(known => known with { AnnotationAuthor = AnnotationAuthor.FromAnswer(last).Stored });
         };
-        return ShowAsync(new()
+
+        var dialog = new ContentDialog { Title = "Settings", CloseButtonText = "Close" };
+        var invert = new CheckBox { Content = "Invert page colors in dark mode", IsChecked = settings.InvertsPages };
+        Name(invert, "SettingsInvert", "Invert page colors in dark mode");
+        var paper = Choice("SettingsDarkPaper", "Dark paper:", ["Black", "Charcoal", "Gray"], (int)settings.ChosenPaper, index => Change(known => known.With((DarkPaper)index)));
+        paper.IsEnabled = settings.InvertsPages;
+        invert.Click += (_, _) =>
         {
-            Title = "Settings",
+            bool inverts = paper.IsEnabled = invert.IsChecked == true;
+            Change(known => known with { InvertInDarkMode = inverts });
+        };
+        var look = settings.Markdown;
+        dialog.Content = new ScrollViewer
+        {
             Content = new StackPanel
             {
-                Spacing = 6, Width = 400,
-                Children = { name, new TextBlock { Text = AuthorQuestion.SettingCaption, TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7 } },
+                Spacing = 12, Width = 400, Padding = new(0, 0, 16, 0),
+                Children =
+                {
+                    new StackPanel
+                    {
+                        Spacing = 6,
+                        Children = { name, new TextBlock { Text = AuthorQuestion.SettingCaption, TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7 } },
+                    },
+                    Choice("SettingsAppearance", "Appearance:", ["System", "Light", "Dark"], (int)settings.ChosenAppearance, index => Change(known => known.With((Appearance)index))),
+                    invert, paper,
+                    Choice("SettingsMarkdownStyle", "Markdown style:", [.. MarkdownLook.Styles.Select(style => style.Title)], MarkdownLook.Styles.Index().First(style => style.Item.Id == look.Style).Index,
+                        index => Typeset(known => known with { Style = MarkdownLook.Styles[index].Id })),
+                    Choice("SettingsMarkdownSize", "Markdown text size:", [.. MarkdownLook.Sizes.Select(size => $"{size} pt")], MarkdownLook.Sizes.Index().First(size => size.Item == look.Size).Index,
+                        index => Typeset(known => known with { Size = MarkdownLook.Sizes[index] })),
+                    Choice("SettingsMarkdownLayout", "Markdown layout:", ["Pages", "Continuous"], look.IsContinuous ? 1 : 0, index => Typeset(known => known with { IsContinuous = index == 1 })),
+                },
             },
-            CloseButtonText = "Close",
-        });
+        };
+        return ShowAsync(dialog);
+
+        void Change(Func<AppSettings, AppSettings> how)
+        {
+            change(how);
+            dialog.RequestedTheme = root.RequestedTheme; // it is not under the root, which has just been told
+        }
+
+        void Typeset(Func<MarkdownLook, MarkdownLook> how) => change(known => known.With(how(known.Markdown)));
     }
 
-    private static void Name(TextBox box, string id, string name)
+    private static ComboBox Choice(string id, string header, string[] names, int chosen, Action<int> choose)
+    {
+        var box = new ComboBox { Header = header, HorizontalAlignment = HorizontalAlignment.Stretch };
+        foreach (string item in names) box.Items.Add(item);
+        box.SelectedIndex = chosen;
+        Name(box, id, header.TrimEnd(':'));
+        box.SelectionChanged += (_, _) => choose(box.SelectedIndex);
+        return box;
+    }
+
+    private static void Name(Control box, string id, string name)
     {
         AutomationProperties.SetAutomationId(box, id);
         AutomationProperties.SetName(box, name);

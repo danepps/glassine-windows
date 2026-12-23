@@ -11,6 +11,26 @@ public sealed record AppSettings
     /// <summary><see cref="Core.AnnotationAuthor.Stored"/>: absent until the reader has been asked, and empty for no name.</summary>
     public string? AnnotationAuthor { get; init; }
 
+    // Kept as words and not as the Mac's numbers. One that is absent, or that this version does not know, means the Mac's default.
+
+    /// <summary><c>light</c>, <c>dark</c>, or to follow Windows.</summary>
+    public string? Appearance { get; init; }
+
+    /// <summary>Whether pages are turned dark while the app is; so unless it says no.</summary>
+    public bool? InvertInDarkMode { get; init; }
+
+    /// <summary><c>black</c>, <c>charcoal</c> or <c>gray</c>.</summary>
+    public string? DarkPaper { get; init; }
+
+    /// <summary>A built-in style's id.</summary>
+    public string? MarkdownStyle { get; init; }
+
+    /// <summary>In points.</summary>
+    public int? MarkdownFontSize { get; init; }
+
+    /// <summary><c>pages</c> or <c>continuous</c>.</summary>
+    public string? MarkdownLayout { get; init; }
+
     /// <summary>What another version of the app has written, to be kept.</summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Others { get; init; }
@@ -22,14 +42,17 @@ public sealed record AppSettings
 internal sealed partial class SettingsJson : JsonSerializerContext;
 
 /// <summary>
-/// The settings, in a small JSON file. Every open document is a process of its
-/// own, so the file is looked at again whenever another has written it.
+/// The settings, in a small JSON file. It is looked at again whenever another
+/// program has written it.
 /// </summary>
 /// <param name="path">Need not exist, nor its folder.</param>
 public sealed class SettingsStore(string path)
 {
     private AppSettings current = new();
     private FileStamp? read;
+
+    /// <summary>A setting has been changed here, and holds from now on.</summary>
+    public event Action? Changed;
 
     public AppSettings Current
     {
@@ -58,6 +81,13 @@ public sealed class SettingsStore(string path)
         var changed = change(Current);
         if (changed == current) return true;
         current = changed;
+        bool isKept = Write();
+        Changed?.Invoke();
+        return isKept;
+    }
+
+    private bool Write()
+    {
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);

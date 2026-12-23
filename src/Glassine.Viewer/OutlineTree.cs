@@ -127,13 +127,15 @@ public sealed class OutlineTree
     /// </summary>
     /// <param name="top">Points from the top of the page.</param>
     /// <returns>Its index in <see cref="Visible"/>, or -1 above the first.</returns>
-    public int IndexAt(int page, double top)
+    public int IndexAt(int page, double top) => IndexAt(Visible.Select(entry => entry.Row), page, top);
+
+    internal static int IndexAt(IEnumerable<OutlineRow> rows, int page, double top)
     {
         int best = -1;
         (int Page, double Top) latest = (-1, 0);
-        for (int index = 0; index < Visible.Count; index++)
+        foreach (var (index, row) in rows.Index())
         {
-            if (Visible[index].Row is not { Page: { } onPage } row) continue;
+            if (row.Page is not { } onPage) continue;
             var start = (onPage, row.Top ?? 0);
             if (start.CompareTo((page, top)) > 0 || start.CompareTo(latest) < 0) continue;
             (best, latest) = (index, start);

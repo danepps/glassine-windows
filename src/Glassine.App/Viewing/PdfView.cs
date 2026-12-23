@@ -52,7 +52,9 @@ internal sealed partial class PdfView : UserControl
     private (PageLayout Layout, double X, double Y)? placed; // what PlaceChanged last told of
     private (double X, double Y)? pending; // asked of the scroller and not yet done
     private double zoom = 1;
-    private bool fitsWidth = true, refreshQueued, announced;
+    private bool fitsWidth = true, refreshQueued, announced, isAsleep;
+    private ReadingPosition? start; // where the document is to open
+    private XamlRoot? display;
     private int page = -1;
     private long drawingTicks;
     private int tilesDrawn;
@@ -89,11 +91,10 @@ internal sealed partial class PdfView : UserControl
             // The first document can be shown before this, when nothing takes the
             // focus. But a reader who is quick with Ctrl+F is in the find field.
             if (FocusManager.GetFocusedElement(XamlRoot) is not TextBox) Focus(FocusState.Programmatic);
-            XamlRoot.Changed += (_, _) =>
-            {
-                if (layout is not null && layout.Scale != PixelsPerPoint) Arrange(Anchor(0, 0), 0, 0);
-            };
+            display = XamlRoot;
+            display.Changed += OnDisplayChanged;
         };
+        Unloaded += (_, _) => display?.Changed -= OnDisplayChanged; // the window outlives its tabs
     }
 
     /// <summary>The page the reader is on has changed; from 0.</summary>
@@ -137,8 +138,14 @@ internal sealed partial class PdfView : UserControl
         }
     }
 
-    /// <summary>Shows a document from its top, fitted to the window's width. The view closes the one before.</summary>
-    public void Show(ViewerDocument shown)
+    private void OnDisplayChanged(XamlRoot sender, XamlRootChangedEventArgs e)
+    {
+        if (layout is not null && layout.Scale != PixelsPerPoint) Arrange(Anchor(0, 0), 0, 0);
+    }
+
+    /// <summary>Shows a document. The view closes the one before.</summary>
+    /// <param name="at">Where to open it; from its top, fitted to the window's width, when that is null or the page is not there.</param>
+    public void Show(ViewerDocument shown, ReadingPosition? at = null)
     {
         Close();
         document = shown;
@@ -155,14 +162,15 @@ internal sealed partial class PdfView : UserControl
             int drawn = revision;
             if (!DispatcherQueue.TryEnqueue(() => Accept(from, key, pixels, drawn))) from.Return(key, pixels);
         });
-        fitsWidth = true;
+        start = at?.Page < shown.PageSizes.Count ? at : null;
+        fitsWidth = start?.Zoom is null;
+        zoom = ZoomLevels.Clamp(start?.Zoom ?? 1);
         announced = false;
         page = -1;
         history.Clear();
         HistoryChanged?.Invoke(history);
         SetSelectable(shown);
         Arrange(default, 0, 0);
-        Focus(FocusState.Programmatic);
     }
 
     /// <summary>Closes the document. Waits for a tile that is being drawn, which takes a few milliseconds.</summary>
@@ -247,6 +255,24 @@ internal sealed partial class PdfView : UserControl
     public (int Page, double Top)? Place =>
         layout?.PlaceAt(Window.Y) is var (at, top) ? (at, top + Density / layout.Scale) : null;
 
+    /// <summary>The place at the top left of the window and the zoom, to come back to another time. Null until the document has been laid out.</summary>
+    public ReadingPosition? Position =>
+        layout?.SpotAt(Window) is var (at, top, left) ? new(at, top, left, fitsWidth ? null : zoom) : null;
+
+    /// <summary>The view is out of sight. It keeps no more than what was in the window, to have that at once when it is back.</summary>
+    public void Rest()
+    {
+        isAsleep = true;
+        queue?.Want([]);
+        cache.Trim(onScreen.Contains);
+    }
+
+    public void Wake()
+    {
+        isAsleep = false;
+        Refresh();
+    }
+
     /// <summary>In device-independent pixels from the top of the document.</summary>
     public void ScrollToTop(double top) => ScrollTo(Offset.X, top);
 
@@ -289,7 +315,11 @@ internal sealed partial class PdfView : UserControl
         surface.Resize(layout.Width / Density, layout.Height / Density);
         scroller.UpdateLayout(); // or the scroller refuses offsets past the old size
         ZoomChanged?.Invoke(zoom);
-        if (first) ScrollTo(0, 0);
+        if (first)
+        {
+            var (atX, atY) = start is { } place ? layout.PointAt(place.Page, place.Top, place.Left) : default;
+            ScrollTo(atX / Density, atY / Density);
+        }
         else
         {
             var (atX, atY) = layout.PointAt(keep);
@@ -301,7 +331,7 @@ internal sealed partial class PdfView : UserControl
     private void Refresh()
     {
         refreshQueued = false;
-        if (layout is null || document is null || queue is null) return;
+        if (layout is null || document is null || queue is null || isAsleep) return;
         long start = Stopwatch.GetTimestamp();
         var window = Window;
         plan = TilePlan.Make(layout, window, window.Height / 2, Paper, lastWhole, cache.Contains);

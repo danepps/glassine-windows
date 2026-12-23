@@ -221,6 +221,24 @@ public class FindTests
     }
 
     [Fact]
+    public void ADocumentTypesetAgainIsSearchedAgainWithoutMovingTheReader()
+    {
+        using var desk = new Desk("almanac.pdf");
+        desk.Find.Search("ferry");
+        desk.Finish();
+        desk.Shown.Clear();
+        desk.Find.SetDocument(desk.Document, again: true);
+        desk.Finish();
+        Assert.Equal("Match 1 of 3", desk.Find.Count);
+        Assert.Empty(desk.Shown);
+        desk.Find.Step(1, "ferry");
+        Assert.Equal([1], desk.Shown);
+        desk.Find.Search("tide");
+        desk.Finish();
+        Assert.Equal(0, desk.Shown[^1]); // a new search goes to its first again
+    }
+
+    [Fact]
     public void TheSidebarFollowsTheFinding()
     {
         using var document = Fixture.Open("almanac.pdf");

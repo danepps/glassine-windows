@@ -83,6 +83,7 @@ public sealed class FindSession(Action<Action> post) : INotifyPropertyChanged
 
     private PdfDocument? document;
     private CancellationTokenSource? running;
+    private bool stays; // the first match is not to be gone to
     private readonly Dictionary<int, (int First, int Count)> byPage = [];
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -130,10 +131,12 @@ public sealed class FindSession(Action<Action> post) : INotifyPropertyChanged
     }
 
     /// <summary>Changes the document searched, and ends any search of the one before.</summary>
-    public void SetDocument(PdfDocument? searched)
+    /// <param name="again">It is the same document typeset anew: what was searched for is searched for again, and the reader stays where they are.</param>
+    public void SetDocument(PdfDocument? searched, bool again = false)
     {
         document = searched;
-        Start("");
+        Start(again ? Query : "");
+        stays = again;
     }
 
     /// <summary>Searches for what the find field holds, unless that is what was last searched for.</summary>
@@ -151,6 +154,7 @@ public sealed class FindSession(Action<Action> post) : INotifyPropertyChanged
     {
         running?.Cancel();
         running = null;
+        stays = false;
         Hits.Clear();
         byPage.Clear();
         Index = 0;
@@ -252,7 +256,7 @@ public sealed class FindSession(Action<Action> post) : INotifyPropertyChanged
             byPage[page] = byPage.TryGetValue(page, out var run) ? run with { Count = run.Count + 1 } : (hit.Index, 1);
             Hits.Add(hit);
         }
-        if (first)
+        if (first && !stays)
         {
             Show(0);
             return;

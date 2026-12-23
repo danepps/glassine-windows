@@ -12,7 +12,7 @@ using Windows.System;
 namespace Glassine.App;
 
 /// <summary>Getting about: links, the contents, back and forward, and going to a page.</summary>
-public sealed partial class MainWindow
+public sealed partial class ReaderView
 {
     private PageField? pageField;
     private bool leading; // an entry of the contents was chosen, and the page is on its way there
@@ -30,13 +30,6 @@ public sealed partial class MainWindow
         };
         Pages.HistoryChanged += Model.OfferHistory;
         Pages.PlaceChanged += FollowPlace;
-        // The mouse's own two buttons, over any part of the window.
-        Root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
-        {
-            var buttons = e.GetCurrentPoint(Root).Properties;
-            if (buttons.IsXButton1Pressed) Pages.GoBack();
-            else if (buttons.IsXButton2Pressed) Pages.GoForward();
-        }), handledEventsToo: true);
     }
 
     // Links
@@ -44,7 +37,7 @@ public sealed partial class MainWindow
     /// <summary>Every link that leads out of the document ends here, whatever kind it is and however it was chosen.</summary>
     private async void Follow(string address)
     {
-        if (Pages.Document is not { } document || dialogs.IsOpen) return;
+        if (Pages.Document is not { } document || Dialogs.IsOpen) return;
         var decision = LinkPolicy.Decide(address, document.Path);
         switch (decision.Action)
         {
@@ -52,18 +45,18 @@ public sealed partial class MainWindow
                 await OpenAsync(uri);
                 break;
             case LinkAction.Confirm when decision.ToLaunch() is { } uri:
-                bool yes = await dialogs.AskToOpenAsync(uri.AbsoluteUri);
+                bool yes = await Dialogs.AskToOpenAsync(uri.AbsoluteUri);
                 Pages.Focus(FocusState.Programmatic);
                 if (yes) await OpenAsync(uri);
                 break;
             case LinkAction.OpenInGlassine:
-                Show(opener.Start(Path.GetFullPath(decision.Target!)));
+                window.Open(decision.Target!);
                 break;
             case LinkAction.RevealInExplorer:
                 await RevealAsync(Path.GetFullPath(decision.Target!));
                 break;
             case LinkAction.Refuse:
-                await dialogs.RefuseAsync(address, decision.Refusal);
+                await Dialogs.RefuseAsync(address, decision.Refusal);
                 Pages.Focus(FocusState.Programmatic);
                 break;
         }
@@ -81,7 +74,7 @@ public sealed partial class MainWindow
 
     private async Task SayNotOpened(string heading, string text)
     {
-        await dialogs.AskAsync(heading, text, null, null, "OK");
+        await Dialogs.AskAsync(heading, text, null, null, "OK");
         Pages.Focus(FocusState.Programmatic);
     }
 
@@ -161,14 +154,9 @@ public sealed partial class MainWindow
 
     // Pages
 
-    private void GoToPreviousPage() => Pages.Go(ScrollCommand.PreviousPage);
-    private void GoToNextPage() => Pages.Go(ScrollCommand.NextPage);
-    private void GoToFirstPage() => Pages.Go(ScrollCommand.FirstPage);
-    private void GoToLastPage() => Pages.Go(ScrollCommand.LastPage);
-
     private void OnReadoutTapped(object sender, TappedRoutedEventArgs e) => ChoosePage();
 
-    private void ChoosePage()
+    internal void ChoosePage()
     {
         if (Pages.Document is not { } document || Model.IsChoosingPage) return;
         pageField = new(document, Model.Page);
