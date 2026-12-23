@@ -31,7 +31,7 @@ public sealed partial class MainWindow
     {
         dialogs = new(Root);
         SettingsItem.KeyboardAccelerators.Add(new() { Key = (VirtualKey)188, Modifiers = VirtualKeyModifiers.Control }); // the comma, which has no name
-        foreach (var color in HighlightColor.All) HighlightInMenu.Items.Add(ColorItem(color, () => HighlightSelection(color.Color)));
+        foreach (var color in HighlightColor.All) HighlightInMenu.Items.Add(ColorItem(color, () => HighlightIn(color.Color)));
 
         savingSoon.Tick += (_, _) => Save();
         Pages.MenuAsked += OpenPageMenu;
@@ -136,9 +136,9 @@ public sealed partial class MainWindow
 
     // Making and changing
 
-    private void HighlightSelection() => HighlightSelection(HighlightColor.Yellow.Color);
+    private void HighlightSelection() => HighlightIn(HighlightColor.Yellow.Color);
 
-    private void HighlightSelection(PdfColor color) => Try(document =>
+    private void HighlightIn(PdfColor color) => Try(document =>
     {
         if (Pages.Selection is not { } selection) return;
         toSelect = null;
@@ -194,7 +194,7 @@ public sealed partial class MainWindow
         else
         {
             var colors = new MenuFlyoutSubItem { Text = "Highlight", IsEnabled = Model.CanHighlight };
-            foreach (var color in HighlightColor.All) colors.Items.Add(ColorItem(color, () => HighlightSelection(color.Color)));
+            foreach (var color in HighlightColor.All) colors.Items.Add(ColorItem(color, () => HighlightIn(color.Color)));
             menu.Items.Add(colors);
         }
         menu.Items.Add(new MenuFlyoutSeparator());
