@@ -43,6 +43,7 @@ internal sealed class Dialogs(FrameworkElement root)
     {
         var name = new TextBox { Text = AccountName.Suggested(), PlaceholderText = "Name", IsSpellCheckEnabled = false };
         Name(name, "AuthorName", "Author name");
+        name.Loaded += (_, _) => name.SelectAll();
         var dialog = new ContentDialog
         {
             Title = AuthorQuestion.Heading,
@@ -118,6 +119,7 @@ internal sealed class Dialogs(FrameworkElement root)
         string last = author.Name ?? "";
         var name = new TextBox { Text = last, Header = "Author name:", PlaceholderText = "No name", IsSpellCheckEnabled = false };
         Name(name, "SettingsAuthorName", "Author name");
+        name.Loaded += (_, _) => name.SelectAll();
         name.TextChanged += (_, _) =>
         {
             if (name.Text == last) return; // XAML also tells of the text it was given to begin with

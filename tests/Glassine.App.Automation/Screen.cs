@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 
@@ -59,6 +60,39 @@ public static partial class Screen
     {
         var info = new CursorInfo { Size = Marshal.SizeOf<CursorInfo>() };
         return GetCursorInfo(ref info) && info.Cursor == LoadCursor(0, 32513);
+    }
+
+    [LibraryImport("user32")] private static partial nint GetForegroundWindow();
+    [LibraryImport("user32")] private static partial uint GetWindowThreadProcessId(nint window, out int process);
+    [LibraryImport("ntdll")] private static partial int NtQueryInformationProcess(nint process, int what, [Out] nint[] basic, int size, out int written);
+
+    /// <summary>Which program has the window in front, and what started it; and the same of wsl.exe, which opens windows of its own on GitHub's machines.</summary>
+    public static string InFront()
+    {
+        GetWindowThreadProcessId(GetForegroundWindow(), out int front);
+        return string.Join("; ", Process.GetProcessesByName("wsl").Select(process => process.Id).Prepend(front).Select(Lineage));
+
+        static string Lineage(int id)
+        {
+            List<string> names = [];
+            try
+            {
+                for (; id > 4 && names.Count < 5; id = Parent(id))
+                    using (var process = Process.GetProcessById(id)) names.Add(process.ProcessName);
+            }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                names.Add("one that has gone or is not to be seen");
+            }
+            return names.Count == 0 ? "nothing" : string.Join(", from ", names);
+        }
+
+        static int Parent(int id)
+        {
+            using var process = Process.GetProcessById(id);
+            nint[] basic = new nint[6];
+            return NtQueryInformationProcess(process.Handle, 0, basic, basic.Length * nint.Size, out _) == 0 ? (int)basic[5] : 0;
+        }
     }
 
     public static bool Near(Color a, uint rgb, int tolerance) =>

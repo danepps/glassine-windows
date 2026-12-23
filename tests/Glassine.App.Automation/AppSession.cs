@@ -65,7 +65,7 @@ public sealed class AppSession : IDisposable
             if (look() is { } found) return found;
             Thread.Sleep(50);
         }
-        throw new TimeoutException($"Waited too long for {what()}.\n{Errors()}");
+        throw new TimeoutException($"Waited too long for {what()}. In front: {Screen.InFront()}.\n{Errors()}");
     }
 
     /// <summary>Waits for a file the app writes. It can exist and still be held, by the app or by a virus scanner.</summary>

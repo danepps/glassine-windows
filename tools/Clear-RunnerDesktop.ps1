@@ -5,7 +5,8 @@ Readies the desktop of GitHub's Windows 11 machine for the tests that drive the 
 .DESCRIPTION
 Windows opens there with its first-run privacy page over the whole screen,
 which takes every key and click. This closes it and makes the screen
-1920 x 1080. For a machine that is thrown away; do not run it on a PC.
+1920 x 1080. Something there also starts wsl.exe from time to time, which opens
+a terminal over the app to ask for an update, so this updates it. For a machine that is thrown away; do not run it on a PC.
 #>
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'This is for GitHub''s machines only.' }
@@ -25,6 +26,13 @@ $mode = [byte[]]::new(220) # a DEVMODEW: its size, which fields are set, width, 
 [BitConverter]::GetBytes(1080).CopyTo($mode, 176)
 $result = $user32::ChangeDisplaySettingsW($mode, 0)
 if ($result) { throw "The screen size could not be set: $result" }
+
+$env:WSL_UTF8 = 1
+wsl.exe --update --web-download
+"Updating WSL ended with $LASTEXITCODE"
+$global:LASTEXITCODE = 0
+'What might start it:'
+Get-ScheduledTask | Where-Object { "$($_.Actions.Execute) $($_.Actions.Arguments)" -match 'wsl|bash' } | Format-Table TaskPath, TaskName, State
 
 Start-Sleep 3
 'Windows still open:'
