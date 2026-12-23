@@ -7,6 +7,7 @@ using Screen = Glassine.App.Automation.Screen;
 // measure <exe> <label> <folder>   times launches
 // scroll  <exe> <label> <folder>   the scripted scroll, three times
 // shots   <exe> <folder>           photographs of the app at work
+// highlights <exe> <folder>        those of highlights alone
 // memo    <exe> <folder>           the Markdown ones alone
 // backdrops <exe> <folder>         photographs of it over a patterned background
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
@@ -21,6 +22,7 @@ switch (command)
     case "measure": Measure(args[2]); break;
     case "scroll": Scroll(args[2]); break;
     case "shots": Shots(); break;
+    case "highlights": Highlights(); break;
     case "memo": Memo(); break;
     case "backdrops": Backdrops(); break;
     default: throw new ArgumentException(command);
@@ -119,7 +121,65 @@ void Shots()
         Console.WriteLine($"exit code {app.Quit()}");
     });
     Marks();
+    Highlights();
     Memo();
+}
+
+// Highlights, and the dialogs that go with them. No name of the machine's is to be in a picture.
+void Highlights()
+{
+    string few = Path.Combine(Path.GetTempPath(), "sample-notes.pdf");
+    SamplePdf.Write(few, 3);
+    Try("highlights", () =>
+    {
+        using var app = new AppSession(exe, few);
+        app.WaitForText("PageReadout", text => text == "Page 1 of 3", "page 1");
+        app.Settle();
+        var (x, y) = SamplePdf.LineStart(2);
+        app.DragPage((x + 60, y), (x + 250, y + 42));
+        app.Press(VirtualKeyShort.KEY_H, VirtualKeyShort.CONTROL, VirtualKeyShort.SHIFT);
+        app.Named("Add My Name");
+        app.Fill("AuthorName", "Test Reader");
+        Save(app, "20-author-question");
+        app.Answer("Add My Name");
+        Save(app, "21-highlight");
+        foreach (var (line, color) in ((int, string)[])[(8, "Green"), (10, "Blue"), (12, "Pink")])
+        {
+            app.ClickPage(x + 8, SamplePdf.LineStart(line).Y, times: 3);
+            app.OpenPageMenu(x + 8, SamplePdf.LineStart(line).Y);
+            if (line == 8) Save(app, "22-menu-of-a-selection");
+            app.Pick("Highlight");
+            if (line == 8) Save(app, "23-colours");
+            app.Pick(color);
+        }
+        app.OpenPageMenu(x + 8, SamplePdf.LineStart(10).Y);
+        Save(app, "24-menu-of-a-highlight");
+        app.Pick("Add Note\u2026");
+        app.Fill("HighlightNote", "Ask which wharf this was.");
+        Save(app, "25-note");
+        app.Answer("Done");
+        app.ShowHighlights();
+        app.HighlightRows();
+        app.ClickOn("Note: Ask which wharf this was.");
+        Save(app, "26-list");
+        foreach (string paper in (string[])["Black Paper", "Charcoal Paper", "Gray Paper"])
+        {
+            app.Choose("ViewMenu", paper);
+            Save(app, "27-highlights-" + paper.ToLowerInvariant().Replace(' ', '-'));
+        }
+        app.Choose("ViewMenu", "Original Colors");
+        for (int step = 0; step < 3; step++) app.Press(VirtualKeyShort.OEM_PLUS, VirtualKeyShort.CONTROL);
+        Save(app, "28-highlights-zoomed");
+        app.Choose("EditMenu", "Remove Author Names from Annotations\u2026");
+        app.Named("Remove Names");
+        Save(app, "29-remove-names");
+        app.Answer("Cancel");
+        app.Press(VirtualKeyShort.OEM_COMMA, VirtualKeyShort.CONTROL);
+        AppSession.WaitFor("the setting", () => app.Find("SettingsAuthorName"));
+        Save(app, "30-settings");
+        app.Answer("Close");
+        Console.WriteLine($"exit code {app.Quit()}");
+    });
 }
 
 // Selected and found text, at several zooms and on dark paper.

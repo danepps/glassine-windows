@@ -6,7 +6,7 @@
     xmlns:model="using:Glassine.Viewer"
     xmlns:viewing="using:Glassine.App.Viewing">
 
-    <Grid x:Name="Root" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
+    <Grid x:Name="Root" PreviewKeyDown="OnKey" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -26,16 +26,41 @@
                             <KeyboardAccelerator Modifiers="Control" Key="O" />
                         </MenuFlyoutItem.KeyboardAccelerators>
                     </MenuFlyoutItem>
-                    <MenuFlyoutItem Text="Close" Click="{x:Bind Close}">
+                    <MenuFlyoutItem Text="Close" Click="{x:Bind CloseWindow}">
                         <MenuFlyoutItem.KeyboardAccelerators>
                             <KeyboardAccelerator Modifiers="Control" Key="W" />
                         </MenuFlyoutItem.KeyboardAccelerators>
                     </MenuFlyoutItem>
+                    <MenuFlyoutItem Text="Save" IsEnabled="{x:Bind Model.CanSave, Mode=OneWay}" Click="{x:Bind Save}">
+                        <MenuFlyoutItem.KeyboardAccelerators>
+                            <KeyboardAccelerator Modifiers="Control" Key="S" />
+                        </MenuFlyoutItem.KeyboardAccelerators>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutItem Text="Save As…" IsEnabled="{x:Bind Model.CanSave, Mode=OneWay}" Click="{x:Bind SaveAs}">
+                        <MenuFlyoutItem.KeyboardAccelerators>
+                            <KeyboardAccelerator Modifiers="Control,Shift" Key="S" />
+                        </MenuFlyoutItem.KeyboardAccelerators>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutSeparator />
+                    <MenuFlyoutItem Text="Export Highlights as Markdown…" Loaded="OnWholeItemLoaded" IsEnabled="{x:Bind Model.CanExportHighlights, Mode=OneWay}" Click="{x:Bind ExportHighlights}" />
+                    <MenuFlyoutSeparator />
+                    <MenuFlyoutItem x:Name="SettingsItem" Text="Settings…" Click="{x:Bind ShowSettings}" KeyboardAcceleratorTextOverride="Ctrl+," />
                 </MenuBarItem>
                 <MenuBarItem Title="Edit" AutomationProperties.AutomationId="EditMenu">
-                    <!-- The page takes the keys of these two itself, so that in the find field they are the field's. -->
+                    <!-- Undo and Redo have their keys from OnKey, and the page takes the next two's itself: in the find field all of them are the field's. -->
+                    <MenuFlyoutItem Text="{x:Bind Model.UndoText, Mode=OneWay}" IsEnabled="{x:Bind Model.CanUndo, Mode=OneWay}" Click="{x:Bind Undo}" KeyboardAcceleratorTextOverride="Ctrl+Z" />
+                    <MenuFlyoutItem Text="{x:Bind Model.RedoText, Mode=OneWay}" IsEnabled="{x:Bind Model.CanRedo, Mode=OneWay}" Click="{x:Bind Redo}" KeyboardAcceleratorTextOverride="Ctrl+Y" />
+                    <MenuFlyoutSeparator />
                     <MenuFlyoutItem x:Name="CopyItem" Text="Copy" IsEnabled="False" Click="{x:Bind Copy}" KeyboardAcceleratorTextOverride="Ctrl+C" />
                     <MenuFlyoutItem Text="Select All" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" Click="{x:Bind Pages.SelectAll}" KeyboardAcceleratorTextOverride="Ctrl+A" />
+                    <MenuFlyoutSeparator />
+                    <MenuFlyoutItem Text="Highlight" IsEnabled="{x:Bind Model.CanHighlight, Mode=OneWay}" Click="{x:Bind HighlightSelection}">
+                        <MenuFlyoutItem.KeyboardAccelerators>
+                            <KeyboardAccelerator Modifiers="Control,Shift" Key="H" />
+                        </MenuFlyoutItem.KeyboardAccelerators>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutSubItem x:Name="HighlightInMenu" Text="Highlight in" IsEnabled="{x:Bind Model.CanHighlight, Mode=OneWay}" />
+                    <MenuFlyoutItem Text="Remove Author Names from Annotations…" Loaded="OnWholeItemLoaded" IsEnabled="{x:Bind Model.CanRemoveAuthors, Mode=OneWay}" Click="{x:Bind RemoveAuthorNames}" />
                     <MenuFlyoutSeparator />
                     <MenuFlyoutItem Text="Find…" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" Click="{x:Bind OpenFind}">
                         <MenuFlyoutItem.KeyboardAccelerators>
@@ -59,6 +84,7 @@
                             <KeyboardAccelerator Key="F4" />
                         </ToggleMenuFlyoutItem.KeyboardAccelerators>
                     </ToggleMenuFlyoutItem>
+                    <MenuFlyoutItem Text="Highlights" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" Click="{x:Bind ShowHighlights}" />
                     <MenuFlyoutSeparator />
                     <MenuFlyoutItem x:Name="ZoomInItem" Text="Zoom In" Click="{x:Bind Pages.ZoomIn}" KeyboardAcceleratorTextOverride="Ctrl++">
                         <MenuFlyoutItem.KeyboardAccelerators>
@@ -119,10 +145,24 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
-                <SelectorBar x:Name="Panes" HorizontalAlignment="Center" SelectionChanged="OnPaneChosen">
-                    <SelectorBarItem x:Name="ContentsPane" Text="Contents" IsSelected="True" />
-                    <SelectorBarItem x:Name="ResultsPane" Text="Search Results" />
-                </SelectorBar>
+                <!-- Pictures, as on the Mac. Not a SelectorBar: it draws only what it takes to be in sight, and in a pane that is just opening that can be its first item alone. -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4" Margin="0,4">
+                    <StackPanel.Resources>
+                        <Style x:Key="PaneButton" TargetType="ToggleButton" BasedOn="{StaticResource DefaultToggleButtonStyle}">
+                            <Setter Property="Padding" Value="14,6" />
+                            <Setter Property="MinWidth" Value="0" />
+                        </Style>
+                    </StackPanel.Resources>
+                    <RadioButton x:Name="ContentsPane" AutomationProperties.Name="Contents" ToolTipService.ToolTip="Contents" Style="{StaticResource PaneButton}" Checked="OnPaneChosen" IsChecked="True">
+                        <FontIcon Glyph="&#xE8FD;" FontSize="16" />
+                    </RadioButton>
+                    <RadioButton x:Name="ResultsPane" AutomationProperties.Name="Search Results" ToolTipService.ToolTip="Search Results" Style="{StaticResource PaneButton}" Checked="OnPaneChosen">
+                        <FontIcon Glyph="&#xE721;" FontSize="16" />
+                    </RadioButton>
+                    <RadioButton x:Name="HighlightsPane" AutomationProperties.Name="Highlights" ToolTipService.ToolTip="Highlights" Style="{StaticResource PaneButton}" Checked="OnPaneChosen">
+                        <FontIcon Glyph="&#xE7E6;" FontSize="16" />
+                    </RadioButton>
+                </StackPanel>
                 <ListView Grid.Row="1" Visibility="{x:Bind Model.ShowsContents, Mode=OneWay}" x:Name="OutlineList" AutomationProperties.AutomationId="Outline" AutomationProperties.Name="Table of Contents"
                           SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnOutlineClick">
                     <ListView.ItemTemplate>
@@ -151,6 +191,7 @@
                         </ListView.ItemTemplate>
                     </ListView>
                 </Grid>
+                <viewing:HighlightList Grid.Row="1" x:Name="HighlightList" Visibility="{x:Bind Model.ShowsHighlights, Mode=OneWay}" />
                 </Grid>
             </SplitView.Pane>
             <Grid>

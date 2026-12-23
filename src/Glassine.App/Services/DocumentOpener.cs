@@ -25,9 +25,15 @@ internal sealed class DocumentOpener : IAsyncDisposable
     {
         string name = Path.GetFileName(path);
         bool markdown = Extensions.Skip(1).Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
-        var document = markdown ? await TypesetAsync(path, name).ConfigureAwait(false) : new ViewerDocument(PdfDocument.Open(path), name);
+        var document = markdown ? await TypesetAsync(path, name).ConfigureAwait(false) : OpenPdf(path, name);
         LaunchTimeline.Mark("opened");
         return document;
+    }
+
+    private static ViewerDocument OpenPdf(string path, string name)
+    {
+        var stamp = FileStamp.Of(path); // before it is read
+        return new(PdfDocument.Open(path), name, file: new(path, stamp));
     }
 
     private async Task<ViewerDocument> TypesetAsync(string path, string name)
@@ -40,6 +46,20 @@ internal sealed class DocumentOpener : IAsyncDisposable
         return new(pdf, name, set.Outline.Select(entry =>
             new OutlineRow(entry.Level, entry.Text, entry.PageIndex, Math.Max(0, sizes[entry.PageIndex].Height - entry.Y))).ToList());
     }
+
+    /// <summary>What goes wrong with files and PDFs, and not with this program.</summary>
+    public static bool IsExpected(Exception error) => error is PdfException or IOException or UnauthorizedAccessException;
+
+    /// <summary>Why a file could not be saved, as a sentence for the reader.</summary>
+    public static string SaveReason(Exception error) => error switch
+    {
+        PdfException => error.Message,
+        UnauthorizedAccessException => "The file is read-only, or you are not allowed to change it.",
+        DirectoryNotFoundException => "Its folder is not there.",
+        IOException { HResult: unchecked((int)0x80070020) or unchecked((int)0x80070021) } => "Another program is using it.",
+        IOException { HResult: unchecked((int)0x80070070) or unchecked((int)0x80070027) } => "The disk is full.",
+        _ => "The disk could not be written.",
+    };
 
     /// <summary>Why a file could not be opened, as a sentence for the reader.</summary>
     public static string Reason(Exception error) => error switch

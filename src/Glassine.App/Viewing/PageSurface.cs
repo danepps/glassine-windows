@@ -33,7 +33,7 @@ internal sealed partial class PageSurface
 
     /// <summary>A bitmap of a finished tile.</summary>
     /// <param name="pixels">Blue, green, red, alpha; at least <see cref="TilePlan.TileBytes"/>.</param>
-    /// <param name="old">One this surface made that is no longer shown, to draw over.</param>
+    /// <param name="old">One this surface made, to draw over: no longer shown, or showing the same tile as it was.</param>
     public static WriteableBitmap Upload(byte[] pixels, WriteableBitmap? old)
     {
         var bitmap = old ?? new WriteableBitmap(TilePlan.TileSize, TilePlan.TileSize);

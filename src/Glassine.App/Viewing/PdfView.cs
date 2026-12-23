@@ -39,10 +39,11 @@ internal sealed partial class PdfView : UserControl
     private readonly Grid sheet = new() { Background = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0)) }; // clear, but takes the pointer
     private readonly SolidColorBrush gutter = new();
     private readonly PageSurface surface = new();
-    private readonly TileCache<WriteableBitmap> cache = new(0);
+    private readonly TileCache<DrawnTile> cache = new(0);
 
     private ViewerDocument? document;
     private TileQueue? queue;
+    private PageRevisions revisions = new(0);
     private PageLayout? layout;
     private TilePlan plan = TilePlan.Empty;
     private HashSet<TileKey> onScreen = [];
@@ -53,6 +54,9 @@ internal sealed partial class PdfView : UserControl
     private int page = -1;
     private long drawingTicks;
     private int tilesDrawn;
+
+    /// <param name="Revision">Of the page, when it was drawn.</param>
+    private sealed record DrawnTile(WriteableBitmap Bitmap, int Revision);
 
     public PdfView()
     {
@@ -131,11 +135,18 @@ internal sealed partial class PdfView : UserControl
     {
         Close();
         document = shown;
-        queue = new(DrawTile, (key, pixels, _) =>
+        revisions = new(shown.PageSizes.Count);
+        int revision = 0; // of the page being drawn; both of these run on the queue's thread
+        queue = new((key, pixels) =>
+        {
+            revision = revisions.Of(key.Page);
+            DrawTile(key, pixels);
+        }, (key, pixels, _) =>
         {
             if (pixels is null) return; // a damaged page stays blank
             var from = queue!;
-            if (!DispatcherQueue.TryEnqueue(() => Accept(from, key, pixels))) from.Return(key, pixels);
+            int drawn = revision;
+            if (!DispatcherQueue.TryEnqueue(() => Accept(from, key, pixels, drawn))) from.Return(key, pixels);
         });
         fitsWidth = true;
         announced = false;
@@ -159,6 +170,13 @@ internal sealed partial class PdfView : UserControl
         SetSelectable(null);
         surface.Show(plan, _ => null, Density, default);
         cache.Clear();
+    }
+
+    /// <summary>What is on these pages has changed. They stay as they are until they have been drawn again.</summary>
+    public void Redraw(IReadOnlyCollection<int> pages)
+    {
+        foreach (int changed in pages) revisions.Changed(changed);
+        Refresh();
     }
 
     public void ZoomIn() => SetZoom(ZoomLevels.In(zoom), scroller.ViewportWidth / 2, scroller.ViewportHeight / 2);
@@ -247,8 +265,8 @@ internal sealed partial class PdfView : UserControl
         var window = Window;
         plan = TilePlan.Make(layout, window, window.Height / 2, Paper, lastWhole, cache.Contains);
         onScreen = [.. plan.Tiles.Concat(plan.StandIns).Select(tile => tile.Key)];
-        surface.Show(plan, cache.Get, Density, ToColor(ViewerDocument.PaperColor(Paper)));
-        queue.Want(plan.Missing);
+        surface.Show(plan, key => cache.Get(key)?.Bitmap, Density, ToColor(ViewerDocument.PaperColor(Paper)));
+        queue.Want(revisions.Wanted(plan, key => cache.Get(key)!.Revision));
         ShowMarks();
         if (plan.MissingInView == 0) lastWhole = new(layout.Scale, Paper);
 
@@ -275,9 +293,10 @@ internal sealed partial class PdfView : UserControl
         Interlocked.Increment(ref tilesDrawn);
     }
 
-    private void Accept(TileQueue from, TileKey key, byte[] pixels)
+    private void Accept(TileQueue from, TileKey key, byte[] pixels, int revision)
     {
-        if (from == queue) cache.Add(key, PageSurface.Upload(pixels, cache.Recycle(onScreen.Contains)));
+        // Over the same tile from before a change, which may be on screen, or over one no longer needed.
+        if (from == queue) cache.Add(key, new(PageSurface.Upload(pixels, (cache.Get(key) ?? cache.Recycle(onScreen.Contains))?.Bitmap), revision));
         from.Return(key, pixels);
         if (refreshQueued || from != queue) return;
         refreshQueued = DispatcherQueue.TryEnqueue(Refresh); // once for all the tiles that are waiting

@@ -56,7 +56,8 @@ macOS (zsh), for working on the library without a PC:
   `FontPages.cs` there prints a sample of every Markdown style for choosing
   fonts; only the Font pages workflow runs it.
 - `src/Glassine.Viewer`: the rules of the viewer: page layout, tiles and their
-  cache, zoom, scrolling, dark paper, selecting and finding. Needs no PC.
+  cache, zoom, scrolling, dark paper, selecting, finding, highlights, saving and
+  settings. Needs no PC.
 - `tests/Glassine.Viewer.Tests`: its tests.
 - `src/Glassine.App`: the app. See below.
 - `tests/Glassine.App.Automation`: drives the app from outside: photographs,
@@ -97,8 +98,19 @@ To test and time a build, on a PC that nobody is using meanwhile:
 | --- | --- | --- |
 | Open | Ctrl+O | ⌘O |
 | Close window | Ctrl+W (Alt+F4 also works) | ⌘W |
+| Save now | Ctrl+S | ⌘S |
+| Save as | Ctrl+Shift+S | ⇧⌘S |
+| Settings | Ctrl+, | ⌘, |
+| Undo | Ctrl+Z | ⌘Z |
+| Redo | Ctrl+Y, Ctrl+Shift+Z | ⇧⌘Z |
 | Copy | Ctrl+C | ⌘C |
 | Select all | Ctrl+A | ⌘A |
+| Highlight the selection in yellow | Ctrl+Shift+H | ⇧⌘H |
+| Go to the highlight chosen in the sidebar | Click it, or move to it with the arrows | the same, or Return |
+| Delete the highlights chosen in the sidebar | Delete | Delete |
+| Copy the highlights chosen in the sidebar | Ctrl+C | ⌘C |
+| Finish a note | Ctrl+Enter | ⌘Return |
+| Show the highlights | (View menu) | ⌥⌘5 |
 | Find | Ctrl+F | ⌘F |
 | Next match | F3, or Enter in the find field | ⌘G, or Return in the search field |
 | Previous match | Shift+F3, or Shift+Enter in the find field | ⇧⌘G, or ⇧Return in the search field |
@@ -118,6 +130,15 @@ To test and time a build, on a PC that nobody is using meanwhile:
 
 With the mouse, drag to select, click twice for a word and three times for a
 line.
+
+Highlights are written into the PDF itself a moment after each change, and on
+closing. The page's own menu (right button, or the menu key) has the other
+colours, notes and deleting. If another program has changed the file meanwhile,
+Glassine does not write over it.
+
+The first highlight brings a question: whether to put a name on highlights and
+notes, and which. The answer is in Settings, kept in
+`%LOCALAPPDATA%\Glassine\settings.json`.
 
 The sidebar key is F4, since Ctrl+Win+S is not an app's to take. Arrows move
 by a page, as on the Mac.

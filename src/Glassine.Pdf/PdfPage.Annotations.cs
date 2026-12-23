@@ -106,9 +106,10 @@ public sealed partial class PdfDocument
     /// It does not look for names elsewhere, such as in the words of a note, in the
     /// picture of a stamp, or in the document information.
     /// </remarks>
+    /// <param name="removed">Is given what <see cref="RestoreAuthors"/> needs to put the names back.</param>
     /// <returns>How many annotations had a name.</returns>
     /// <exception cref="PdfReadOnlyException"/>
-    public int RemoveAuthors()
+    public int RemoveAuthors(ICollection<PdfRemovedAuthor>? removed = null)
     {
         DemandAnnotationAccess();
         authorsRemoved = true;
@@ -123,16 +124,49 @@ public sealed partial class PdfDocument
                 {
                     using var annotation = OpenAnnotation.At(page, item);
                     if (!annotation.IsOpen) continue;
-                    if (annotation.ClearAuthor()) changed++;
+                    Clear(annotation, null);
                     // These are nearly always in the page's list as well, but need not be.
-                    using var popup = annotation.Linked("Popup\0"u8);
-                    if (popup.IsOpen && popup.ClearAuthor()) changed++;
-                    using var original = annotation.Linked("IRT\0"u8);
-                    if (original.IsOpen && original.ClearAuthor()) changed++;
+                    foreach (var link in Enum.GetValues<PdfAnnotationLink>())
+                    {
+                        using var linked = annotation.Linked(link);
+                        if (linked.IsOpen) Clear(linked, link);
+                    }
+
+                    void Clear(OpenAnnotation named, PdfAnnotationLink? link)
+                    {
+                        if (named.Author is not { } name) return;
+                        named.SetAuthor("");
+                        removed?.Add(new(pages[index].IdAt(page, item), index, link, name));
+                        changed++;
+                    }
                 }
             }
         }
         return changed;
+    }
+
+    /// <summary>Puts back names that <see cref="RemoveAuthors"/> took off, for undo. An annotation deleted since is passed over.</summary>
+    /// <exception cref="PdfReadOnlyException"/>
+    public void RestoreAuthors(IEnumerable<PdfRemovedAuthor> removed)
+    {
+        DemandAnnotationAccess();
+        foreach (var (id, index, link, name) in removed)
+        {
+            using (Pdfium.Enter())
+            {
+                nint page = handle.Page(index);
+                int at = pages[index].IndexOf(page, id);
+                if (at < 0) continue;
+                using var annotation = OpenAnnotation.At(page, at);
+                if (link is not { } to)
+                {
+                    annotation.SetAuthor(name);
+                    continue;
+                }
+                using var linked = annotation.Linked(to);
+                if (linked.IsOpen) linked.SetAuthor(name);
+            }
+        }
     }
 
     /// <summary>
@@ -141,6 +175,13 @@ public sealed partial class PdfDocument
     /// </summary>
     public IReadOnlyList<PdfHighlight> ReadHighlights() => [.. pages.SelectMany(page => page.ReadHighlights())];
 }
+
+/// <summary>An annotation that another refers to.</summary>
+public enum PdfAnnotationLink { Popup, InReplyTo }
+
+/// <summary>A name taken off an annotation, or off the one it refers to.</summary>
+/// <param name="Id">The annotation's, or that of the one that refers to it.</param>
+public sealed record PdfRemovedAuthor(int Id, int PageIndex, PdfAnnotationLink? Link, string Name);
 
 /// <param name="Color">
 /// Kept here because PDFium will not give the colour of an annotation that has
@@ -172,16 +213,10 @@ internal readonly ref struct OpenAnnotation(nint handle)
         (PdfAnnotationKind)NativeMethods.FPDFAnnot_GetSubtype(Handle) is PdfAnnotationKind.Widget or PdfAnnotationKind.Screen or PdfAnnotationKind.Movie
         || String("T\0"u8) is not { Length: > 0 } name ? null : name;
 
-    /// <summary>
-    /// Empties the name, which is as far as PDFium goes; saving removes the
-    /// entry. False when there was no name.
-    /// </summary>
-    public bool ClearAuthor()
-    {
-        if (Author is null) return false;
-        SetString("T\0"u8, "");
-        return true;
-    }
+    /// <summary>An empty name is as far as PDFium goes towards none; saving removes the entry.</summary>
+    public void SetAuthor(string name) => SetString("T\0"u8, name);
+
+    public OpenAnnotation Linked(PdfAnnotationLink link) => link == PdfAnnotationLink.Popup ? Linked("Popup\0"u8) : Linked("IRT\0"u8);
 
     public unsafe bool Has(ReadOnlySpan<byte> key)
     {
@@ -266,34 +301,54 @@ public sealed partial class PdfPage
     }
 
     /// <exception cref="PdfReadOnlyException"/>
-    public unsafe PdfAnnotation AddMarkup(PdfMarkup markup)
+    public PdfAnnotation AddMarkup(PdfMarkup markup)
     {
         if (markup.Kind is not (PdfAnnotationKind.Highlight or PdfAnnotationKind.Underline
             or PdfAnnotationKind.Squiggly or PdfAnnotationKind.StrikeOut))
             throw new ArgumentException("Only text markup can be added.", nameof(markup));
         if (markup.Rects.Count == 0 || markup.Rects.Any(rect => rect.IsEmpty))
             throw new ArgumentException("The markup has nothing to mark.", nameof(markup));
-        document.DemandAnnotationAccess();
+        return Add(markup, markup.Rects.Union(), [.. markup.Rects.Select(rect => new PdfQuad(rect))], null);
+    }
 
+    /// <summary>
+    /// Puts back text markup that was deleted, for undo. It has the
+    /// <see cref="PdfAnnotation.Id"/> it had. What only another program knew
+    /// of it is not put back, nor is its pop-up.
+    /// </summary>
+    /// <exception cref="PdfReadOnlyException"/>
+    public PdfAnnotation Restore(PdfAnnotation removed)
+    {
+        if (!removed.IsTextMarkup) throw new ArgumentException("Only text markup can be put back.", nameof(removed));
+        return Add(PdfMarkup.From(removed), removed.Bounds, removed.Quads.Count > 0 ? removed.Quads : [new(removed.Bounds)], removed);
+    }
+
+    private unsafe PdfAnnotation Add(PdfMarkup markup, PdfRect around, IReadOnlyList<PdfQuad> quads, PdfAnnotation? before)
+    {
+        document.DemandAnnotationAccess();
         using (Pdfium.Enter())
         {
             nint page = document.Handle.Page(Index);
             var entries = Entries(page);
+            if (before is not null && entries.Exists(known => known.Id == before.Id))
+                throw new ArgumentException("The annotation is on the page already.", nameof(before));
             using var annotation = new OpenAnnotation(NativeMethods.FPDFPage_CreateAnnot(page, (int)markup.Kind));
             if (!annotation.IsOpen) throw new PdfException("The annotation could not be added.");
-            var entry = new AnnotationEntry(document.NextAnnotationId(), markup.Color);
+            var entry = new AnnotationEntry(before?.Id ?? document.NextAnnotationId(), markup.Color);
             entries.Add(entry);
 
-            var bounds = markup.Rects.Union().ToNative();
+            var bounds = around.ToNative();
             Check(NativeMethods.FPDFAnnot_SetRect(annotation.Handle, &bounds));
-            foreach (var rect in markup.Rects)
+            foreach (var corners in quads)
             {
-                var quad = new PdfQuad(rect).ToNative();
+                var quad = corners.ToNative();
                 Check(NativeMethods.FPDFAnnot_AppendAttachmentPoints(annotation.Handle, &quad));
             }
             Check(NativeMethods.FPDFAnnot_SetFlags(annotation.Handle, (int)markup.Flags));
             if (!string.IsNullOrEmpty(markup.Note)) annotation.SetString("Contents\0"u8, markup.Note);
-            if (!string.IsNullOrEmpty(markup.Author)) annotation.SetString("T\0"u8, markup.Author);
+            if (!string.IsNullOrEmpty(markup.Author)) annotation.SetAuthor(markup.Author);
+            if (before?.Name is { Length: > 0 } name) annotation.SetString("NM\0"u8, name);
+            if (before?.Created is { } created) annotation.SetString("CreationDate\0"u8, PdfDate.Format(created));
             annotation.SetString("M\0"u8, PdfDate.Format(markup.Modified ?? DateTimeOffset.Now));
             Paint(page, annotation, markup.Color, markup.Opacity);
             return Read(annotation, entry);
@@ -322,9 +377,28 @@ public sealed partial class PdfPage
         });
 
     /// <summary>
+    /// Writes the name of an annotation's author, exactly as given. Its date
+    /// stays: the annotation is the same, and only now says whose it is.
+    /// </summary>
+    /// <exception cref="PdfReadOnlyException"/>
+    public PdfAnnotation SetAuthor(PdfAnnotation annotation, string name)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        Demand(annotation);
+        using (Pdfium.Enter())
+        {
+            nint page = document.Handle.Page(Index);
+            var entries = Entries(page);
+            int index = Find(entries, annotation);
+            using var open = OpenAnnotation.At(page, index);
+            open.SetAuthor(name);
+            return Read(open, entries[index]);
+        }
+    }
+
+    /// <summary>
     /// Deletes an annotation, and the pop-up window that belongs to it.
-    /// <see cref="PdfMarkup.From"/> on the annotation given here makes it again
-    /// for undo, but for its pop-up and anything only another program knows of.
+    /// <see cref="Restore"/> puts it back.
     /// </summary>
     /// <exception cref="PdfReadOnlyException"/>
     public void Remove(PdfAnnotation annotation)
@@ -337,7 +411,7 @@ public sealed partial class PdfPage
             int index = Find(entries, annotation), popup = -1;
             using (var open = OpenAnnotation.At(page, index))
             {
-                using var linked = open.Linked("Popup\0"u8);
+                using var linked = open.Linked(PdfAnnotationLink.Popup);
                 if (linked.IsOpen) popup = NativeMethods.FPDFPage_GetAnnotIndex(page, linked.Handle);
             }
             foreach (int gone in new[] { index, popup }.Where(at => at >= 0).OrderDescending())
@@ -370,6 +444,12 @@ public sealed partial class PdfPage
         document.DemandAnnotationAccess();
         if (!CanEdit(annotation)) throw new PdfReadOnlyException("This annotation is locked.");
     }
+
+    /// <summary>The <see cref="PdfAnnotation.Id"/> of the annotation at a place in the page's list. With the gate held.</summary>
+    internal int IdAt(nint page, int index) => Entries(page)[index].Id;
+
+    /// <summary>Where the annotation with an id is in the page's list, or below 0. With the gate held.</summary>
+    internal int IndexOf(nint page, int id) => Entries(page).FindIndex(entry => entry.Id == id);
 
     private int Find(List<AnnotationEntry> entries, PdfAnnotation annotation)
     {

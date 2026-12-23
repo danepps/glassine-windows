@@ -146,6 +146,45 @@ public class AuthorTests
         Assert.Contains("(There)", saved[saved.IndexOf("%%EOF", StringComparison.Ordinal)..]);
     }
 
+    [Theory, InlineData("almanac"), InlineData("compressed"), InlineData("pdfkit-marked")]
+    public void RemovedNamesCanBePutBack(string name)
+    {
+        using var document = Fixture.Open(name);
+        var before = Annotations(document.ToBytes());
+        List<PdfRemovedAuthor> removed = [];
+        Assert.Equal(document.RemoveAuthors(removed), removed.Count);
+        document.RestoreAuthors(removed);
+        Assert.Equal(before, Annotations(document.ToBytes()));
+        Assert.Equal(removed.Count, document.RemoveAuthors());
+    }
+
+    [Fact]
+    public void NamesOutsideThePagesListArePutBackToo()
+    {
+        byte[] file = PostProcessorTests.Linked("", "[5 0 R]",
+            "<< /Type /Annot /Subtype /Text /Rect [72 700 90 718] /T (Second Reader) /Contents (Here) /Popup 6 0 R /IRT 7 0 R >>",
+            "<< /Type /Annot /Subtype /Popup /Rect [100 600 200 700] /T (Fourth Reader) /Parent 5 0 R >>",
+            "<< /Type /Annot /Subtype /Text /Rect [72 600 90 618] /T 8 0 R /Contents (There) >>", "(Third Reader)");
+        using var document = PdfDocument.Open(file);
+        List<PdfRemovedAuthor> removed = [];
+        document.RemoveAuthors(removed);
+        document.RestoreAuthors(removed);
+        string saved = Encoding.Latin1.GetString(document.ToBytes());
+        foreach (string person in new[] { "Second Reader", "Third Reader", "Fourth Reader" }) Assert.Contains(person, saved);
+    }
+
+    [Fact]
+    public void ANameCanBeAddedLaterAndChangesNothingElse()
+    {
+        using var document = Fixture.Open("columns");
+        var page = document.Pages[0];
+        var made = page.AddMarkup(Kind.Highlight, page.Text.Find("harbour board"), Yellow, "A note", modified: new(2026, 2, 3, 4, 5, 6, TimeSpan.Zero))!;
+        var named = page.SetAuthor(made, "Test Reader");
+        Assert.Equal(made with { Author = "Test Reader", Quads = [] }, named with { Quads = [] });
+        using var saved = PdfDocument.Open(document.ToBytes());
+        Assert.Equal("Test Reader", Assert.Single(saved.Pages[0].ReadAnnotations()).Author);
+    }
+
     [Fact]
     public void AFormFieldsNameIsNotAnAuthor()
     {

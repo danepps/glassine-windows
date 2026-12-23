@@ -42,6 +42,8 @@ public sealed class AppSession : IDisposable
         if (document is not null) start.ArgumentList.Add(document);
         start.Environment["GLASSINE_ERRORS"] = Path.Combine(Path.GetTempPath(), "glassine-errors.txt");
         File.Delete(start.Environment["GLASSINE_ERRORS"]!);
+        // New each time, unless a test brings its own.
+        start.Environment["GLASSINE_SETTINGS"] = Path.Combine(Path.GetTempPath(), $"glassine-settings-{Guid.NewGuid():N}.json");
         foreach (var (name, value) in settings ?? new Dictionary<string, string>()) start.Environment["GLASSINE_" + name] = value;
         return Process.Start(start)!;
     }
@@ -63,7 +65,7 @@ public sealed class AppSession : IDisposable
             if (look() is { } found) return found;
             Thread.Sleep(50);
         }
-        throw new TimeoutException($"Waited too long for {what()}.\n{Errors()}");
+        throw new TimeoutException($"Waited too long for {what()}. In front: {Screen.InFront()}.\n{Errors()}");
     }
 
     /// <summary>Waits for a file the app writes. It can exist and still be held, by the app or by a virus scanner.</summary>
@@ -132,6 +134,82 @@ public sealed class AppSession : IDisposable
         Thread.Sleep(500);
         if (Window.FindFirstDescendant(by => by.ByName(item)) is not null) throw new InvalidOperationException($"'{item}' did not answer to a click.");
     }
+
+    /// <summary>Waits for something with these words on it, and clicks it.</summary>
+    public void ClickOn(string name) => Click(Named(name));
+
+    /// <summary>Clicks an item of a menu that is open.</summary>
+    public void Pick(string item)
+    {
+        var found = WaitFor($"the menu item {item}", () => Window.FindFirstDescendant(by => by.ByName(item).And(by.ByControlType(ControlType.MenuItem))), TimeSpan.FromSeconds(10));
+        Thread.Sleep(500); // for the menu to finish opening
+        Click(found);
+        Thread.Sleep(300);
+    }
+
+    public AutomationElement Named(string name)
+    {
+        var found = WaitFor($"'{name}'", () => Window.FindFirstDescendant(by => by.ByName(name)));
+        Thread.Sleep(500); // for what it is in to finish opening
+        return found;
+    }
+
+    public bool Has(string name) => Window.FindFirstDescendant(by => by.ByName(name)) is not null;
+
+    /// <summary>Answers a dialog, and waits for it to go.</summary>
+    public void Answer(string button)
+    {
+        // By what XAML calls its three buttons: the window itself has a 'Close' too.
+        AutomationElement? Look() => ((string[])["PrimaryButton", "SecondaryButton", "CloseButton"])
+            .Select(id => Window.FindFirstDescendant(by => by.ByAutomationId(id).And(by.ByName(button)))).FirstOrDefault(found => found is not null);
+        var there = WaitFor($"the button '{button}'", Look);
+        Thread.Sleep(500); // for the dialog to finish opening
+        Click(there);
+        WaitFor($"the dialog to go after '{button}'", () => Look() is null ? this : null, TimeSpan.FromSeconds(10));
+        Thread.Sleep(300);
+    }
+
+    /// <summary>Puts text in a field in place of what it has.</summary>
+    public void Fill(string automationId, string text)
+    {
+        Click(WaitFor(automationId, () => Find(automationId)));
+        Press(VirtualKeyShort.KEY_A, VirtualKeyShort.CONTROL);
+        Type(text);
+        WaitFor($"{automationId} to have the text", () => Value(automationId) == text ? this : null, TimeSpan.FromSeconds(10));
+    }
+
+    public string? Value(string automationId) => Find(automationId)?.Patterns.Value.PatternOrDefault?.Value.ValueOrDefault;
+
+    /// <summary>Opens the menu of a place on the page.</summary>
+    public void OpenPageMenu(double x, double y)
+    {
+        PointAtPage(x, y);
+        Mouse.Click(MouseButton.Right);
+        Thread.Sleep(500);
+    }
+
+    /// <summary>Shows the sidebar's list of highlights, by the menu.</summary>
+    public void ShowHighlights()
+    {
+        Click(WaitFor("ViewMenu", () => Find("ViewMenu")));
+        Pick("Highlights");
+        WaitFor("the highlights", () => Find("HighlightsStatus"));
+        Thread.Sleep(500);
+    }
+
+    /// <summary>Types a path into Windows' own dialog for a new file, which opens with the keys in the name.</summary>
+    public void SaveInPicker(string path)
+    {
+        WaitFor("the file dialog", () => Window.FindFirstDescendant(by => by.ByClassName("#32770"))
+            ?? automation.GetDesktop().FindFirstChild(by => by.ByProcessId(Process.Id).And(by.ByClassName("#32770"))));
+        Thread.Sleep(1500);
+        Keyboard.Type(path);
+        Wait.UntilInputIsProcessed();
+        Keyboard.Press(VirtualKeyShort.ENTER);
+    }
+
+    /// <summary>The words of each line of the list of highlights.</summary>
+    public string[] HighlightRows() => RowsOf("Highlights");
 
     // Places on the first page, which must be scrolled to its top and 612 points wide.
 
@@ -247,7 +325,9 @@ public sealed class AppSession : IDisposable
         if (error is not null) throw new InvalidOperationException("The clipboard failed.", error);
     }
 
-    public string[] ResultRows() => [.. (Find("Results")?.FindAllDescendants(by => by.ByControlType(ControlType.ListItem)) ?? [])
+    public string[] ResultRows() => RowsOf("Results");
+
+    private string[] RowsOf(string list) => [.. (Find(list)?.FindAllDescendants(by => by.ByControlType(ControlType.ListItem)) ?? [])
         .Select(row => string.Join('|', row.FindAllDescendants(by => by.ByControlType(ControlType.Text)).Select(text => text.Properties.Name.ValueOrDefault)))];
 
     /// <summary>Goes to the element, stops there as a hand would, and clicks. A press that comes with the move can be lost.</summary>

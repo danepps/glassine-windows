@@ -32,9 +32,10 @@ public sealed partial class MainWindow : Window
 
     public FindSession Find { get; }
 
-    internal MainWindow(DocumentOpener opener)
+    internal MainWindow(DocumentOpener opener, SettingsStore settings)
     {
         this.opener = opener;
+        this.settings = settings;
         Find = new(work => DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => work()));
         InitializeComponent();
         // The + and - of the main keyboard, which VirtualKey has no names for,
@@ -65,11 +66,16 @@ public sealed partial class MainWindow : Window
         Pages.PageChanged += Model.PageChanged;
         Pages.ZoomChanged += Model.ZoomChanged;
         Pages.Find = Find;
-        Pages.SelectionChanged += () => CopyItem.IsEnabled = Pages.Selection is not null && Pages.Document is { CanCopy: true };
+        Pages.SelectionChanged += () =>
+        {
+            CopyItem.IsEnabled = Pages.Selection is not null && Pages.Document is { CanCopy: true };
+            Offer();
+        };
         Pages.CopyAsked += Copy;
         ResultsList.ItemsSource = Find.Hits;
         Find.Shown += hit => SelectResult(hit);
         typing.Tick += (_, _) => FindTyped();
+        StartHighlighting();
         Closed += (_, _) =>
         {
             Find.SetDocument(null);
@@ -92,9 +98,11 @@ public sealed partial class MainWindow : Window
             if (opening == latest) Model.Failed(opening.Name, DocumentOpener.Reason(error));
             return;
         }
-        if (opening != latest)
+        // The one there now may have changes that cannot be saved.
+        if (opening != latest || !await LeaveAsync() || opening != latest)
         {
             document.Dispose();
+            if (opening == latest) Model.Stayed();
             return;
         }
 
@@ -104,6 +112,7 @@ public sealed partial class MainWindow : Window
         Find.SetDocument(document.Pdf); // before the page view closes the last one
         Model.Show(document);
         Pages.Show(document);
+        BeginHighlighting(document);
 
         async void Drawn()
         {
@@ -127,7 +136,14 @@ public sealed partial class MainWindow : Window
                 OutlineList.ItemsSource = Model.Outline.ToList(); // a type of its own, which Native AOT has to know at build time
                 break;
             case nameof(ReaderModel.Pane):
-                Panes.SelectedItem = Model.ShowsResults ? ResultsPane : ContentsPane;
+                var button = Model.Pane switch
+                {
+                    SidebarPane.Results => ResultsPane,
+                    SidebarPane.Highlights => HighlightsPane,
+                    _ => ContentsPane,
+                };
+                button.IsChecked = true;
+                if (Model.ShowsHighlights) ListHighlights();
                 break;
             case nameof(ReaderModel.Paper):
                 Pages.Paper = Model.Paper;
@@ -241,10 +257,11 @@ public sealed partial class MainWindow : Window
         e.Handled = true;
     }
 
-    private void OnPaneChosen(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    private void OnPaneChosen(object sender, RoutedEventArgs e)
     {
-        if (sender.SelectedItem == ContentsPane && !Model.ShowsContents) Model.ShowPane(SidebarPane.Contents);
-        else if (sender.SelectedItem == ResultsPane && !Model.ShowsResults) OpenFind();
+        if (ReferenceEquals(sender, ContentsPane) && !Model.ShowsContents) Model.ShowPane(SidebarPane.Contents);
+        else if (ReferenceEquals(sender, ResultsPane) && !Model.ShowsResults) OpenFind();
+        else if (ReferenceEquals(sender, HighlightsPane) && !Model.ShowsHighlights) ShowHighlights();
     }
 
     private void SelectResult(FindHit hit)

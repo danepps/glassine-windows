@@ -29,7 +29,8 @@ public static partial class Program
         Application.Start(callback =>
         {
             SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
-            new App(opener, first);
+            new App(opener, first, new(Probe.SettingsPath
+                ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Glassine", "settings.json")));
         });
 
         // The last window has closed. Leave no browser behind.

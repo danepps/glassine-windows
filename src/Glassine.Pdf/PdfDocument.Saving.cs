@@ -66,11 +66,16 @@ public sealed partial class PdfDocument
     public void SaveToFile(string path, PdfSaveMode mode = PdfSaveMode.Full)
     {
         byte[] bytes = ToBytes(mode);
-        using (var written = Open(bytes, handle.Password))
-        {
-            if (written.PageCount != PageCount) throw new PdfException("The PDF could not be saved: pages would have been lost.");
-        }
+        Check(bytes);
         AtomicFile.Write(path, bytes);
+    }
+
+    /// <summary>Opens what <see cref="ToBytes"/> gave, and throws if it is not this document whole.</summary>
+    /// <exception cref="PdfException"/>
+    public void Check(byte[] saved)
+    {
+        using var written = Open(saved, handle.Password);
+        if (written.PageCount != PageCount) throw new PdfException("The PDF could not be saved: pages would have been lost.");
     }
 
     private sealed class Output(MemoryStream stream)
