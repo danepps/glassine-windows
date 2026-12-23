@@ -154,7 +154,8 @@ public sealed partial class ReaderView : UserControl
             ? here with { Page = at, Top = down } : here with { Page = Math.Min(here.Page, again.PageSizes.Count - 1) };
     }
 
-    private void KeepPlace()
+    /// <summary>Notes where the reader is, while the tab is still in front and laid out.</summary>
+    internal void KeepPlace()
     {
         if (Pages.Document is not { Path: { } path } || Pages.Position is not { } here) return;
         app.History.Remember(path, here with { Sidebar = Model.SidebarToKeep ?? app.History.PositionIn(path)?.Sidebar });
@@ -163,6 +164,7 @@ public sealed partial class ReaderView : UserControl
     /// <summary>Another tab is in front.</summary>
     internal void Rest()
     {
+        KeepPlace();
         Visibility = Visibility.Collapsed;
         Pages.Rest();
     }
@@ -183,7 +185,6 @@ public sealed partial class ReaderView : UserControl
         typing.Stop();
         placing.Stop();
         savingSoon.Stop();
-        KeepPlace();
         Find.SetDocument(null);
         Pages.Close();
     }

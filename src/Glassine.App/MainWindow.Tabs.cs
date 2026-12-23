@@ -161,7 +161,6 @@ public sealed partial class MainWindow
     {
         Title = Model.WindowTitle;
         PropertyChanged?.Invoke(this, new(nameof(Model)));
-        PropertyChanged?.Invoke(this, new(nameof(CanFind)));
     }
 
     private void TakeKeys()
@@ -217,6 +216,7 @@ public sealed partial class MainWindow
             app.SaveHistory();
             return;
         }
+        Reader?.KeepPlace();
         mayClose = true;
         Close();
     }
@@ -253,6 +253,7 @@ public sealed partial class MainWindow
         {
             closing = false;
         }
+        Reader?.KeepPlace();
         mayClose = true;
         Close();
     }

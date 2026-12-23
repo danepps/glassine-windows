@@ -230,9 +230,10 @@ public sealed class AppSession : IDisposable
     {
         Click(WaitFor(automationId, () => Find(automationId)));
         var found = WaitFor($"{item} in the list", () => Window.FindFirstDescendant(by => by.ByName(item).And(by.ByControlType(ControlType.ListItem))), TimeSpan.FromSeconds(10));
+        found.Patterns.ScrollItem.PatternOrDefault?.ScrollIntoView(); // the last of a long list are out of sight
         Thread.Sleep(500); // for the list to finish opening
         Click(found);
-        Thread.Sleep(300);
+        WaitFor($"{item} to be chosen", () => Find(automationId)?.Patterns.Selection.PatternOrDefault?.Selection.ValueOrDefault is [var chosen] && chosen.Name == item ? this : null, TimeSpan.FromSeconds(10));
     }
 
     /// <summary>The words of each recent document.</summary>

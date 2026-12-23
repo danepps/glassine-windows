@@ -236,6 +236,7 @@ public class TabTests
             picture.Save(Path.Combine(folder, "before.png"));
             Assert.Equal(0, app.Quit());
         }
+        Assert.Contains("\"page\": 4", File.ReadAllText(Path.Combine(folder, "Kept", "settings.history.json"))); // from 0
         using var again = new AppSession(exe, guide, settings);
         Expect(again, "Page 5 of 9");
         Assert.Equal(zoom, again.Text("ZoomReadout"));

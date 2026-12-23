@@ -74,7 +74,7 @@
                 <MenuFlyoutSubItem x:Name="HighlightInMenu" Text="Highlight in" IsEnabled="{x:Bind Model.CanHighlight, Mode=OneWay}" />
                 <MenuFlyoutItem Text="Remove Author Names from Annotations…" Loaded="OnWholeItemLoaded" IsEnabled="{x:Bind Model.CanRemoveAuthors, Mode=OneWay}" Click="{x:Bind RemoveAuthorNames}" />
                 <MenuFlyoutSeparator />
-                <MenuFlyoutItem Text="Find…" IsEnabled="{x:Bind CanFind, Mode=OneWay}" Click="{x:Bind OpenFind}">
+                <MenuFlyoutItem Text="Find…" IsEnabled="{x:Bind CanFind(Model.HasDocument), Mode=OneWay}" Click="{x:Bind OpenFind}">
                     <MenuFlyoutItem.KeyboardAccelerators>
                         <KeyboardAccelerator Modifiers="Control" Key="F" />
                     </MenuFlyoutItem.KeyboardAccelerators>

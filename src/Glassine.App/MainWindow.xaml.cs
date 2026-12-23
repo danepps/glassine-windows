@@ -75,6 +75,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         };
         AppWindow.Closing += (_, e) =>
         {
+            Reader?.KeepPlace(); // by the time it has closed, the page is no longer anywhere
             if (mayClose || !tabs.Any(tab => tab.Reader is { HasUnsaved: true })) return;
             e.Cancel = true;
             CloseWindow();
@@ -96,7 +97,8 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
     /// <summary>That of the tab in front.</summary>
     public ReaderModel Model => Reader?.Model ?? nothing;
 
-    public bool CanFind => Model.HasDocument || current?.Recents is not null;
+    /// <summary>In the document or, by name, in the list of recent ones.</summary>
+    private bool CanFind(bool hasDocument) => hasDocument || current?.Recents is not null;
 
     // How things look
 
