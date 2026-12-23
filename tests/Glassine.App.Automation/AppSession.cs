@@ -114,17 +114,10 @@ public sealed class AppSession : IDisposable
         Click(menu);
         var entry = WaitFor($"the menu item {item}", () => Window.FindFirstDescendant(by => by.ByName(item)), TimeSpan.FromSeconds(10));
         Thread.Sleep(500); // for the menu to finish opening
-        // With the mouse: asking by accessibility leaves the menu open. On GitHub's
-        // machines the first click in any menu but the first is lost, whatever the
-        // item and however long the wait. Not explained; look for it on a real PC.
-        for (int click = 1; ; click++)
-        {
-            Click(entry);
-            Thread.Sleep(500);
-            if (Window.FindFirstDescendant(by => by.ByName(item)) is null) return;
-            if (click == 2) throw new InvalidOperationException($"'{item}' did not answer to two clicks.");
-            Console.WriteLine($"'{item}' did not answer to the first click.");
-        }
+        // With the mouse: asking by accessibility leaves the menu open.
+        Click(entry);
+        Thread.Sleep(500);
+        if (Window.FindFirstDescendant(by => by.ByName(item)) is not null) throw new InvalidOperationException($"'{item}' did not answer to a click.");
     }
 
     // Places on the first page, which must be scrolled to its top and 612 points wide.

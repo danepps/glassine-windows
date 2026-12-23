@@ -144,10 +144,11 @@ public class SmokeTests
         Expect(app, "PageReadout", "Page 1 of 3");
         app.Settle();
         string[] lines = [.. SamplePdf.Lines(3)[0].Select(line => line.Trim())];
-        app.DragPage(SamplePdf.LineStart(4), (560, SamplePdf.LineStart(6).Y));
-        Assert.Equal(string.Join(' ', lines[4..7]), app.Copy());
-        app.ClickPage(560, SamplePdf.LineStart(8).Y, shift: true);
-        Assert.Equal(string.Join(' ', lines[4..9]), app.Copy());
+        // To the beginnings of lines: past the end of one, the end of a longer line next to it can be nearer, and is taken on the Mac too.
+        app.DragPage(SamplePdf.LineStart(4), SamplePdf.LineStart(7));
+        Assert.Equal(string.Join(' ', lines[4..7]), app.Copy().TrimEnd());
+        app.ClickPage(SamplePdf.LineStart(9).X, SamplePdf.LineStart(9).Y, shift: true);
+        Assert.Equal(string.Join(' ', lines[4..9]), app.Copy().TrimEnd());
         app.Press(VirtualKeyShort.KEY_A, VirtualKeyShort.CONTROL);
         string all = app.Copy();
         Assert.StartsWith("Page 1", all);
