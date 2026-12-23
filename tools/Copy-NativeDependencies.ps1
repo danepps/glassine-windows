@@ -7,20 +7,23 @@ Follows 'dumpbin /dependents' from the given library. Each name is looked for
 beside the library, in Visual Studio's redistributable Visual C++ runtime, in
 the Swift folders on PATH, then in System32. Other PATH folders are ignored:
 many tools carry their own copies of the Visual C++ runtime. DLLs found in
-System32 are listed and not copied.
+System32 are listed and not copied. Fails if any DLL to ship is for another
+processor.
 #>
 param(
     [Parameter(Mandatory)] [string] $Library,
-    [Parameter(Mandatory)] [string] $Destination
+    [Parameter(Mandatory)] [string] $Destination,
+    [ValidateSet('x64', 'arm64')] [string] $Architecture = 'x64'
 )
 $ErrorActionPreference = 'Stop'
 
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-$dumpbin = & $vswhere -latest -products * -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -Last 1
+$machine = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture
+$dumpbin = & $vswhere -latest -products * -find "VC\Tools\MSVC\**\bin\Host$machine\$machine\dumpbin.exe" | Select-Object -Last 1
 if (-not $dumpbin) { throw 'dumpbin.exe was not found. Install the Visual C++ build tools.' }
 
 $libraryPath = (Resolve-Path $Library).Path
-$visualC = & $vswhere -latest -products * -find 'VC\Redist\MSVC\**\x64\Microsoft.VC*.CRT\vcruntime140.dll' |
+$visualC = & $vswhere -latest -products * -find "VC\Redist\MSVC\**\$Architecture\Microsoft.VC*.CRT\vcruntime140.dll" |
     Where-Object { $_ -notmatch '\\onecore\\' } | Select-Object -Last 1
 if (-not $visualC) { throw 'The redistributable Visual C++ runtime was not found.' }
 $folders = @(Split-Path $libraryPath; Split-Path $visualC) +
@@ -52,6 +55,7 @@ while ($queue.Count) {
     }
 }
 
+& "$PSScriptRoot/Test-Architecture.ps1" -Path @($found.Values) -Architecture $Architecture
 New-Item -ItemType Directory -Force $Destination | Out-Null
 Copy-Item -Path @($found.Values) -Destination $Destination -Force
 

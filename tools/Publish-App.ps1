@@ -9,11 +9,12 @@ aot            Native AOT, carrying the Windows App SDK.
 aot-framework  Native AOT, needing the Windows App Runtime installed, as in the Store.
 
 Set GlassineNativeDir to the folder of native Markdown DLLs to include them.
+Fails if anything published is for another processor.
 #>
 param(
     [Parameter(Mandatory)] [ValidateSet('framework', 'trimmed', 'aot', 'aot-framework')] [string[]] $Variants,
     [Parameter(Mandatory)] [string] $Destination,
-    [string] $Runtime = 'win-x64',
+    [ValidateSet('win-x64', 'win-arm64')] [string] $Runtime = 'win-x64',
     [string[]] $Extra = @()
 )
 $ErrorActionPreference = 'Stop'
@@ -36,6 +37,7 @@ foreach ($variant in $Variants) {
     if ($code) { "$variant FAILED"; $failed += $variant; continue }
     $files = @(Get-ChildItem $folder -Recurse -File | Where-Object Extension -ne '.pdb' | Sort-Object Length -Descending)
     $total = ($files | Measure-Object Length -Sum).Sum
+    & "$PSScriptRoot/Test-Architecture.ps1" -Path @($files | Where-Object Extension -in '.dll', '.exe').FullName -Architecture $Runtime.Substring(4)
     '{0} for {1}: {2:N1} MB in {3} files, without symbols' -f $variant, $Runtime, ($total / 1MB), $files.Count
     $files | Select-Object -First 14 | ForEach-Object { '{0,14:N0}  {1}' -f $_.Length, [IO.Path]::GetRelativePath((Resolve-Path $folder), $_.FullName) }
 }
