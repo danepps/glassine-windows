@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
 using FlaUI.Core.Input;
@@ -78,7 +79,19 @@ public sealed class AppSession : IDisposable
     public string Text(string automationId) => Find(automationId)?.Properties.Name.ValueOrDefault ?? "";
 
     public void WaitForText(string automationId, Func<string, bool> wanted, string what) =>
-        WaitFor(() => $"{what} (found '{Text(automationId)}', message '{Text("Message")}')", () => wanted(Text(automationId)) ? this : null);
+        WaitFor(() => $"{what} (found '{Text(automationId)}', message '{Text("Message")}', {Keys()})", () => wanted(Text(automationId)) ? this : null);
+
+    /// <summary>Where typing goes, for when it did not go where it should.</summary>
+    private string Keys()
+    {
+        string field = Find("FindField") is { } found ? $"find field '{found.Patterns.Value.PatternOrDefault?.Value.ValueOrDefault}'" : "no find field";
+        try
+        {
+            var focused = automation.FocusedElement();
+            return $"{field}, keys to {focused?.Properties.ControlType.ValueOrDefault} '{focused?.Properties.AutomationId.ValueOrDefault}' of process {(focused?.Properties.ProcessId.ValueOrDefault == Process.Id ? "the app" : "another")}";
+        }
+        catch (Exception e) when (e is COMException or TimeoutException) { return $"{field}, focus unknown"; }
+    }
 
     /// <summary>Waits until two looks at the window a little apart are the same.</summary>
     public void Settle()

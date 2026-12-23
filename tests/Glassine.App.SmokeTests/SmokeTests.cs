@@ -211,6 +211,22 @@ public class SmokeTests
         app.Quit();
     }
 
+    /// <summary>The keys as soon as the page is named, before the window has come to rest.</summary>
+    [Fact]
+    public void FindsAtOnceAfterStarting()
+    {
+        string document = Sample(12), wanted = $"Match 1 of {SamplePdf.Count(12, "lantern")}";
+        for (int start = 0; start < 8; start++)
+        {
+            using var app = new AppSession(exe, document);
+            Expect(app, "PageReadout", "Page 1 of 12");
+            app.Press(VirtualKeyShort.KEY_F, VirtualKeyShort.CONTROL);
+            app.Type("lantern");
+            Expect(app, "FindCount", wanted);
+            app.Quit();
+        }
+    }
+
     [Fact]
     public void FindsFromTheMenuAndANewQueryTakesOver()
     {

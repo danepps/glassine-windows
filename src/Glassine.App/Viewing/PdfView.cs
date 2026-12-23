@@ -80,7 +80,9 @@ internal sealed partial class PdfView : UserControl
         StartSelecting();
         Loaded += (_, _) =>
         {
-            Focus(FocusState.Programmatic); // the first document can be shown before this, when nothing takes the focus
+            // The first document can be shown before this, when nothing takes the
+            // focus. But a reader who is quick with Ctrl+F is in the find field.
+            if (FocusManager.GetFocusedElement(XamlRoot) is not TextBox) Focus(FocusState.Programmatic);
             XamlRoot.Changed += (_, _) =>
             {
                 if (layout is not null && layout.Scale != PixelsPerPoint) Arrange(Anchor(0, 0), 0, 0);
