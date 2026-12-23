@@ -62,6 +62,12 @@ public sealed partial class ReaderView : UserControl
             KeepPlace();
             app.SaveHistory();
         };
+        Loaded += (_, _) =>
+        {
+            // The document can be shown, or its password asked for, before this, when nothing
+            // takes the focus. But a reader who is quick with Ctrl+F is in the find field.
+            if (!Dialogs.IsOpen && FocusManager.GetFocusedElement(XamlRoot) is not (TextBox or PasswordBox)) TakeKeys();
+        };
         StartHighlighting();
         StartNavigating();
     }
