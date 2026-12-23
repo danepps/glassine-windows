@@ -188,6 +188,7 @@ void Trial()
         app.WaitForText("PageReadout", text => text.StartsWith("Page 1 of "), "page 1");
         if (document == memo) AppSession.WaitFor("the outline", () => app.OutlineItems().Length > 0 ? app : null);
         // In the page's margin, where it does nothing: a click closes the Start menu, which Windows 11 opens over a desktop that is new.
+        app.Settle(); // the sidebar may still be opening, and then the click is on that
         app.ClickPage(20, 100);
         Save(app, "trial-" + name);
         // The readout is there before the page is. Its letters are what shows that the page has been drawn.
