@@ -5,8 +5,8 @@ using Windows.System;
 namespace Glassine.App.Services;
 
 /// <summary>
-/// The only place where something named by a document is handed to Windows.
-/// What <see cref="Core.LinkPolicy"/> allows comes here and nothing else does.
+/// The only place where anything is handed to Windows: of what a document names,
+/// what <see cref="Core.LinkPolicy"/> allows and nothing else; and the error log, from About.
 /// It starts no program and takes no command line.
 /// </summary>
 internal static class Handover

@@ -12,6 +12,8 @@ using Screen = Glassine.App.Automation.Screen;
 // links   <exe> <folder>           those of links, the contents and going to a page
 // memo    <exe> <folder>           the Markdown ones alone
 // tabs    <exe> <folder>           those of tabs, recent documents, settings and the password
+// about   <exe> <folder>           that of About
+// trial   <exe> <folder>           sees that the app opens a PDF and Markdown, and fails if it does not
 // handovers <exe> <times> <folder>  launches while another window closes or does not answer, and what became of each
 // backdrops <exe> <folder>         photographs of it over a patterned background
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
@@ -31,6 +33,8 @@ switch (command)
     case "links": Links(); break;
     case "memo": Memo(); break;
     case "tabs": Tabs(); break;
+    case "about": About(); break;
+    case "trial": Trial(); break;
     case "backdrops": Backdrops(); break;
     case "handovers": return HandOver(int.Parse(args[2])) ? 0 : 1;
     default: throw new ArgumentException(command);
@@ -229,6 +233,42 @@ void Shots()
     Links();
     Memo();
     Tabs();
+    About();
+}
+
+void About() => Try("about", () =>
+{
+    using var app = new AppSession(exe, sample);
+    app.WaitForText("PageReadout", text => text == "Page 1 of 200", "page 1");
+    app.ShowAbout();
+    Save(app, "60-about");
+    app.Answer("Close");
+    app.Quit();
+});
+
+// Nothing here is caught: a build that fails this is not for a tester.
+void Trial()
+{
+    foreach (var (name, document) in ((string, string)[])[("pdf", sample), ("markdown", memo)])
+    {
+        using var app = new AppSession(exe, document);
+        app.WaitForText("PageReadout", text => text.StartsWith("Page 1 of "), "page 1");
+        if (document == memo) AppSession.WaitFor("the outline", () => app.OutlineItems().Length > 0 ? app : null);
+        // In the page's margin, where it does nothing: a click closes the Start menu, which Windows 11 opens over a desktop that is new.
+        app.Settle(); // the sidebar may still be opening, and then the click is on that
+        app.ClickPage(20, 100);
+        Save(app, "trial-" + name);
+        // The readout is there before the page is. Its letters are what shows that the page has been drawn.
+        using var picture = app.Capture();
+        var pages = app.Find("Pages")!.BoundingRectangle;
+        var frame = Screen.FrameOf(app.Window.Properties.NativeWindowHandle.Value);
+        double ink = Screen.Share(picture, new(pages.X - frame.X, pages.Y - frame.Y, pages.Width, pages.Height), 0x202020, 48);
+        Console.WriteLine($"{name}: {ink:P2} of the page is ink");
+        if (ink < 0.002) throw new InvalidOperationException($"No page of the {name} is to be seen.");
+        Console.WriteLine(app.ShowAbout());
+        app.Answer("Close");
+        if (app.Quit() is not 0 and var code) throw new InvalidOperationException($"It ended with code 0x{code:X8}.");
+    }
 }
 
 // Tabs, the list of recent documents, the settings and the password.

@@ -9,6 +9,8 @@ The plan: a C# and WinUI 3 app, PDFium for PDFs, an offscreen WebView2 to
 typeset Markdown into pages, and the Markdown pipeline shared with the Mac
 app from its Swift package.
 
+To try it without building it, see [TESTING.md](TESTING.md).
+
 ## Building
 
 Needs the .NET 11 SDK and Swift 6.4 or later. On Windows, Swift also needs the
@@ -75,6 +77,9 @@ macOS (zsh), for working on the library without a PC:
 
     ./tools/Publish-App.ps1 -Variants aot -Destination artifacts/app
     artifacts/app/aot/Glassine.exe sample.pdf
+
+Help > About Glassine names the commit if `GlassineCommit` was set to it for the
+build, as the App workflow does. Otherwise it says 'Local build'.
 
 By default it is an ordinary folder with an exe, carrying the Windows App SDK.
 `-p:WindowsPackageType=MSIX` makes a package from the same project. The identity
@@ -204,6 +209,9 @@ What Glassine keeps is in `%LOCALAPPDATA%\Glassine`:
 - `settings.history.json`: the paths of the last 30 documents opened, when, and
   how many pages they had; and for the last 500 read, the path, page, place on
   it, zoom, whether the sidebar was open, and when.
+- `errors.log`: the errors that ended the app, if any did. They can name files.
+- `Typesetter`: the WebView2 runtime's own files. It runs in private mode, so
+  no document is among them.
 
 The sidebar key is F4, since Ctrl+Win+S is not an app's to take. Arrows move
 by a page, as on the Mac.

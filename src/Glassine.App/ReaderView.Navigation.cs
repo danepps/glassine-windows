@@ -79,7 +79,7 @@ public sealed partial class ReaderView
     }
 
     /// <summary>What Windows cannot do it says in several ways.</summary>
-    private static async Task<bool> Succeeds(Func<Task<bool>> work)
+    internal static async Task<bool> Succeeds(Func<Task<bool>> work)
     {
         try { return await work(); }
         catch (Exception error) when (error is COMException or IOException or UnauthorizedAccessException or ArgumentException) { return false; }
