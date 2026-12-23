@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Glassine.App.Diagnostics;
 using Glassine.App.Services;
 using Glassine.Core;
 using Glassine.Viewer;
@@ -59,11 +60,14 @@ public sealed partial class MainWindow
     internal void ReceiveFiles()
     {
         if (closing || mayClose || SingleInstance.Take() is not { Count: > 0 } launches) return;
-        Diagnostics.LaunchTimeline.Mark("took");
         if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter) presenter.Restore();
         Activate();
         SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
-        foreach (string file in launches.SelectMany(files => files)) Open(file);
+        foreach (string file in launches.SelectMany(files => files))
+        {
+            if (Probe.TakenPath is { } list) File.AppendAllLines(list, [file]);
+            Open(file);
+        }
     }
 
     [LibraryImport("user32")]

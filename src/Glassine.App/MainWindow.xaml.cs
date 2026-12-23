@@ -77,7 +77,6 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         {
             Reader?.KeepPlace(); // by the time it has closed, the page is no longer anywhere
             mayClose |= !tabs.Any(tab => tab.Reader is { HasUnsaved: true });
-            Diagnostics.LaunchTimeline.Mark("closing");
             if (mayClose) return;
             e.Cancel = true;
             CloseWindow();

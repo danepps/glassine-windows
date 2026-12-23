@@ -22,7 +22,6 @@ public static partial class Program
         LaunchTimeline.Mark("main");
         ErrorLog.Start();
         XamlCheckProcessRequirements();
-        LaunchTimeline.Mark("checked");
         WinRT.ComWrappersSupport.InitializeComWrappers();
         string settingsPath = Path.GetFullPath(Probe.SettingsPath
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Glassine", "settings.json"));

@@ -9,7 +9,7 @@ public enum Outcome
     /// <summary>A window has it.</summary>
     Shown,
 
-    /// <summary>The launch was over before the window was asked to close, which then took the file with it.</summary>
+    /// <summary>The window had opened it when its turn came to close, and closed with it as with any other tab.</summary>
     ClosedWithTheWindow,
 
     /// <summary>No app is left, and none showed it.</summary>
@@ -32,25 +32,23 @@ public static partial class Handovers
     public static (Outcome Outcome, double Seconds) WhileClosing(string exe, string first, string second, int after, IReadOnlyDictionary<string, string> settings)
     {
         var since = DateTime.Now;
+        string taken = Path.GetTempFileName();
+        settings = new Dictionary<string, string>(settings) { ["TAKEN"] = taken };
         using var app = Shown(exe, first, settings);
         nint window = app.MainWindowHandle;
         var clock = Stopwatch.StartNew();
         const int lead = 100;
-        double closed = 0;
         var closing = new Thread(() =>
         {
             Until(clock, lead);
-            closed = clock.Elapsed.TotalMilliseconds;
             PostMessage(window, 0x10, 0, 0); // WM_CLOSE
         });
         closing.Start();
         Until(clock, lead + after);
         using var launch = AppSession.Start(exe, second, settings);
         closing.Join();
-        long asked = Environment.TickCount64 - (long)(clock.Elapsed.TotalMilliseconds - closed);
-        var result = Watch(exe, since, second, launch, closed, clock);
-        if (result.Item1 == Outcome.Lost) Console.WriteLine($"lost: first {app.Id}, second {launch.Id}, asked to close {asked % 100000}, launch ended {(launch.ExitTime - launch.StartTime).TotalMilliseconds:0} ms after its start: {Read(settings["TRACE"])}");
-        return result;
+        try { return Watch(exe, since, second, launch, clock, taken); }
+        finally { File.Delete(taken); }
     }
 
     /// <summary>Gives a file to a launch while the app that is running is held still, as one that has stopped answering.</summary>
@@ -69,7 +67,7 @@ public static partial class Handovers
                 Thread.Sleep(moment);
                 app.Kill();
             }
-            return Watch(exe, since, second, launch, closed: 0, clock);
+            return Watch(exe, since, second, launch, clock);
         }
         finally
         {
@@ -95,19 +93,18 @@ public static partial class Handovers
     }
 
     /// <summary>Waits for a window with the file, in whichever process, and then ends them all.</summary>
-    private static (Outcome, double) Watch(string exe, DateTime since, string document, Process launch, double closed, Stopwatch clock)
+    private static (Outcome, double) Watch(string exe, DateTime since, string document, Process launch, Stopwatch clock, string? taken = null)
     {
         TimeSpan? empty = null;
-        bool wasEarly = false;
         try
         {
             while (clock.Elapsed < limit)
             {
                 var running = Running(exe, since);
                 if (running.Any(app => Shows(app, document))) return (Outcome.Shown, clock.Elapsed.TotalSeconds);
-                if (launch.HasExited && !wasEarly) wasEarly = closed > 0 && (launch.ExitTime - launch.StartTime).TotalMilliseconds + Begun(launch, clock) < closed;
                 if (running.Length > 0) empty = null;
-                else if ((empty ??= clock.Elapsed) < clock.Elapsed - TimeSpan.FromSeconds(1)) return (wasEarly ? Outcome.ClosedWithTheWindow : Outcome.Lost, clock.Elapsed.TotalSeconds);
+                else if ((empty ??= clock.Elapsed) < clock.Elapsed - TimeSpan.FromSeconds(1))
+                    return (taken is not null && File.ReadAllLines(taken).Contains(document) ? Outcome.ClosedWithTheWindow : Outcome.Lost, clock.Elapsed.TotalSeconds);
                 Thread.Sleep(5);
             }
             return (launch.HasExited ? Outcome.Lost : Outcome.Hung, clock.Elapsed.TotalSeconds);
@@ -122,9 +119,6 @@ public static partial class Handovers
         }
     }
 
-    /// <summary>When a process began, by the clock of the trial.</summary>
-    private static double Begun(Process launch, Stopwatch clock) => clock.Elapsed.TotalMilliseconds - (DateTime.Now - launch.StartTime).TotalMilliseconds;
-
     /// <summary>The processes of the build on trial, begun since the trial was. Others of the same name are somebody's own.</summary>
     private static Process[] Running(string exe, DateTime since) =>
         [.. Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)).Where(app =>
@@ -132,12 +126,6 @@ public static partial class Handovers
             try { return app.StartTime >= since && string.Equals(app.MainModule?.FileName, Path.GetFullPath(exe), StringComparison.OrdinalIgnoreCase); }
             catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { return false; } // it has ended
         })];
-
-    public static string Read(string path) // temporary
-    {
-        using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
-        return reader.ReadToEnd().ReplaceLineEndings(" ");
-    }
 
     private static void Until(Stopwatch clock, double milliseconds)
     {

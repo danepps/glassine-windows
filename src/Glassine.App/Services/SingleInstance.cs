@@ -69,14 +69,12 @@ internal static partial class SingleInstance
         // On a thread of another kind: this one would have to go on taking messages meanwhile.
         var giving = Task.Run(async () => await first.RedirectActivationToAsync(AppInstance.GetCurrent().GetActivatedEventArgs()));
         Task.WaitAny([giving, app.WaitForExitAsync()], limit);
-        Diagnostics.LaunchTimeline.Mark($"gave-{giving.Status}");
         return giving.IsCompletedSuccessfully;
     }
 
     private static void Launch(IEnumerable<string> files)
     {
         using var app = Process.Start(Environment.ProcessPath!, files);
-        Diagnostics.LaunchTimeline.Mark($"launched-{app.Id}");
         AllowSetForegroundWindow(app.Id);
     }
 
@@ -90,7 +88,6 @@ internal static partial class SingleInstance
     /// </summary>
     public static void Leave()
     {
-        Diagnostics.LaunchTimeline.Mark("leaving");
         AppInstance.GetCurrent().UnregisterKey();
         lock (gate) hasLeft = true;
         foreach (var files in Take()) Launch(files);
@@ -116,7 +113,6 @@ internal static partial class SingleInstance
 
     private static void Receive(IReadOnlyList<string> files)
     {
-        Diagnostics.LaunchTimeline.Mark($"received-{files.Count}");
         Action? tell;
         bool late;
         lock (gate)

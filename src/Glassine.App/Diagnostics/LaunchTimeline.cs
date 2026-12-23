@@ -35,15 +35,6 @@ internal static partial class LaunchTimeline
 
     public static void Mark(string name)
     {
-        if (Environment.GetEnvironmentVariable("GLASSINE_TRACE") is { Length: > 0 } trace) // temporary
-        {
-            GetProcessTimes(GetCurrentProcess(), out long created, out _, out _, out _);
-            lock (marks)
-            {
-                using var stream = new FileStream(trace, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
-                stream.Write(Encoding.UTF8.GetBytes(FormattableString.Invariant($"{name}@{(Now - created) / 10_000.0:0}/{Environment.ProcessId}/{Environment.TickCount64 % 100000}\n")));
-            }
-        }
         if (Probe.TimelinePath is not null) marks.Enqueue((name, Now));
     }
 
