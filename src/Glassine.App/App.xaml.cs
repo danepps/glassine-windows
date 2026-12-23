@@ -1,5 +1,6 @@
 using Glassine.App.Diagnostics;
 using Glassine.App.Services;
+using Glassine.Viewer;
 using Microsoft.UI.Xaml;
 
 namespace Glassine.App;
@@ -8,12 +9,14 @@ public partial class App : Application
 {
     private readonly DocumentOpener opener;
     private readonly Opening? first;
+    private readonly SettingsStore settings;
     private Window? window;
 
     /// <param name="first">The document named on the command line, already being opened.</param>
-    internal App(DocumentOpener opener, Opening? first)
+    internal App(DocumentOpener opener, Opening? first, SettingsStore settings)
     {
         this.opener = opener;
+        this.settings = settings;
         this.first = first;
         ErrorLog.Watch(this);
         InitializeComponent();
@@ -29,7 +32,7 @@ public partial class App : Application
             window.Activate();
             return;
         }
-        var main = new MainWindow(opener);
+        var main = new MainWindow(opener, settings);
         window = main;
         LaunchTimeline.Mark("window");
         LaunchTimeline.MarkFirstFrame(thenWrite: first is null);

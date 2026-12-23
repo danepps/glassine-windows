@@ -16,6 +16,9 @@ internal static class Probe
     /// <summary>A file to write errors to.</summary>
     public static string? ErrorPath { get; } = Read("ERRORS");
 
+    /// <summary>The settings file to use in place of the reader's.</summary>
+    public static string? SettingsPath { get; } = Read("SETTINGS");
+
     /// <summary>Open a window with nothing in it, to see what the framework itself costs.</summary>
     public static bool BareWindow { get; } = Read("BARE_WINDOW") == "1";
 

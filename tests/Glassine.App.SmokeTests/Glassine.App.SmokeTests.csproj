@@ -20,6 +20,8 @@
   <ItemGroup>
     <Using Include="Xunit" />
     <ProjectReference Include="..\Glassine.App.Automation\Glassine.App.Automation.csproj" />
+    <ProjectReference Include="..\..\src\Glassine.Pdf\Glassine.Pdf.csproj" />
+    <None Include="..\Glassine.Pdf.Tests\Fixtures\signature-field.pdf" Link="Fixtures\signature-field.pdf" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

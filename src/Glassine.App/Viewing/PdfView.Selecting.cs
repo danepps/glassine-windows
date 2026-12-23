@@ -29,6 +29,12 @@ internal sealed partial class PdfView
     /// <summary>There is a selection, or another, or none.</summary>
     public event Action? SelectionChanged;
 
+    /// <summary>
+    /// A menu is asked for, by the right button or the keyboard. The first is
+    /// the place on a page, or null for the keyboard; the second is where to open it, in this view.
+    /// </summary>
+    public event Action<PagePoint?, Windows.Foundation.Point>? MenuAsked;
+
     /// <summary>The keys for copying were pressed on the page.</summary>
     public event Action? CopyAsked;
 
@@ -73,6 +79,14 @@ internal sealed partial class PdfView
             if (!dragging) ProtectedCursor = arrow;
         };
         pull.Tick += (_, _) => PullOn();
+        ContextRequested += (_, e) =>
+        {
+            if (layout is null || texts is null) return;
+            PagePoint? at = e.TryGetPosition(sheet, out var inSheet) ? PointAt(inSheet) : null;
+            if (!e.TryGetPosition(this, out var here)) here = new(ActualWidth / 2, ActualHeight / 3);
+            MenuAsked?.Invoke(at, here);
+            e.Handled = true;
+        };
     }
 
     private void SetSelectable(ViewerDocument? shown)
@@ -200,14 +214,21 @@ internal sealed partial class PdfView
     /// <summary>Scrolls to a match if it is not well in sight, and draws the eye to it.</summary>
     private void ShowMatch(FindHit hit)
     {
-        if (layout is null || texts is null || hit.Match.Rects.Count == 0) return;
-        var geometry = texts.Get(hit.Match.PageIndex).Geometry;
-        var target = layout.RectOf(hit.Match.PageIndex, geometry, hit.Match.Rects[0]);
+        if (layout is null || hit.Match.Rects.Count == 0) return;
+        BringIntoSight(hit.Match.PageIndex, hit.Match.Rects[0]);
+        Remark();
+        marks.Pulse();
+    }
+
+    /// <summary>Scrolls to a part of a page if it is not well in sight.</summary>
+    /// <param name="rect">In page space.</param>
+    public void BringIntoSight(int onPage, PdfRect rect)
+    {
+        if (layout is null || document is null) return;
+        var target = layout.RectOf(onPage, document.Pdf.Pages[onPage].Geometry, rect);
         var window = Window;
         var (x, y) = Scrolling.ToShow(target, window, 40 * Density);
         if (x != window.X || y != window.Y) ScrollTo(x / Density, y / Density);
-        Remark();
-        marks.Pulse();
     }
 
     private void Remark()
