@@ -127,6 +127,123 @@ public sealed class AppSession : IDisposable
         }
     }
 
+    // Places on the first page, which must be scrolled to its top and 612 points wide.
+
+    private (double Scale, double Left, double Top) FirstPage()
+    {
+        var pages = Find("Pages")!.BoundingRectangle;
+        double shown = double.Parse(Text("ZoomReadout").TrimEnd('%', ' ')) / 100 * 96 / 72, fitted = (pages.Width - 24) / 612.0;
+        double scale = Math.Abs(shown - fitted) < 0.01 ? fitted : shown; // the readout is in whole percents
+        return (scale, pages.X + Math.Max(12, (pages.Width - 612 * scale) / 2), pages.Y + 12);
+    }
+
+    /// <summary>Where a point of the page is on the screen.</summary>
+    /// <param name="x">Points from the page's left.</param>
+    /// <param name="y">Points from the page's top.</param>
+    public Point OnScreen(double x, double y)
+    {
+        var (scale, left, top) = FirstPage();
+        return new((int)Math.Round(left + x * scale), (int)Math.Round(top + y * scale));
+    }
+
+    /// <summary>A part of the page, as it is in what <see cref="Capture"/> gives.</summary>
+    public Rectangle InPicture(double x, double y, double width, double height)
+    {
+        var frame = Screen.FrameOf(Window.Properties.NativeWindowHandle.Value);
+        Point from = OnScreen(x, y), to = OnScreen(x + width, y + height);
+        return Rectangle.FromLTRB(from.X - frame.X, from.Y - frame.Y, to.X - frame.X, to.Y - frame.Y);
+    }
+
+    /// <summary>Clicks on the page, so many times in a row.</summary>
+    public void ClickPage(double x, double y, int times = 1, bool shift = false)
+    {
+        var at = OnScreen(x, y);
+        Mouse.Position = new(at.X - 3, at.Y);
+        Thread.Sleep(600); // longer than a double click, so that the last one does not count
+        Mouse.Position = at;
+        Thread.Sleep(100);
+        VirtualKeyShort[] with = shift ? [VirtualKeyShort.SHIFT] : [];
+        using (Keyboard.Pressing(with))
+        {
+            for (int click = 0; click < times; click++)
+            {
+                Mouse.Down();
+                Thread.Sleep(30);
+                Mouse.Up();
+                Thread.Sleep(50);
+            }
+            Thread.Sleep(150);
+        }
+    }
+
+    /// <summary>Drags over the page as a hand does, by way of points between.</summary>
+    public void DragPage((double X, double Y) from, (double X, double Y) to)
+    {
+        Point start = OnScreen(from.X, from.Y), end = OnScreen(to.X, to.Y);
+        Thread.Sleep(600);
+        Mouse.Position = start;
+        Thread.Sleep(100);
+        Mouse.Down();
+        for (int step = 1; step <= 10; step++)
+        {
+            Mouse.Position = new(start.X + (end.X - start.X) * step / 10, start.Y + (end.Y - start.Y) * step / 10);
+            Thread.Sleep(30);
+        }
+        Mouse.Up();
+        Thread.Sleep(150);
+    }
+
+    public void PointAtPage(double x, double y)
+    {
+        var at = OnScreen(x, y);
+        Mouse.Position = new(at.X - 5, at.Y);
+        Thread.Sleep(100);
+        Mouse.Position = at;
+        Thread.Sleep(300);
+    }
+
+    public void Type(string text)
+    {
+        Window.SetForeground();
+        Keyboard.Type(text);
+        Wait.UntilInputIsProcessed();
+    }
+
+    /// <summary>Copies with the keys, once, and gives what is then on the clipboard.</summary>
+    public string Copy() => Copied(() => Press(VirtualKeyShort.KEY_C, VirtualKeyShort.CONTROL));
+
+    /// <summary>What some way of copying puts on the clipboard; empty when it puts nothing there.</summary>
+    public static string Copied(Action copy)
+    {
+        OnClipboard(System.Windows.Forms.Clipboard.Clear);
+        copy();
+        string text = "";
+        for (int look = 0; look < 60 && text.Length == 0; look++)
+        {
+            Thread.Sleep(50);
+            OnClipboard(() => text = System.Windows.Forms.Clipboard.GetText());
+        }
+        return text;
+    }
+
+    /// <summary>The clipboard answers only to a thread of the old kind.</summary>
+    private static void OnClipboard(Action work)
+    {
+        Exception? error = null;
+        var thread = new Thread(() =>
+        {
+            try { work(); }
+            catch (Exception e) { error = e; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        if (error is not null) throw new InvalidOperationException("The clipboard failed.", error);
+    }
+
+    public string[] ResultRows() => [.. (Find("Results")?.FindAllDescendants(by => by.ByControlType(ControlType.ListItem)) ?? [])
+        .Select(row => string.Join('|', row.FindAllDescendants(by => by.ByControlType(ControlType.Text)).Select(text => text.Properties.Name.ValueOrDefault)))];
+
     /// <summary>Goes to the element, stops there as a hand would, and clicks. A press that comes with the move can be lost.</summary>
     private static void Click(AutomationElement element)
     {

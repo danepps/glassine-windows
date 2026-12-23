@@ -93,7 +93,7 @@ internal sealed partial class PageSurface
         }
     }
 
-    private static void Place(FrameworkElement element, PixelRect bounds, double density)
+    public static void Place(FrameworkElement element, PixelRect bounds, double density)
     {
         double left = bounds.X / density, top = bounds.Y / density, width = bounds.Width / density, height = bounds.Height / density;
         // Each of these is a call into XAML, and most frames change none.

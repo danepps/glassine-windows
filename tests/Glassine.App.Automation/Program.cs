@@ -118,7 +118,43 @@ void Shots()
             });
         Console.WriteLine($"exit code {app.Quit()}");
     });
+    Marks();
     Memo();
+}
+
+// Selected and found text, at several zooms and on dark paper.
+void Marks()
+{
+    string few = Path.Combine(Path.GetTempPath(), "sample-3.pdf");
+    SamplePdf.Write(few, 3);
+    Try("marks", () =>
+    {
+        using var app = new AppSession(exe, few);
+        app.WaitForText("PageReadout", text => text == "Page 1 of 3", "page 1");
+        app.Settle();
+        var (x, y) = SamplePdf.LineStart(2);
+        app.ClickPage(x + 8, y, times: 2);
+        Save(app, "11-word");
+        app.DragPage((x + 60, y), (x + 250, y + 42));
+        Save(app, "12-drag");
+        app.Press(VirtualKeyShort.KEY_1, VirtualKeyShort.CONTROL);
+        Save(app, "13-drag-actual-size");
+        app.Choose("ViewMenu", "Charcoal Paper");
+        Save(app, "14-drag-charcoal");
+        app.Press(VirtualKeyShort.KEY_0, VirtualKeyShort.CONTROL);
+        app.Press(VirtualKeyShort.KEY_F, VirtualKeyShort.CONTROL);
+        app.Type("lantern");
+        app.WaitForText("FindCount", text => text.StartsWith("Match 1 of"), "the first match");
+        Save(app, "15-find-charcoal");
+        app.Choose("ViewMenu", "Original Colors");
+        app.Press(VirtualKeyShort.F3);
+        app.Press(VirtualKeyShort.F3);
+        Save(app, "16-find");
+        for (int step = 0; step < 4; step++) app.Press(VirtualKeyShort.OEM_PLUS, VirtualKeyShort.CONTROL);
+        app.Press(VirtualKeyShort.F3);
+        Save(app, "17-find-zoomed");
+        Console.WriteLine($"exit code {app.Quit()}");
+    });
 }
 
 void Memo()
@@ -134,6 +170,11 @@ void Memo()
         var target = app.OutlineItems().First(item => item.FindFirstDescendant(by => by.ByName("Recommendations")) is not null || item.Properties.Name.ValueOrDefault == "Recommendations");
         target.Patterns.Invoke.Pattern.Invoke();
         Save(app, "09-markdown-jumped");
+        app.Press(VirtualKeyShort.HOME);
+        app.Press(VirtualKeyShort.KEY_F, VirtualKeyShort.CONTROL);
+        app.Type("fish dock");
+        app.WaitForText("FindCount", text => text.StartsWith("Match 1 of"), "the first match");
+        Save(app, "10-markdown-find");
         int code = app.Quit();
         Console.WriteLine($"exit code {code}, browsers left: {app.NewBrowsers().Count}");
     });

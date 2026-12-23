@@ -5,6 +5,9 @@ using Glassine.Core;
 
 namespace Glassine.Viewer;
 
+/// <summary>What the sidebar shows.</summary>
+public enum SidebarPane { Contents, Results }
+
 /// <summary>What the window's words and lists say. The window binds to it and holds no rules of its own.</summary>
 public sealed class ReaderModel : INotifyPropertyChanged
 {
@@ -18,6 +21,8 @@ public sealed class ReaderModel : INotifyPropertyChanged
 
     public string WindowTitle => document is null ? AppName : $"{document.Name} \u2013 {AppName}";
 
+    public bool HasDocument => document is not null;
+
     /// <summary>"Page 2 of 20", or nothing without a document.</summary>
     public string Readout => document is null ? "" : document.Readout(page);
 
@@ -30,6 +35,25 @@ public sealed class ReaderModel : INotifyPropertyChanged
 
     public bool IsSidebarOpen { get; set => Set(ref field, value); }
 
+    public SidebarPane Pane
+    {
+        get;
+        private set
+        {
+            if (field == value) return;
+            field = value;
+            Changed(nameof(Pane));
+            Changed(nameof(ShowsContents));
+            Changed(nameof(ShowsResults));
+        }
+    }
+
+    public bool ShowsContents => Pane == SidebarPane.Contents;
+    public bool ShowsResults => Pane == SidebarPane.Results;
+
+    /// <summary>The find field is out.</summary>
+    public bool IsFinding { get; private set => Set(ref field, value); }
+
     /// <summary>The dark paper pages are shown on, or null for their own colours.</summary>
     public DarkPaper? Paper { get; set => Set(ref field, value); }
 
@@ -41,10 +65,41 @@ public sealed class ReaderModel : INotifyPropertyChanged
         document = shown;
         page = 0;
         Message = "";
+        Changed(nameof(HasDocument));
         Changed(nameof(WindowTitle));
         Changed(nameof(Readout));
         Changed(nameof(ZoomText));
         Outline = [];
+        IsFinding = false;
+        Pane = SidebarPane.Contents;
+    }
+
+    /// <summary>Brings out the find field, and the results in the sidebar.</summary>
+    public void OpenFind()
+    {
+        if (document is null) return;
+        IsFinding = true;
+        ShowPane(SidebarPane.Results);
+    }
+
+    public void CloseFind()
+    {
+        IsFinding = false;
+        DismissResults();
+    }
+
+    /// <summary>Nothing is being looked for: the results leave, and as on the Mac the sidebar with them.</summary>
+    public void DismissResults()
+    {
+        if (Pane != SidebarPane.Results) return;
+        IsSidebarOpen = false;
+        Pane = SidebarPane.Contents;
+    }
+
+    public void ShowPane(SidebarPane pane)
+    {
+        Pane = pane;
+        IsSidebarOpen = true;
     }
 
     /// <summary>Fills in the sidebar, which can be later than the first page.</summary>
@@ -52,7 +107,7 @@ public sealed class ReaderModel : INotifyPropertyChanged
     {
         if (from != document) return;
         Outline = rows;
-        IsSidebarOpen = rows.Count > 0;
+        if (Pane == SidebarPane.Contents) IsSidebarOpen = rows.Count > 0; // or the reader is already finding something
     }
 
     public void Failed(string name, string reason) => Message = $"{name} could not be opened. {reason}";

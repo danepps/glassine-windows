@@ -38,6 +38,33 @@ public static class Scrolling
         return Math.Clamp(target, 0, end);
     }
 
+    /// <summary>
+    /// The offset that shows something found: the one there is when it is well
+    /// inside the window already, and otherwise one that puts it a third of the
+    /// way down. Any units, so long as they are all the same.
+    /// </summary>
+    /// <param name="margin">How near the window's edge is too near.</param>
+    public static (double X, double Y) ToShow(PixelRect target, PixelRect window, double margin)
+    {
+        double x = window.X, y = window.Y;
+        if (target.Y < y + margin || target.Bottom > window.Bottom - margin) y = target.Y - window.Height / 3;
+        if (target.X < x + margin) x = target.X - margin;
+        else if (target.Right > window.Right - margin) x = Math.Min(target.X - margin, target.Right + margin - window.Width);
+        return (x, y);
+    }
+
+    /// <summary>
+    /// How far to scroll at each tick of a drag that has left the window: more
+    /// the further out it is, and nothing while it is inside.
+    /// </summary>
+    /// <param name="at">Where the pointer is along the window's side.</param>
+    /// <param name="length">The side's length.</param>
+    public static double Pull(double at, double length)
+    {
+        double past = at < 0 ? at : at > length ? at - length : 0;
+        return past == 0 ? 0 : Math.Clamp(past * 0.4 + Math.Sign(past) * 2, -80, 80);
+    }
+
     /// <summary>The offset that brings a page's top, and the gap above it, to the top of the window.</summary>
     public static double PageTop(PageLayout layout, int page) =>
         layout.PageCount == 0 ? 0 : layout[Math.Clamp(page, 0, layout.PageCount - 1)].Y - layout.Gap;

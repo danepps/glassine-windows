@@ -72,7 +72,15 @@ public sealed partial class PdfDocument
     {
         ObjectDisposedException.ThrowIf(handle.IsClosed, this);
         PdfPageText? page = null;
-        string text = searchedText[index] ??= (page = pages[index].Text).Text;
+        string text;
+        try
+        {
+            text = searchedText[index] ??= (page = pages[index].Text).Text;
+        }
+        catch (PdfException)
+        {
+            return []; // a damaged page does not stop the search of the others
+        }
         var ranges = search.Find(text);
         if (ranges.Count == 0) return [];
         page ??= pages[index].Text;

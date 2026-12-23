@@ -37,6 +37,29 @@ public sealed class ViewerDocument : IDisposable
 
     public string Readout(int page) => PageReadout.Text(page, Pdf.PageCount, Pdf.PageLabels[page]).String;
 
+    /// <summary>Whether the file lets its text be copied.</summary>
+    public bool CanCopy => Pdf.Permissions.HasFlag(PdfPermissions.Copy);
+
+    /// <summary>The selected text, as it should be pasted. Reads every page of it, so not for the interface's thread.</summary>
+    /// <param name="isWord">Whether a dictionary has the word, for hyphens at line ends. Null when there is none.</param>
+    /// <exception cref="ObjectDisposedException"/>
+    public string CopyText(TextSelection selection, Func<string, bool>? isWord = null)
+    {
+        return Pdf.CopyText(Spans(), isWord);
+
+        IEnumerable<PdfTextSpan> Spans()
+        {
+            for (int page = selection.FirstPage; page <= selection.LastPage; page++)
+                if (LengthOf(page) is { } length && selection.RangeOn(page, length) is { } range) yield return new(page, range);
+        }
+
+        int? LengthOf(int page)
+        {
+            try { return Pdf.Pages[page].Text.Text.Length; }
+            catch (PdfException) { return null; } // damaged: it has nothing to copy
+        }
+    }
+
     /// <summary>Draws a tile, clear where it reaches past the page. Safe on any thread.</summary>
     /// <param name="pixels">Filled from the start; <see cref="TilePlan.TileBytes"/> of it.</param>
     public void Draw(TileKey tile, byte[] pixels)
