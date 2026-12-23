@@ -1,6 +1,8 @@
 using System.ComponentModel;
+using System.Runtime.InteropServices;
 using Glassine.App.Diagnostics;
 using Glassine.App.Services;
+using Glassine.App.Viewing;
 using Glassine.Core;
 using Glassine.Viewer;
 using Microsoft.UI.Composition.SystemBackdrops;
@@ -11,20 +13,29 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Windows.Storage.Pickers;
 using Windows.System;
+using DispatcherQueuePriority = Microsoft.UI.Dispatching.DispatcherQueuePriority; // Windows.System has one too
 
 namespace Glassine.App;
 
 /// <summary>A window on one document. It joins the menus, the model and the page view, and decides nothing itself.</summary>
 public sealed partial class MainWindow : Window
 {
+    /// <summary>How long the reader stops typing before the search begins.</summary>
+    private static readonly TimeSpan typingPause = TimeSpan.FromMilliseconds(250);
+
     private readonly DocumentOpener opener;
+    private readonly DispatcherTimer typing = new() { Interval = typingPause };
     private Opening? latest;
+    private bool findAsked, syncing;
 
     public ReaderModel Model { get; } = new();
+
+    public FindSession Find { get; }
 
     internal MainWindow(DocumentOpener opener)
     {
         this.opener = opener;
+        Find = new(work => DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => work()));
         InitializeComponent();
         // The + and - of the main keyboard, which VirtualKey has no names for,
         // so XAML cannot say them. Shift, because + is above = on many layouts.
@@ -53,7 +64,17 @@ public sealed partial class MainWindow : Window
         Model.PropertyChanged += OnModelChanged;
         Pages.PageChanged += Model.PageChanged;
         Pages.ZoomChanged += Model.ZoomChanged;
-        Closed += (_, _) => Pages.Close();
+        Pages.Find = Find;
+        Pages.SelectionChanged += () => CopyItem.IsEnabled = Pages.Selection is not null && Pages.Document is { CanCopy: true };
+        Pages.CopyAsked += Copy;
+        ResultsList.ItemsSource = Find.Hits;
+        Find.Shown += hit => SelectResult(hit);
+        typing.Tick += (_, _) => FindTyped();
+        Closed += (_, _) =>
+        {
+            Find.SetDocument(null);
+            Pages.Close();
+        };
     }
 
     /// <summary>Shows a document once it is open, unless another has been asked for by then.</summary>
@@ -78,6 +99,9 @@ public sealed partial class MainWindow : Window
         }
 
         Pages.FirstDrawn += Drawn;
+        typing.Stop();
+        FindField.Text = "";
+        Find.SetDocument(document.Pdf); // before the page view closes the last one
         Model.Show(document);
         Pages.Show(document);
 
@@ -102,6 +126,9 @@ public sealed partial class MainWindow : Window
             case nameof(ReaderModel.Outline):
                 OutlineList.ItemsSource = Model.Outline.ToList(); // a type of its own, which Native AOT has to know at build time
                 break;
+            case nameof(ReaderModel.Pane):
+                Panes.SelectedItem = Model.ShowsResults ? ResultsPane : ContentsPane;
+                break;
             case nameof(ReaderModel.Paper):
                 Pages.Paper = Model.Paper;
                 Root.RequestedTheme = Model.Paper is null ? ElementTheme.Default : ElementTheme.Dark;
@@ -123,8 +150,127 @@ public sealed partial class MainWindow : Window
         // An open menu is in a layer of its own, not under this window's root.
         for (var from = e.OldFocusedElement; from is not null; from = VisualTreeHelper.GetParent(from))
             if (from == Root) return;
-        if (e.OldFocusedElement is not null) DispatcherQueue.TryEnqueue(() => Pages.Focus(FocusState.Programmatic));
+        if (e.OldFocusedElement is not null) DispatcherQueue.TryEnqueue(() =>
+        {
+            if (findAsked) FindField.Focus(FocusState.Programmatic);
+            else Pages.Focus(FocusState.Programmatic);
+        });
     }
+
+    private async void Copy()
+    {
+        if (Pages.Document is not { CanCopy: true } document || Pages.Selection is not { } selection) return;
+        try
+        {
+            string text = await Task.Run(() => document.CopyText(selection, WordList.Find()));
+            if (text.Length > 0 && !await TextClipboard.SetAsync(text)) Beep();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Closed meanwhile.
+        }
+    }
+
+    // Finding
+
+    private void OpenFind()
+    {
+        if (!Model.HasDocument) return;
+        Model.OpenFind();
+        FindField.Focus(FocusState.Programmatic);
+        FindField.SelectAll();
+        // Chosen from the menu, it has to wait for the menu to give up the keys.
+        findAsked = true;
+        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            FindField.Focus(FocusState.Programmatic);
+            findAsked = false;
+        });
+    }
+
+    private void CloseFind()
+    {
+        typing.Stop();
+        FindField.Text = "";
+        Find.Start("");
+        Model.CloseFind();
+        Pages.Focus(FocusState.Programmatic);
+    }
+
+    private void OnFindTyped(object sender, TextChangedEventArgs e)
+    {
+        typing.Stop();
+        if (string.IsNullOrWhiteSpace(FindField.Text)) FindTyped();
+        else typing.Start();
+    }
+
+    private void FindTyped()
+    {
+        typing.Stop();
+        if (!Find.Search(FindField.Text)) return;
+        if (Find.Query.Length > 0) Model.ShowPane(SidebarPane.Results);
+        else Model.DismissResults();
+    }
+
+    private void FindNext() => Step(1);
+
+    private void FindPrevious() => Step(-1);
+
+    private void Step(int by)
+    {
+        // What was just typed and has not been searched for yet comes first.
+        bool isNew = typing.IsEnabled && FindField.Text.Trim() != Find.Query;
+        typing.Stop();
+        if (isNew) FindTyped();
+        else if (FindField.Text.Trim().Length == 0) OpenFind();
+        else if (!Find.Step(by, FindField.Text)) Beep();
+    }
+
+    /// <summary>Before the field itself has the key.</summary>
+    private void OnFindFieldKey(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Enter) return;
+        Step(PdfView.IsDown(VirtualKey.Shift) ? -1 : 1);
+        e.Handled = true;
+    }
+
+    private void OnFindBarKey(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Escape) return;
+        CloseFind();
+        e.Handled = true;
+    }
+
+    private void OnPaneChosen(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    {
+        if (sender.SelectedItem == ContentsPane && !Model.ShowsContents) Model.ShowPane(SidebarPane.Contents);
+        else if (sender.SelectedItem == ResultsPane && !Model.ShowsResults) OpenFind();
+    }
+
+    private void SelectResult(FindHit hit)
+    {
+        syncing = true;
+        ResultsList.SelectedIndex = hit.Index;
+        syncing = false;
+        ResultsList.ScrollIntoView(hit);
+    }
+
+    private void OnResultSelected(object sender, SelectionChangedEventArgs e)
+    {
+        if (!syncing && ResultsList.SelectedIndex is >= 0 and var index && index != Find.Index) Find.Show(index);
+    }
+
+    /// <summary>Also for the row that is selected already.</summary>
+    private void OnResultClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is FindHit hit) Find.Show(hit.Index);
+    }
+
+    private static void Beep() => MessageBeep(0);
+
+    [LibraryImport("user32")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool MessageBeep(uint sound);
 
     private void OnOutlineClick(object sender, ItemClickEventArgs e)
     {

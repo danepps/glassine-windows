@@ -25,6 +25,42 @@ public static partial class Screen
         return picture;
     }
 
+    /// <summary>How much of an area is of a colour, 0 to 1.</summary>
+    public static double Share(Bitmap picture, Rectangle area, uint rgb, int tolerance = 4)
+    {
+        int near = 0;
+        for (int y = area.Top; y < area.Bottom; y++)
+            for (int x = area.Left; x < area.Right; x++)
+                if (Near(picture.GetPixel(x, y), rgb, tolerance)) near++;
+        return near / (double)(area.Width * area.Height);
+    }
+
+    [LibraryImport("user32", EntryPoint = "mouse_event")] private static partial void MouseEvent(uint flags, int x, int y, int data, nint extra);
+    [LibraryImport("user32")] private static partial int GetSystemMetrics(int index);
+
+    /// <summary>
+    /// Moves the pointer as a mouse does, with an event in the input queue.
+    /// Setting its position puts it there without one, and XAML need not hear of it.
+    /// </summary>
+    public static void MovePointer(Point to)
+    {
+        int left = GetSystemMetrics(76), top = GetSystemMetrics(77), width = GetSystemMetrics(78), height = GetSystemMetrics(79);
+        static int Part(int at, int of) => (int)((at * 65536L + of - 1) / of);
+        MouseEvent(0x0001 | 0x4000 | 0x8000, Part(to.X - left, width), Part(to.Y - top, height), 0, 0); // move, whole desktop, absolute
+    }
+
+    [StructLayout(LayoutKind.Sequential)] private struct CursorInfo { public int Size, Flags; public nint Cursor; public int X, Y; }
+
+    [LibraryImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool GetCursorInfo(ref CursorInfo info);
+    [LibraryImport("user32", EntryPoint = "LoadCursorW")] private static partial nint LoadCursor(nint module, nint name);
+
+    /// <summary>The pointer is the bar shown over text.</summary>
+    public static bool PointerIsBeam()
+    {
+        var info = new CursorInfo { Size = Marshal.SizeOf<CursorInfo>() };
+        return GetCursorInfo(ref info) && info.Cursor == LoadCursor(0, 32513);
+    }
+
     public static bool Near(Color a, uint rgb, int tolerance) =>
         Math.Abs(a.R - (int)(rgb >> 16)) <= tolerance && Math.Abs(a.G - (int)(rgb >> 8 & 255)) <= tolerance && Math.Abs(a.B - (int)(rgb & 255)) <= tolerance;
 }

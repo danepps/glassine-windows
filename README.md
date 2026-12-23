@@ -2,8 +2,8 @@
 
 The Windows version of [Glassine](https://github.com/danepps/glassine), a
 reader for PDFs and Markdown. It is unfinished and not yet released: there is
-a first app window that opens PDFs and Markdown, over the libraries listed
-below.
+a first app window that opens PDFs and Markdown, selects and copies text and
+finds it, over the libraries listed below.
 
 The plan: a C# and WinUI 3 app, PDFium for PDFs, an offscreen WebView2 to
 typeset Markdown into pages, and the Markdown pipeline shared with the Mac
@@ -56,7 +56,7 @@ macOS (zsh), for working on the library without a PC:
   `FontPages.cs` there prints a sample of every Markdown style for choosing
   fonts; only the Font pages workflow runs it.
 - `src/Glassine.Viewer`: the rules of the viewer: page layout, tiles and their
-  cache, zoom, scrolling, dark paper. Needs no PC.
+  cache, zoom, scrolling, dark paper, selecting and finding. Needs no PC.
 - `tests/Glassine.Viewer.Tests`: its tests.
 - `src/Glassine.App`: the app. See below.
 - `tests/Glassine.App.Automation`: drives the app from outside: photographs,
@@ -97,6 +97,13 @@ To test and time a build, on a PC that nobody is using meanwhile:
 | --- | --- | --- |
 | Open | Ctrl+O | ⌘O |
 | Close window | Ctrl+W (Alt+F4 also works) | ⌘W |
+| Copy | Ctrl+C | ⌘C |
+| Select all | Ctrl+A | ⌘A |
+| Find | Ctrl+F | ⌘F |
+| Next match | F3, or Enter in the find field | ⌘G, or Return in the search field |
+| Previous match | Shift+F3, or Shift+Enter in the find field | ⇧⌘G, or ⇧Return in the search field |
+| End finding | Esc in the find field or the results | Esc in the search field |
+| Extend the selection | Shift+click | Shift+click |
 | Show or hide the sidebar | F4 | ⌃⌘S |
 | Zoom in | Ctrl+=, Ctrl+Shift+=, Ctrl+numpad +, Ctrl+wheel up | ⌘= |
 | Zoom out | Ctrl+-, Ctrl+numpad -, Ctrl+wheel down | ⌘- |
@@ -108,6 +115,9 @@ To test and time a build, on a PC that nobody is using meanwhile:
 | Last page | Ctrl+Down, End | ⌘↓ |
 | A window down | Page Down, Space | Page Down, Space |
 | A window up | Page Up, Shift+Space | Page Up, Shift+Space |
+
+With the mouse, drag to select, click twice for a word and three times for a
+line.
 
 The sidebar key is F4, since Ctrl+Win+S is not an app's to take. Arrows move
 by a page, as on the Mac.

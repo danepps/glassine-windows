@@ -62,6 +62,9 @@ internal sealed partial class PdfView : UserControl
         surface.Element.HorizontalAlignment = HorizontalAlignment.Left;
         surface.Element.VerticalAlignment = VerticalAlignment.Top;
         surface.Element.Opacity = Probe.DocumentOpacity;
+        sheet.Children.Add(marks.Element);
+        marks.Element.HorizontalAlignment = HorizontalAlignment.Left;
+        marks.Element.VerticalAlignment = VerticalAlignment.Top;
         scroller.Content = sheet;
         scroller.Background = gutter;
         Content = scroller;
@@ -74,10 +77,12 @@ internal sealed partial class PdfView : UserControl
         };
         scroller.SizeChanged += (_, _) => Arrange(keep: Anchor(0, 0), 0, 0);
         sheet.PointerWheelChanged += OnWheel;
-        sheet.PointerPressed += (_, _) => Focus(FocusState.Pointer);
+        StartSelecting();
         Loaded += (_, _) =>
         {
-            Focus(FocusState.Programmatic); // the first document can be shown before this, when nothing takes the focus
+            // The first document can be shown before this, when nothing takes the
+            // focus. But a reader who is quick with Ctrl+F is in the find field.
+            if (FocusManager.GetFocusedElement(XamlRoot) is not TextBox) Focus(FocusState.Programmatic);
             XamlRoot.Changed += (_, _) =>
             {
                 if (layout is not null && layout.Scale != PixelsPerPoint) Arrange(Anchor(0, 0), 0, 0);
@@ -135,6 +140,7 @@ internal sealed partial class PdfView : UserControl
         fitsWidth = true;
         announced = false;
         page = -1;
+        SetSelectable(shown);
         Arrange(default, 0, 0);
         Focus(FocusState.Programmatic);
     }
@@ -150,6 +156,7 @@ internal sealed partial class PdfView : UserControl
         lastWhole = null;
         plan = TilePlan.Empty;
         onScreen = [];
+        SetSelectable(null);
         surface.Show(plan, _ => null, Density, default);
         cache.Clear();
     }
@@ -242,6 +249,7 @@ internal sealed partial class PdfView : UserControl
         onScreen = [.. plan.Tiles.Concat(plan.StandIns).Select(tile => tile.Key)];
         surface.Show(plan, cache.Get, Density, ToColor(ViewerDocument.PaperColor(Paper)));
         queue.Want(plan.Missing);
+        ShowMarks();
         if (plan.MissingInView == 0) lastWhole = new(layout.Scale, Paper);
 
         int current = layout.CurrentPage(window.Y, window.Height);
@@ -289,6 +297,13 @@ internal sealed partial class PdfView : UserControl
         base.OnPreviewKeyDown(e);
         bool control = IsDown(VirtualKey.Control), shift = IsDown(VirtualKey.Shift);
         if (e.Handled || IsDown(VirtualKey.Menu)) return;
+        if (control && !shift && e.Key is VirtualKey.A or VirtualKey.C)
+        {
+            if (e.Key == VirtualKey.A) SelectAll();
+            else CopyAsked?.Invoke();
+            e.Handled = true;
+            return;
+        }
         ScrollCommand? command = e.Key switch
         {
             VirtualKey.Up when control => ScrollCommand.FirstPage,
@@ -306,10 +321,10 @@ internal sealed partial class PdfView : UserControl
         if (command is not { } known) return;
         Go(known);
         e.Handled = true;
-
-        static bool IsDown(VirtualKey key) =>
-            InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
     }
+
+    internal static bool IsDown(VirtualKey key) =>
+        InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
 
     protected override AutomationPeer OnCreateAutomationPeer() => new FrameworkElementAutomationPeer(this);
 

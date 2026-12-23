@@ -13,6 +13,12 @@
         </Grid.RowDefinitions>
 
         <Grid x:Name="Bar">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
             <MenuBar GettingFocus="OnMenuGettingFocus" HorizontalAlignment="Left">
                 <MenuBarItem Title="File" AutomationProperties.AutomationId="FileMenu">
                     <MenuFlyoutItem Text="Open…" Click="{x:Bind ChooseFile}">
@@ -23,6 +29,27 @@
                     <MenuFlyoutItem Text="Close" Click="{x:Bind Close}">
                         <MenuFlyoutItem.KeyboardAccelerators>
                             <KeyboardAccelerator Modifiers="Control" Key="W" />
+                        </MenuFlyoutItem.KeyboardAccelerators>
+                    </MenuFlyoutItem>
+                </MenuBarItem>
+                <MenuBarItem Title="Edit" AutomationProperties.AutomationId="EditMenu">
+                    <!-- The page takes the keys of these two itself, so that in the find field they are the field's. -->
+                    <MenuFlyoutItem x:Name="CopyItem" Text="Copy" IsEnabled="False" Click="{x:Bind Copy}" KeyboardAcceleratorTextOverride="Ctrl+C" />
+                    <MenuFlyoutItem Text="Select All" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" Click="{x:Bind Pages.SelectAll}" KeyboardAcceleratorTextOverride="Ctrl+A" />
+                    <MenuFlyoutSeparator />
+                    <MenuFlyoutItem Text="Find…" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" Click="{x:Bind OpenFind}">
+                        <MenuFlyoutItem.KeyboardAccelerators>
+                            <KeyboardAccelerator Modifiers="Control" Key="F" />
+                        </MenuFlyoutItem.KeyboardAccelerators>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutItem Text="Find Next" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" Click="{x:Bind FindNext}">
+                        <MenuFlyoutItem.KeyboardAccelerators>
+                            <KeyboardAccelerator Key="F3" />
+                        </MenuFlyoutItem.KeyboardAccelerators>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutItem Text="Find Previous" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" Click="{x:Bind FindPrevious}">
+                        <MenuFlyoutItem.KeyboardAccelerators>
+                            <KeyboardAccelerator Modifiers="Shift" Key="F3" />
                         </MenuFlyoutItem.KeyboardAccelerators>
                     </MenuFlyoutItem>
                 </MenuBarItem>
@@ -60,16 +87,43 @@
                     <RadioMenuFlyoutItem Text="Gray Paper" GroupName="Paper" Click="{x:Bind UseGrayPaper}" />
                 </MenuBarItem>
             </MenuBar>
-            <TextBlock Text="{x:Bind Model.Readout, Mode=OneWay}" AutomationProperties.AutomationId="PageReadout"
+            <TextBlock Grid.Column="1" Text="{x:Bind Model.Readout, Mode=OneWay}" AutomationProperties.AutomationId="PageReadout"
                        HorizontalAlignment="Center" VerticalAlignment="Center" />
-            <TextBlock Text="{x:Bind Model.ZoomText, Mode=OneWay}" AutomationProperties.AutomationId="ZoomReadout"
+            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4" Margin="0,0,12,0"
+                        Visibility="{x:Bind Model.IsFinding, Mode=OneWay}" KeyDown="OnFindBarKey">
+                <TextBox x:Name="FindField" AutomationProperties.AutomationId="FindField" AutomationProperties.Name="Find in this document"
+                         PlaceholderText="Find" Width="180" IsSpellCheckEnabled="False" VerticalAlignment="Center"
+                         TextChanged="OnFindTyped" PreviewKeyDown="OnFindFieldKey" />
+                <!-- As wide as it gets, so that the field does not move while the count changes. -->
+                <TextBlock Text="{x:Bind Find.Count, Mode=OneWay}" AutomationProperties.AutomationId="FindCount" AutomationProperties.LiveSetting="Polite"
+                           MinWidth="116" TextAlignment="Center" VerticalAlignment="Center" />
+                <Button Click="{x:Bind FindPrevious}" IsEnabled="{x:Bind Find.CanStep, Mode=OneWay}" AutomationProperties.Name="Previous Match" ToolTipService.ToolTip="Previous Match (Shift+F3)">
+                    <FontIcon Glyph="&#xE70E;" FontSize="12" />
+                </Button>
+                <Button Click="{x:Bind FindNext}" IsEnabled="{x:Bind Find.CanStep, Mode=OneWay}" AutomationProperties.Name="Next Match" ToolTipService.ToolTip="Next Match (F3)">
+                    <FontIcon Glyph="&#xE70D;" FontSize="12" />
+                </Button>
+                <Button Click="{x:Bind CloseFind}" AutomationProperties.Name="Close Find" ToolTipService.ToolTip="Close (Esc)">
+                    <FontIcon Glyph="&#xE711;" FontSize="12" />
+                </Button>
+            </StackPanel>
+            <TextBlock Grid.Column="3" Text="{x:Bind Model.ZoomText, Mode=OneWay}" AutomationProperties.AutomationId="ZoomReadout"
                        HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,16,0" />
         </Grid>
 
         <SplitView Grid.Row="1" DisplayMode="Inline" OpenPaneLength="260" PaneBackground="Transparent"
                    IsPaneOpen="{x:Bind Model.IsSidebarOpen, Mode=TwoWay}">
             <SplitView.Pane>
-                <ListView x:Name="OutlineList" AutomationProperties.AutomationId="Outline" AutomationProperties.Name="Table of Contents"
+                <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <SelectorBar x:Name="Panes" HorizontalAlignment="Center" SelectionChanged="OnPaneChosen">
+                    <SelectorBarItem x:Name="ContentsPane" Text="Contents" IsSelected="True" />
+                    <SelectorBarItem x:Name="ResultsPane" Text="Search Results" />
+                </SelectorBar>
+                <ListView Grid.Row="1" Visibility="{x:Bind Model.ShowsContents, Mode=OneWay}" x:Name="OutlineList" AutomationProperties.AutomationId="Outline" AutomationProperties.Name="Table of Contents"
                           SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnOutlineClick">
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="model:OutlineRow">
@@ -77,6 +131,27 @@
                         </DataTemplate>
                     </ListView.ItemTemplate>
                 </ListView>
+                <Grid Grid.Row="1" Visibility="{x:Bind Model.ShowsResults, Mode=OneWay}" KeyDown="OnFindBarKey">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="{x:Bind Find.Status, Mode=OneWay}" AutomationProperties.AutomationId="ResultsStatus" Margin="16,8" TextWrapping="Wrap"
+                               Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <ListView Grid.Row="1" x:Name="ResultsList" AutomationProperties.AutomationId="Results" AutomationProperties.Name="Search Results"
+                              SelectionMode="Single" SelectionChanged="OnResultSelected" IsItemClickEnabled="True" ItemClick="OnResultClick">
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="model:FindHit">
+                                <StackPanel Padding="0,6" Spacing="2">
+                                    <TextBlock Text="{x:Bind Page}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <!-- The runs touch: a line break between them would be a space. -->
+                                    <TextBlock TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" FontSize="13"><Run Text="{x:Bind Before}" /><Run Text="{x:Bind Term}" FontWeight="Bold" /><Run Text="{x:Bind After}" /></TextBlock>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                </Grid>
+                </Grid>
             </SplitView.Pane>
             <Grid>
                 <viewing:PdfView x:Name="Pages" AutomationProperties.AutomationId="Pages" />

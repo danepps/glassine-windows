@@ -1,5 +1,6 @@
 using FlaUI.Core.WindowsAPI;
 using Glassine.App.Automation;
+using Screen = Glassine.App.Automation.Screen;
 
 [assembly: CollectionBehavior(DisableTestParallelization = true)] // there is one keyboard
 
@@ -90,6 +91,171 @@ public class SmokeTests
         app.Choose("ViewMenu", "Actual Size");
         app.Press(VirtualKeyShort.DOWN);
         Expect(app, "PageReadout", "Page 2 of 12");
+        app.Quit();
+    }
+
+    private const uint Selected = 0xB3D7FF, Found = 0xB8EBC5, Amber = 0xFFA614;
+
+    /// <summary>How much of the beginning of a line's first word is of a colour. The rest is letters.</summary>
+    private static double Marked(AppSession app, int line, uint rgb)
+    {
+        app.Settle();
+        using var picture = app.Capture();
+        var (x, y) = SamplePdf.LineStart(line);
+        return Screen.Share(picture, app.InPicture(x + 1, y - 4, 12, 8), rgb);
+    }
+
+    [Fact]
+    public void SelectsAWordAndCopiesIt()
+    {
+        using var app = new AppSession(exe, Sample(3));
+        Expect(app, "PageReadout", "Page 1 of 3");
+        app.Settle();
+        string[] lines = SamplePdf.Lines(3)[0];
+        var (x, y) = SamplePdf.LineStart(4);
+        app.PointAtPage(x + 8, y);
+        Assert.True(Screen.PointerIsBeam(), "The pointer over text is not a beam.");
+        app.PointAtPage(x - 40, y);
+        Assert.False(Screen.PointerIsBeam(), "The pointer in the margin is a beam.");
+
+        app.ClickPage(x + 8, y, times: 2);
+        Assert.Equal(lines[4].Split(' ')[0], app.Copy());
+        foreach (var zoom in (VirtualKeyShort?[])[null, VirtualKeyShort.KEY_1, VirtualKeyShort.OEM_MINUS, VirtualKeyShort.KEY_0])
+        {
+            if (zoom is { } key) app.Press(key, VirtualKeyShort.CONTROL);
+            app.Press(VirtualKeyShort.HOME);
+            Assert.True(Marked(app, 4, Selected) > 0.3, $"The word is not marked after {zoom}.");
+            Assert.Equal(0, Marked(app, 3, Selected));
+            Assert.Equal(0, Marked(app, 5, Selected));
+        }
+
+        app.ClickPage(x + 8, y, times: 3);
+        Assert.Equal(lines[4].Trim(), AppSession.Copied(() => app.Choose("EditMenu", "Copy")));
+        app.ClickPage(x + 8, y);
+        Assert.Equal(0, Marked(app, 4, Selected));
+        Assert.Equal("", app.Copy());
+        app.Quit();
+    }
+
+    [Fact]
+    public void DragsExtendsAndSelectsAll()
+    {
+        using var app = new AppSession(exe, Sample(3));
+        Expect(app, "PageReadout", "Page 1 of 3");
+        app.Settle();
+        string[] lines = [.. SamplePdf.Lines(3)[0].Select(line => line.Trim())];
+        // To the beginnings of lines: past the end of one, the end of a longer line next to it can be nearer, and is taken on the Mac too.
+        app.DragPage(SamplePdf.LineStart(4), SamplePdf.LineStart(7));
+        Assert.Equal(string.Join(' ', lines[4..7]), app.Copy().TrimEnd());
+        app.ClickPage(SamplePdf.LineStart(9).X, SamplePdf.LineStart(9).Y, shift: true);
+        Assert.Equal(string.Join(' ', lines[4..9]), app.Copy().TrimEnd());
+        app.Press(VirtualKeyShort.KEY_A, VirtualKeyShort.CONTROL);
+        string all = app.Copy();
+        Assert.StartsWith("Page 1", all);
+        Assert.EndsWith(SamplePdf.Lines(3)[2][^1].Trim(), all);
+        app.Quit();
+    }
+
+    [Fact]
+    public void ADictionaryDecidesAboutHyphens()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "smoke-hyphens.pdf");
+        SamplePdf.Write(path, [["The keeper of the harbour asked for a long and well-", "known song, and whether the consti-", "tution of the ferry allowed a second boat."]]);
+        using var app = new AppSession(exe, path);
+        Expect(app, "PageReadout", "Page 1 of 1");
+        app.Settle();
+        app.DragPage(SamplePdf.LineStart(0), (560, SamplePdf.LineStart(2).Y));
+        Assert.Equal("The keeper of the harbour asked for a long and well-known song, and whether the constitution of the ferry allowed a second boat.", app.Copy());
+        app.Quit();
+    }
+
+    [Fact]
+    public void FindsAndSteps()
+    {
+        using var app = new AppSession(exe, Sample(12));
+        Expect(app, "PageReadout", "Page 1 of 12");
+        int count = SamplePdf.Count(12, "lantern");
+        app.Press(VirtualKeyShort.KEY_F, VirtualKeyShort.CONTROL);
+        app.Type("lantern");
+        Expect(app, "FindCount", $"Match 1 of {count}");
+        Expect(app, "ResultsStatus", $"{count} results");
+        app.Settle();
+        using (var picture = app.Capture())
+        {
+            var page = app.InPicture(72, 150, 480, 250);
+            Assert.True(Screen.Share(picture, page, Found) > 0.005, "No match is marked.");
+            Assert.True(Screen.Share(picture, page, Amber) > 0.0001, "The current match has no outline.");
+        }
+        string[] rows = app.ResultRows();
+        Assert.True(rows.Length > 1, "There are no rows.");
+        Assert.StartsWith("Page 1|", rows[0]);
+        Assert.Contains("lantern", rows[0]);
+
+        app.Press(VirtualKeyShort.F3);
+        Expect(app, "FindCount", $"Match 2 of {count}");
+        app.Press(VirtualKeyShort.ENTER);
+        Expect(app, "FindCount", $"Match 3 of {count}");
+        app.Press(VirtualKeyShort.F3, VirtualKeyShort.SHIFT);
+        app.Press(VirtualKeyShort.ENTER, VirtualKeyShort.SHIFT);
+        Expect(app, "FindCount", $"Match 1 of {count}");
+        app.Press(VirtualKeyShort.ENTER, VirtualKeyShort.SHIFT);
+        Expect(app, "FindCount", $"Match {count} of {count}");
+        app.WaitForText("PageReadout", text => text != "Page 1 of 12", "the page of the last match");
+
+        app.Press(VirtualKeyShort.ESCAPE);
+        AppSession.WaitFor("the find field to go", () => app.Find("FindField") is null ? app : null);
+        app.Press(VirtualKeyShort.HOME); // the page has the keys again
+        Expect(app, "PageReadout", "Page 1 of 12");
+        app.Settle();
+        using (var picture = app.Capture()) Assert.Equal(0, Screen.Share(picture, app.InPicture(72, 150, 480, 250), Found));
+        app.Quit();
+    }
+
+    /// <summary>The keys as soon as the page is named, before the window has come to rest.</summary>
+    [Fact]
+    public void FindsAtOnceAfterStarting()
+    {
+        string document = Sample(12), wanted = $"Match 1 of {SamplePdf.Count(12, "lantern")}";
+        for (int start = 0; start < 8; start++)
+        {
+            using var app = new AppSession(exe, document);
+            Expect(app, "PageReadout", "Page 1 of 12");
+            app.Press(VirtualKeyShort.KEY_F, VirtualKeyShort.CONTROL);
+            app.Type("lantern");
+            Expect(app, "FindCount", wanted);
+            app.Quit();
+        }
+    }
+
+    [Fact]
+    public void FindsFromTheMenuAndANewQueryTakesOver()
+    {
+        using var app = new AppSession(exe, Sample(400));
+        Expect(app, "PageReadout", "Page 1 of 400");
+        app.Choose("EditMenu", "Find\u2026");
+        app.Type("a");
+        app.WaitForText("FindCount", text => text.Length > 0, "the search for one letter");
+        app.Type("nchor");
+        int count = SamplePdf.Count(400, "anchor");
+        Expect(app, "FindCount", $"Match 1 of {count}");
+        Expect(app, "ResultsStatus", $"{count} results\nOnly the selected match is highlighted");
+        app.Press(VirtualKeyShort.KEY_A, VirtualKeyShort.CONTROL); // the field's, not the page's
+        app.Type("walrus");
+        Expect(app, "FindCount", "No matches");
+        app.Quit();
+    }
+
+    [Fact]
+    public void FindsAndCopiesInMarkdown()
+    {
+        using var app = new AppSession(exe, Path.Combine(AppContext.BaseDirectory, "Fixtures", "harbour.md"));
+        app.WaitForText("PageReadout", text => text.StartsWith("Page 1 of "), "the first page");
+        app.Press(VirtualKeyShort.KEY_F, VirtualKeyShort.CONTROL);
+        app.Type("fish dock");
+        Expect(app, "FindCount", "Match 1 of 3");
+        app.Press(VirtualKeyShort.ESCAPE);
+        app.Press(VirtualKeyShort.KEY_A, VirtualKeyShort.CONTROL);
+        Assert.Contains("A lead line, dropped every ten metres and read by two people.", app.Copy());
         app.Quit();
     }
 

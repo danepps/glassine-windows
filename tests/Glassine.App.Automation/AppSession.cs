@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
 using FlaUI.Core.Input;
@@ -78,7 +79,19 @@ public sealed class AppSession : IDisposable
     public string Text(string automationId) => Find(automationId)?.Properties.Name.ValueOrDefault ?? "";
 
     public void WaitForText(string automationId, Func<string, bool> wanted, string what) =>
-        WaitFor(() => $"{what} (found '{Text(automationId)}', message '{Text("Message")}')", () => wanted(Text(automationId)) ? this : null);
+        WaitFor(() => $"{what} (found '{Text(automationId)}', message '{Text("Message")}', {Keys()})", () => wanted(Text(automationId)) ? this : null);
+
+    /// <summary>Where typing goes, for when it did not go where it should.</summary>
+    private string Keys()
+    {
+        string field = Find("FindField") is { } found ? $"find field '{found.Patterns.Value.PatternOrDefault?.Value.ValueOrDefault}'" : "no find field";
+        try
+        {
+            var focused = automation.FocusedElement();
+            return $"{field}, keys to {focused?.Properties.ControlType.ValueOrDefault} '{focused?.Properties.AutomationId.ValueOrDefault}' of process {(focused?.Properties.ProcessId.ValueOrDefault == Process.Id ? "the app" : "another")}";
+        }
+        catch (Exception e) when (e is COMException or TimeoutException) { return $"{field}, focus unknown"; }
+    }
 
     /// <summary>Waits until two looks at the window a little apart are the same.</summary>
     public void Settle()
@@ -114,26 +127,136 @@ public sealed class AppSession : IDisposable
         Click(menu);
         var entry = WaitFor($"the menu item {item}", () => Window.FindFirstDescendant(by => by.ByName(item)), TimeSpan.FromSeconds(10));
         Thread.Sleep(500); // for the menu to finish opening
-        // With the mouse: asking by accessibility leaves the menu open. On GitHub's
-        // machines the first click in any menu but the first is lost, whatever the
-        // item and however long the wait. Not explained; look for it on a real PC.
-        for (int click = 1; ; click++)
+        // With the mouse: asking by accessibility leaves the menu open.
+        Click(entry);
+        Thread.Sleep(500);
+        if (Window.FindFirstDescendant(by => by.ByName(item)) is not null) throw new InvalidOperationException($"'{item}' did not answer to a click.");
+    }
+
+    // Places on the first page, which must be scrolled to its top and 612 points wide.
+
+    private (double Scale, double Left, double Top) FirstPage()
+    {
+        var pages = Find("Pages")!.BoundingRectangle;
+        double shown = double.Parse(Text("ZoomReadout").TrimEnd('%', ' ')) / 100 * 96 / 72, fitted = (pages.Width - 24) / 612.0;
+        double scale = Math.Abs(shown - fitted) < 0.01 ? fitted : shown; // the readout is in whole percents
+        return (scale, pages.X + Math.Max(12, (pages.Width - 612 * scale) / 2), pages.Y + 12);
+    }
+
+    /// <summary>Where a point of the page is on the screen.</summary>
+    /// <param name="x">Points from the page's left.</param>
+    /// <param name="y">Points from the page's top.</param>
+    public Point OnScreen(double x, double y)
+    {
+        var (scale, left, top) = FirstPage();
+        return new((int)Math.Round(left + x * scale), (int)Math.Round(top + y * scale));
+    }
+
+    /// <summary>A part of the page, as it is in what <see cref="Capture"/> gives.</summary>
+    public Rectangle InPicture(double x, double y, double width, double height)
+    {
+        var frame = Screen.FrameOf(Window.Properties.NativeWindowHandle.Value);
+        Point from = OnScreen(x, y), to = OnScreen(x + width, y + height);
+        return Rectangle.FromLTRB(from.X - frame.X, from.Y - frame.Y, to.X - frame.X, to.Y - frame.Y);
+    }
+
+    /// <summary>Clicks on the page, so many times in a row.</summary>
+    public void ClickPage(double x, double y, int times = 1, bool shift = false)
+    {
+        var at = OnScreen(x, y);
+        Screen.MovePointer(new Point(at.X - 3, at.Y));
+        Thread.Sleep(600); // longer than a double click, so that the last one does not count
+        Screen.MovePointer(at);
+        Thread.Sleep(100);
+        VirtualKeyShort[] with = shift ? [VirtualKeyShort.SHIFT] : [];
+        using (Keyboard.Pressing(with))
         {
-            Click(entry);
-            Thread.Sleep(500);
-            if (Window.FindFirstDescendant(by => by.ByName(item)) is null) return;
-            if (click == 2) throw new InvalidOperationException($"'{item}' did not answer to two clicks.");
-            Console.WriteLine($"'{item}' did not answer to the first click.");
+            for (int click = 0; click < times; click++)
+            {
+                Mouse.Down();
+                Thread.Sleep(30);
+                Mouse.Up();
+                Thread.Sleep(50);
+            }
+            Thread.Sleep(150);
         }
     }
+
+    /// <summary>Drags over the page as a hand does, by way of points between.</summary>
+    public void DragPage((double X, double Y) from, (double X, double Y) to)
+    {
+        Point start = OnScreen(from.X, from.Y), end = OnScreen(to.X, to.Y);
+        Thread.Sleep(600);
+        Screen.MovePointer(start);
+        Thread.Sleep(100);
+        Mouse.Down();
+        for (int step = 1; step <= 10; step++)
+        {
+            Screen.MovePointer(new Point(start.X + (end.X - start.X) * step / 10, start.Y + (end.Y - start.Y) * step / 10));
+            Thread.Sleep(30);
+        }
+        Mouse.Up();
+        Thread.Sleep(150);
+    }
+
+    public void PointAtPage(double x, double y)
+    {
+        var at = OnScreen(x, y);
+        Screen.MovePointer(new Point(at.X - 5, at.Y));
+        Thread.Sleep(100);
+        Screen.MovePointer(at);
+        Thread.Sleep(300);
+    }
+
+    public void Type(string text)
+    {
+        Window.SetForeground();
+        Keyboard.Type(text);
+        Wait.UntilInputIsProcessed();
+    }
+
+    /// <summary>Copies with the keys, once, and gives what is then on the clipboard.</summary>
+    public string Copy() => Copied(() => Press(VirtualKeyShort.KEY_C, VirtualKeyShort.CONTROL));
+
+    /// <summary>What some way of copying puts on the clipboard; empty when it puts nothing there.</summary>
+    public static string Copied(Action copy)
+    {
+        OnClipboard(System.Windows.Forms.Clipboard.Clear);
+        copy();
+        string text = "";
+        for (int look = 0; look < 60 && text.Length == 0; look++)
+        {
+            Thread.Sleep(50);
+            OnClipboard(() => text = System.Windows.Forms.Clipboard.GetText());
+        }
+        return text;
+    }
+
+    /// <summary>The clipboard answers only to a thread of the old kind.</summary>
+    private static void OnClipboard(Action work)
+    {
+        Exception? error = null;
+        var thread = new Thread(() =>
+        {
+            try { work(); }
+            catch (Exception e) { error = e; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        if (error is not null) throw new InvalidOperationException("The clipboard failed.", error);
+    }
+
+    public string[] ResultRows() => [.. (Find("Results")?.FindAllDescendants(by => by.ByControlType(ControlType.ListItem)) ?? [])
+        .Select(row => string.Join('|', row.FindAllDescendants(by => by.ByControlType(ControlType.Text)).Select(text => text.Properties.Name.ValueOrDefault)))];
 
     /// <summary>Goes to the element, stops there as a hand would, and clicks. A press that comes with the move can be lost.</summary>
     private static void Click(AutomationElement element)
     {
         var bounds = element.BoundingRectangle;
-        Mouse.Position = new(bounds.X + bounds.Width / 2 - 3, bounds.Y + bounds.Height / 2);
+        Screen.MovePointer(new Point(bounds.X + bounds.Width / 2 - 3, bounds.Y + bounds.Height / 2));
         Thread.Sleep(100);
-        Mouse.MoveBy(3, 0);
+        Screen.MovePointer(new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2));
         Thread.Sleep(200);
         Mouse.Click();
     }
@@ -149,7 +272,7 @@ public sealed class AppSession : IDisposable
     public void Wheel(double notches, bool control = false)
     {
         var frame = Screen.FrameOf(Window.Properties.NativeWindowHandle.Value);
-        Mouse.Position = new(frame.X + frame.Width * 2 / 3, frame.Y + frame.Height / 2);
+        Screen.MovePointer(new Point(frame.X + frame.Width * 2 / 3, frame.Y + frame.Height / 2));
         VirtualKeyShort[] with = control ? [VirtualKeyShort.CONTROL] : [];
         Wait.UntilInputIsProcessed();
         using (Keyboard.Pressing(with))
