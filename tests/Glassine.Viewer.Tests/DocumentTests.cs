@@ -77,6 +77,6 @@ public class DocumentTests
         Assert.True(model.IsSidebarOpen);
         using var other = Fixture.Open("almanac.pdf");
         model.ShowOutline(other, []); // late news of a document already replaced
-        Assert.Single(model.Outline);
+        Assert.Single(model.Outline.Visible);
     }
 }

@@ -198,6 +198,11 @@ public sealed partial class MainWindow
             menu.Items.Add(colors);
         }
         menu.Items.Add(new MenuFlyoutSeparator());
+        if (at is { } place && Pages.LinkAt(place) is { Target.Address: { Length: > 0 } address })
+        {
+            Add("Open Link", true, () => Follow(address));
+            Add("Copy Link", true, () => CopyLink(address));
+        }
         Add("Copy", CopyItem.IsEnabled, Copy);
         menu.ShowAt(Pages, position);
 

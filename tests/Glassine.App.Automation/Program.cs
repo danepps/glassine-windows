@@ -8,6 +8,7 @@ using Screen = Glassine.App.Automation.Screen;
 // scroll  <exe> <label> <folder>   the scripted scroll, three times
 // shots   <exe> <folder>           photographs of the app at work
 // highlights <exe> <folder>        those of highlights alone
+// links   <exe> <folder>           those of links, the contents and going to a page
 // memo    <exe> <folder>           the Markdown ones alone
 // backdrops <exe> <folder>         photographs of it over a patterned background
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
@@ -23,6 +24,7 @@ switch (command)
     case "scroll": Scroll(args[2]); break;
     case "shots": Shots(); break;
     case "highlights": Highlights(); break;
+    case "links": Links(); break;
     case "memo": Memo(); break;
     case "backdrops": Backdrops(); break;
     default: throw new ArgumentException(command);
@@ -122,7 +124,66 @@ void Shots()
     });
     Marks();
     Highlights();
+    Links();
     Memo();
+}
+
+// Links, the contents of a PDF, and going to a page. Nothing is handed to Windows.
+void Links()
+{
+    string guide = Path.Combine(Path.GetTempPath(), "sample-guide.pdf");
+    SamplePdf.WriteGuide(guide);
+    var settings = new Dictionary<string, string> { ["HANDOVER"] = Path.Combine(Path.GetTempPath(), "sample-handover.txt") };
+    Try("links", () =>
+    {
+        using var app = new AppSession(exe, guide, settings);
+        app.WaitForText("PageReadout", text => text == "Page 1 of 9", "page 1");
+        AppSession.WaitFor("the contents", () => app.OutlineItems().Length > 0 ? app : null);
+        Save(app, "31-contents");
+        app.PointAtPage(80, SamplePdf.LineStart(SamplePdf.WebLine).Y);
+        Thread.Sleep(1200);
+        Save(app, "32-pointer-on-a-link");
+        app.ClickPage(80, SamplePdf.LineStart(SamplePdf.InnerLine).Y);
+        Save(app, "33-followed");
+        app.Press(VirtualKeyShort.LEFT, VirtualKeyShort.ALT);
+        Save(app, "34-back");
+        app.ClickPage(80, SamplePdf.LineStart(SamplePdf.AppLine).Y);
+        app.Named("Open this link?");
+        Save(app, "35-open-this-link");
+        app.Answer("Cancel");
+        foreach (var (line, name) in ((int, string)[])[(SamplePdf.ServerLine, "server"), (SamplePdf.SettingsLine, "settings"), (SamplePdf.ShortcutLine, "shortcut")])
+        {
+            app.ClickPage(80, SamplePdf.LineStart(line).Y);
+            app.Named("This link was not opened.");
+            Save(app, "36-refused-" + name);
+            app.Answer("OK");
+        }
+        app.OpenPageMenu(80, SamplePdf.LineStart(SamplePdf.WebLine).Y);
+        Save(app, "37-menu-of-a-link");
+        app.Press(VirtualKeyShort.ESCAPE);
+        app.Press(VirtualKeyShort.KEY_G, VirtualKeyShort.CONTROL);
+        Save(app, "38-go-to-page");
+        app.Press(VirtualKeyShort.ESCAPE);
+        app.ClickOn("Collapse Arrivals");
+        app.ClickOutline("Boats");
+        Save(app, "39-contents-collapsed");
+        app.Choose("ViewMenu", "Charcoal Paper");
+        app.Press(VirtualKeyShort.HOME);
+        app.PointAtPage(80, SamplePdf.LineStart(SamplePdf.InnerLine).Y);
+        Thread.Sleep(1200);
+        Save(app, "40-charcoal");
+        Console.WriteLine($"exit code {app.Quit()}");
+    });
+    Try("no headings", () =>
+    {
+        string plain = Path.Combine(Path.GetTempPath(), "sample-plain.pdf");
+        SamplePdf.Write(plain, 3);
+        using var app = new AppSession(exe, plain);
+        app.WaitForText("PageReadout", text => text == "Page 1 of 3", "page 1");
+        app.Press(VirtualKeyShort.F4);
+        Save(app, "41-no-headings");
+        app.Quit();
+    });
 }
 
 // Highlights, and the dialogs that go with them. No name of the machine's is to be in a picture.

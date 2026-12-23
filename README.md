@@ -2,8 +2,8 @@
 
 The Windows version of [Glassine](https://github.com/danepps/glassine), a
 reader for PDFs and Markdown. It is unfinished and not yet released: there is
-a first app window that opens PDFs and Markdown, selects and copies text and
-finds it, over the libraries listed below.
+an app that opens PDFs and Markdown, selects, copies, highlights and finds
+text, and follows links and outlines, over the libraries listed below.
 
 The plan: a C# and WinUI 3 app, PDFium for PDFs, an offscreen WebView2 to
 typeset Markdown into pages, and the Markdown pipeline shared with the Mac
@@ -56,8 +56,8 @@ macOS (zsh), for working on the library without a PC:
   `FontPages.cs` there prints a sample of every Markdown style for choosing
   fonts; only the Font pages workflow runs it.
 - `src/Glassine.Viewer`: the rules of the viewer: page layout, tiles and their
-  cache, zoom, scrolling, dark paper, selecting, finding, highlights, saving and
-  settings. Needs no PC.
+  cache, zoom, scrolling, dark paper, selecting, finding, links, outlines,
+  highlights, saving and settings. Needs no PC.
 - `tests/Glassine.Viewer.Tests`: its tests.
 - `src/Glassine.App`: the app. See below.
 - `tests/Glassine.App.Automation`: drives the app from outside: photographs,
@@ -127,9 +127,28 @@ To test and time a build, on a PC that nobody is using meanwhile:
 | Last page | Ctrl+Down, End | ⌘↓ |
 | A window down | Page Down, Space | Page Down, Space |
 | A window up | Page Up, Shift+Space | Page Up, Shift+Space |
+| Go to a page by number or label | Ctrl+G, or click the page number | ⌥⌘G, or click the page number |
+| Back to where the last jump began | Alt+Left, or the mouse's back button | ⌘[ |
+| Forward again | Alt+Right, or the mouse's forward button | ⌘] |
+| Go to a heading in the sidebar | Click it, or move to it with the arrows | the same |
+| Close or open a heading in the sidebar | Left, Right, or click its arrow | ←, → |
 
 With the mouse, drag to select, click twice for a word and three times for a
 line.
+
+A click on a link follows it. Links within a document, and the headings in the
+sidebar, bring their place to the top of the window. What happens to a link that
+leads elsewhere depends on its address:
+
+- Web and mail addresses open in the browser or mail app.
+- A link to a PDF or Markdown file opens it in the window. Any other file or
+  folder is shown in File Explorer and not opened.
+- An address for another app is shown in full, with a question first.
+- Glassine refuses, and says so: files on other computers (except from a document
+  on the same network share), shortcuts, device names, and addresses that
+  change Windows settings, search or run scripts.
+
+The rules are in `src/Glassine.Core/LinkPolicy.cs`.
 
 Highlights are written into the PDF itself a moment after each change, and on
 closing. The page's own menu (right button, or the menu key) has the other

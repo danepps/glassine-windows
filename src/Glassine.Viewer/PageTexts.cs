@@ -1,12 +1,24 @@
+using Glassine.Core;
 using Glassine.Pdf;
 
 namespace Glassine.Viewer;
 
 /// <param name="Text">Null when the page is damaged.</param>
-public sealed record PageContent(PdfPageText? Text, PdfPageGeometry Geometry);
+/// <param name="Links">The later is on top.</param>
+public sealed record PageContent(PdfPageText? Text, PdfPageGeometry Geometry, IReadOnlyList<PdfLink> Links)
+{
+    /// <summary>What there is to follow at a point of the page: a link, or failing one an address in the text.</summary>
+    public PageLink? LinkAt(PdfPoint point)
+    {
+        if (Text is null) return null;
+        if (Links.LastOrDefault(link => link.Contains(point)) is { Target: var target })
+            return target.Destination is null && string.IsNullOrEmpty(target.Address) ? null : new(target, false);
+        return Text.AddressAt(point) is { } address ? new(new(null, address), true) : null;
+    }
+}
 
 /// <summary>
-/// The text of the pages lately asked about. Reading a page's text waits for
+/// The text and links of the pages lately asked about. Reading a page's text waits for
 /// whatever else PDFium is doing, so the interface's thread asks with
 /// <see cref="Ready"/>, which never waits.
 /// </summary>
@@ -57,11 +69,11 @@ public sealed class PageTexts(PdfDocument pdf, Action<int> arrived)
         {
             var text = pdf.Pages[page].Text;
             _ = text.Map; // made here, and not when the pointer first moves
-            read = new(text, pdf.Pages[page].Geometry);
+            read = new(text, pdf.Pages[page].Geometry, pdf.Pages[page].ReadLinks());
         }
         catch (PdfException)
         {
-            read = new(null, default);
+            read = new(null, default, []);
         }
 
         lock (gate)

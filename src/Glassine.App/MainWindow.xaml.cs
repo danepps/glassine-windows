@@ -26,7 +26,8 @@ public sealed partial class MainWindow : Window
     private readonly DocumentOpener opener;
     private readonly DispatcherTimer typing = new() { Interval = typingPause };
     private Opening? latest;
-    private bool findAsked, syncing;
+    private TextBox? asked; // a field that is to have the keys once the menu has given them up
+    private bool syncing;
 
     public ReaderModel Model { get; } = new();
 
@@ -76,6 +77,7 @@ public sealed partial class MainWindow : Window
         Find.Shown += hit => SelectResult(hit);
         typing.Tick += (_, _) => FindTyped();
         StartHighlighting();
+        StartNavigating();
         Closed += (_, _) =>
         {
             Find.SetDocument(null);
@@ -95,7 +97,15 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception error)
         {
-            if (opening == latest) Model.Failed(opening.Name, DocumentOpener.Reason(error));
+            if (opening != latest) return;
+            string reason = DocumentOpener.Reason(error);
+            if (Model.HasDocument) // it stays, and there is no room for words over it
+            {
+                Model.Stayed();
+                await dialogs.AskAsync($"\u201C{opening.Name}\u201D could not be opened.", reason, null, null, "OK");
+                Pages.Focus(FocusState.Programmatic);
+            }
+            else Model.Failed(opening.Name, reason);
             return;
         }
         // The one there now may have changes that cannot be saved.
@@ -133,7 +143,8 @@ public sealed partial class MainWindow : Window
                 Title = Model.WindowTitle;
                 break;
             case nameof(ReaderModel.Outline):
-                OutlineList.ItemsSource = Model.Outline.ToList(); // a type of its own, which Native AOT has to know at build time
+                OutlineList.ItemsSource = Model.Outline.Visible;
+                FollowPlace();
                 break;
             case nameof(ReaderModel.Pane):
                 var button = Model.Pane switch
@@ -168,7 +179,7 @@ public sealed partial class MainWindow : Window
             if (from == Root) return;
         if (e.OldFocusedElement is not null) DispatcherQueue.TryEnqueue(() =>
         {
-            if (findAsked) FindField.Focus(FocusState.Programmatic);
+            if (asked is { } field) field.Focus(FocusState.Programmatic);
             else Pages.Focus(FocusState.Programmatic);
         });
     }
@@ -193,14 +204,20 @@ public sealed partial class MainWindow : Window
     {
         if (!Model.HasDocument) return;
         Model.OpenFind();
-        FindField.Focus(FocusState.Programmatic);
-        FindField.SelectAll();
+        GiveKeys(FindField);
+    }
+
+    private void GiveKeys(TextBox field)
+    {
+        field.Focus(FocusState.Programmatic);
+        field.SelectAll();
         // Chosen from the menu, it has to wait for the menu to give up the keys.
-        findAsked = true;
+        asked = field;
         DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
         {
-            FindField.Focus(FocusState.Programmatic);
-            findAsked = false;
+            if (asked != field) return;
+            field.Focus(FocusState.Programmatic);
+            asked = null;
         });
     }
 
@@ -288,11 +305,6 @@ public sealed partial class MainWindow : Window
     [LibraryImport("user32")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool MessageBeep(uint sound);
-
-    private void OnOutlineClick(object sender, ItemClickEventArgs e)
-    {
-        if (e.ClickedItem is OutlineRow { Page: { } page } row) Pages.Go(page, row.Top);
-    }
 
     private void UseOriginalColors() => Model.Paper = null;
     private void UseBlackPaper() => Model.Paper = DarkPaper.Black;

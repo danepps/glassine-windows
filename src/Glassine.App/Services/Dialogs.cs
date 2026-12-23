@@ -37,6 +37,35 @@ internal sealed class Dialogs(FrameworkElement root)
         DefaultButton = primary is null ? ContentDialogButton.Close : ContentDialogButton.Primary,
     });
 
+    /// <summary>Shows the whole of an address and asks whether to open it. Enter and Escape do not.</summary>
+    public async Task<bool> AskToOpenAsync(string address) => await ShowAsync(new()
+    {
+        Title = LinkWords.Question,
+        Content = Address(address, LinkWords.Warning),
+        PrimaryButtonText = "Open",
+        CloseButtonText = "Cancel",
+        DefaultButton = ContentDialogButton.Close,
+    }) == ContentDialogResult.Primary;
+
+    public Task RefuseAsync(string address, LinkRefusal refusal) => ShowAsync(new()
+    {
+        Title = LinkWords.Refused,
+        Content = Address(address, LinkWords.Reason(refusal)),
+        CloseButtonText = "OK",
+        DefaultButton = ContentDialogButton.Close,
+    });
+
+    private static StackPanel Address(string address, string text)
+    {
+        var whole = new TextBlock { Text = LinkWords.Visible(address), TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
+        AutomationProperties.SetAutomationId(whole, "LinkAddress");
+        return new()
+        {
+            Spacing = 12,
+            Children = { new ScrollViewer { Content = whole, MaxHeight = 160, Padding = new(0, 0, 12, 0) }, new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap } },
+        };
+    }
+
     /// <summary>Whether to put a name on highlights and notes, and which.</summary>
     /// <returns>Null when the reader sent the question away unanswered, with Escape.</returns>
     public async Task<AnnotationAuthor?> AskAuthorAsync()

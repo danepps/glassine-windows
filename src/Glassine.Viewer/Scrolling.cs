@@ -39,6 +39,13 @@ public static class Scrolling
     }
 
     /// <summary>
+    /// Whether the command goes to a page, which Back returns from, rather than
+    /// scrolling. In a document of one page they all scroll.
+    /// </summary>
+    public static bool IsJump(ScrollCommand command, PageLayout layout) =>
+        layout.PageCount > 1 && command is not (ScrollCommand.WindowUp or ScrollCommand.WindowDown);
+
+    /// <summary>
     /// The offset that shows something found: the one there is when it is well
     /// inside the window already, and otherwise one that puts it a third of the
     /// way down. Any units, so long as they are all the same.

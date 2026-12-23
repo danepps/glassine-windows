@@ -19,6 +19,12 @@ internal static class Probe
     /// <summary>The settings file to use in place of the reader's.</summary>
     public static string? SettingsPath { get; } = Read("SETTINGS");
 
+    /// <summary>
+    /// A file to write down what would be handed to Windows (web addresses, and
+    /// files to show in File Explorer) in place of handing it over.
+    /// </summary>
+    public static string? HandoverPath { get; } = Read("HANDOVER");
+
     /// <summary>Open a window with nothing in it, to see what the framework itself costs.</summary>
     public static bool BareWindow { get; } = Read("BARE_WINDOW") == "1";
 

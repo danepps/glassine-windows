@@ -1,4 +1,5 @@
 using Glassine.App.Diagnostics;
+using Glassine.Core;
 using Glassine.Markdown;
 using Glassine.Pdf;
 using Glassine.Typeset;
@@ -13,7 +14,7 @@ internal sealed record Opening(string Name, Task<ViewerDocument> Document);
 /// <summary>Opens files for the viewer, typesetting Markdown into a PDF first. Works off the interface's thread.</summary>
 internal sealed class DocumentOpener : IAsyncDisposable
 {
-    /// <summary>The kinds of file the picker offers, Markdown's after the first.</summary>
+    /// <summary>The kinds of file the picker offers.</summary>
     public static string[] Extensions { get; } = [".pdf", ".md", ".markdown"];
 
     // Made on first use: a PDF needs no browser.
@@ -24,8 +25,7 @@ internal sealed class DocumentOpener : IAsyncDisposable
     private async Task<ViewerDocument> OpenAsync(string path)
     {
         string name = Path.GetFileName(path);
-        bool markdown = Extensions.Skip(1).Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
-        var document = markdown ? await TypesetAsync(path, name).ConfigureAwait(false) : OpenPdf(path, name);
+        var document = LinkPolicy.IsMarkdown(path) ? await TypesetAsync(path, name).ConfigureAwait(false) : OpenPdf(path, name);
         LaunchTimeline.Mark("opened");
         return document;
     }
@@ -44,7 +44,7 @@ internal sealed class DocumentOpener : IAsyncDisposable
         var pdf = PdfDocument.Open(set.Pdf);
         var sizes = pdf.ReadPageSizes();
         return new(pdf, name, set.Outline.Select(entry =>
-            new OutlineRow(entry.Level, entry.Text, entry.PageIndex, Math.Max(0, sizes[entry.PageIndex].Height - entry.Y))).ToList());
+            new OutlineRow(entry.Level, entry.Text, entry.PageIndex, Math.Max(0, sizes[entry.PageIndex].Height - entry.Y))).ToList(), path: path);
     }
 
     /// <summary>What goes wrong with files and PDFs, and not with this program.</summary>

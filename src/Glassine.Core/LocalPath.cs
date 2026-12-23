@@ -55,6 +55,38 @@ internal static class LocalPath
         return Standardize(from + link.TrimStart('/'), keepShare: true);
     }
 
+    /// <summary>
+    /// True for a path Windows takes for a server's, or for a device's
+    /// (<c>\\?\</c>, <c>\\.\</c>): two separators first, of either kind.
+    /// </summary>
+    public static bool IsNetwork(string path) => path.Length > 1 && path[0] is '/' or '\\' && path[1] is '/' or '\\';
+
+    /// <summary>True when both are on one share of one server, however it is spelled.</summary>
+    public static bool OnSameShare(string path, string other) => IsNetwork(path) && IsNetwork(other)
+        && Root(path.Replace('\\', '/'), keepShare: true, out _).Equals(Root(other.Replace('\\', '/'), keepShare: true, out _), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// True when every name in a tidied path can be a file's or a folder's.
+    /// Windows also takes <c>memo.pdf:other</c>, a second stream hidden in a
+    /// file, and names such as <c>NUL</c> and <c>COM1.pdf</c>, which are
+    /// devices in any folder.
+    /// </summary>
+    public static bool NamesFile(string path)
+    {
+        Root(path, keepShare: true, out string rest);
+        foreach (string name in rest.Split('/'))
+        {
+            if (name.AsSpan().IndexOfAny(":<>|*?\"") >= 0 || name.Any(c => c < ' ')) return false;
+            string stem = name.Split('.')[0].TrimEnd(' ');
+            if (Devices.Contains(stem)) return false;
+        }
+        return true;
+    }
+
+    private static readonly HashSet<string> Devices = new(
+        ((string[])["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"]).Concat("0123456789\u00B9\u00B2\u00B3".SelectMany(digit => (string[])[$"COM{digit}", $"LPT{digit}"])),
+        StringComparer.OrdinalIgnoreCase);
+
     /// <summary>True for a path that says where it starts: a leading separator, or a drive and a separator.</summary>
     public static bool IsRooted(string path) =>
         path.StartsWith('/') || path.StartsWith('\\') || (IsDrive(path) && path.Length > 2);
@@ -139,6 +171,19 @@ internal static class LocalPath
             rest = IsDrive(host) ? rest[1..] : rest[(2 + host.Length)..];
         }
         return Decode(rest, keepSeparators: true);
+    }
+
+    /// <summary>
+    /// <see cref="AddressPath"/> with the server kept, if one is named, as
+    /// <c>//server/share/Memo.md</c>. This computer's own name for itself is not a server.
+    /// </summary>
+    public static string? NamedPath(string rest)
+    {
+        if (AddressPath(rest) is not { } path || !rest.StartsWith("//", StringComparison.Ordinal)) return AddressPath(rest);
+        int end = rest.AsSpan(2).IndexOfAny("/?#");
+        string host = end < 0 ? rest[2..] : rest.Substring(2, end);
+        // A server's name can come after a sign-in name, or have slashes of the other kind in it: neither is nobody.
+        return host.Length == 0 || IsDrive(host) || host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ? path : $"//{Decode(host) ?? host}{path}";
     }
 
     /// <summary>
