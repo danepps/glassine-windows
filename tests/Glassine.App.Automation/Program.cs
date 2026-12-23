@@ -285,6 +285,7 @@ void Colours()
         }
         Console.WriteLine($"exit code {app.Quit()}");
     });
+}
 
 void About() => Try("about", () =>
 {
