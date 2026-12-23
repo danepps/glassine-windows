@@ -177,6 +177,8 @@ public class ReloadTests
         app.Settle();
         var (x, y) = SamplePdf.SwatchCentre(0); // at the same place in every version
         var band = app.InPicture(x - 100, y - 6, 200, 12);
+        // Seen to begin with, so that another window over the app is not taken for a page that went.
+        AppSession.WaitFor("the page to be in sight", () => Seen() > 0.95 ? app : null);
         for (int time = 1; time <= 4; time++)
         {
             int pages = 12 + time;
@@ -184,19 +186,25 @@ public class ReloadTests
             bool replaced = false;
             AppSession.WaitFor($"{pages} pages", () =>
             {
-                Look();
+                Look(pages);
                 bool before = replaced;
                 replaced = app.Text("PageReadout") == $"Page 1 of {pages}";
                 return before ? app : null; // one look more than it takes
             });
-            for (int look = 0; look < 10; look++) Look();
+            for (int look = 0; look < 10; look++) Look(pages);
         }
         Assert.Equal(0, app.Quit());
 
-        void Look()
+        double Seen()
         {
             using var picture = app.Capture();
-            Assert.True(Screen.Share(picture, band, SamplePdf.Swatches[0]) > 0.95, "The page was gone for a moment.");
+            return Screen.Share(picture, band, SamplePdf.Swatches[0]);
+        }
+
+        void Look(int pages)
+        {
+            double seen = Seen();
+            Assert.True(seen > 0.95, $"Only {seen:P0} of the page was there on the way to {pages} pages. In front: {Screen.InFront()}.");
         }
     }
 
