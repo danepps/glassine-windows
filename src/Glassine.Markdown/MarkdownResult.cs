@@ -1,3 +1,6 @@
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+
 namespace Glassine.Markdown;
 
 /// <param name="Html">The complete HTML page.</param>
@@ -7,6 +10,9 @@ public sealed record MarkdownResult(string Html, IReadOnlyList<MarkdownHeading> 
 {
     /// <summary>The built-in style of the page. Null when it has a stylesheet of its own.</summary>
     public string? StyleId { get; init; }
+
+    /// <summary>A hash of the page, which has its pictures in it: the same for two versions of a document that look the same.</summary>
+    public string HashOfHtml() => Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(Html.AsSpan())));
 }
 
 /// <param name="Level">1 to 6.</param>

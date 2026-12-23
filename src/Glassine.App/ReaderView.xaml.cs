@@ -86,7 +86,7 @@ public sealed partial class ReaderView : UserControl
     internal async void Show(Opening opening)
     {
         latest = opening;
-        if (!opening.Document.IsCompleted && !Model.HasDocument) Model.Opening(opening.Name);
+        if (!opening.Document.IsCompleted && Pages.Document is null) Model.Opening(opening.Name);
         ViewerDocument document;
         try
         {
@@ -96,7 +96,7 @@ public sealed partial class ReaderView : UserControl
         {
             if (opening != latest) return;
             if (error is PdfPasswordException locked) AskPassword(locked.PasswordWasGiven);
-            else if (Model.HasDocument) await Dialogs.AskAsync($"\u201C{opening.Name}\u201D could not be typeset again.", DocumentOpener.Reason(error), null, null, "OK");
+            else if (Pages.Document is not null) await Dialogs.AskAsync($"\u201C{opening.Name}\u201D could not be typeset again.", DocumentOpener.Reason(error), null, null, "OK");
             else window.CouldNotOpen(this, opening.Name, DocumentOpener.Reason(error));
             return;
         }
@@ -106,18 +106,31 @@ public sealed partial class ReaderView : UserControl
             return;
         }
 
-        bool again = Model.HasDocument;
-        var place = again ? PlaceIn(document) : app.History.PositionIn(opening.Path);
+        Put(document);
+    }
+
+    /// <summary>Shows a document that is open, in place of the one there may be, which is then another version of it.</summary>
+    private void Put(ViewerDocument document)
+    {
+        bool again = Pages.Document is not null;
+        string path = document.Path!;
+        var place = again ? PlaceIn(document) : app.History.PositionIn(path);
         Pages.FirstDrawn += Drawn;
         PasswordField.Password = "";
         Find.SetDocument(document.Pdf, again); // before the page view closes the last one
         if (again) Model.ShowAgain(document);
         else Model.Show(document, place?.Sidebar);
         Pages.Show(document, place);
-        BeginHighlighting(document);
-        if (again) return;
+        BeginHighlighting(document, again);
+        // After the first page, so as not to hold it up; or soon, when the tab is out of sight.
+        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => FollowFile(document));
+        if (again)
+        {
+            if (Model.IsChoosingPage) pageField = new(document, Model.Page);
+            return;
+        }
         Pages.Focus(FocusState.Programmatic);
-        app.History.Opened(opening.Path, document.File is null ? null : document.Pdf.PageCount);
+        app.History.Opened(path, document.File is null ? null : document.Pdf.PageCount);
         app.SaveHistory();
 
         async void Drawn()
@@ -125,7 +138,7 @@ public sealed partial class ReaderView : UserControl
             Pages.FirstDrawn -= Drawn;
             LaunchTimeline.MarkFrame("page shown", thenWrite: true);
             // After the page, so as not to hold it up.
-            if (document != Pages.Document) return;
+            if (document != Pages.Document || again) return;
             try
             {
                 Model.ShowOutline(document, await Task.Run(() => document.Outline));
@@ -134,7 +147,7 @@ public sealed partial class ReaderView : UserControl
             {
                 return; // closed meanwhile
             }
-            if (Probe.ScrollPath is { } path) ScrollProbe.Run(Pages, path);
+            if (Probe.ScrollPath is { } results) ScrollProbe.Run(Pages, results);
         }
     }
 
@@ -152,11 +165,11 @@ public sealed partial class ReaderView : UserControl
         Show(app.Opener.Start(opening.Path, look));
     }
 
-    /// <summary>The reader's place in a document typeset anew: by its heading, or failing that by its page.</summary>
+    /// <summary>The reader's place in another version of the document: in Markdown by its heading, and in a PDF, or failing a heading, by its page.</summary>
     private ReadingPosition? PlaceIn(ViewerDocument again)
     {
         if (Pages.Document is not { } before || Pages.Position is not { } here || Pages.Place is not var (page, top)) return null;
-        return ReadingAnchor.At(page, top, before.Outline, before.PageSizes)?.In(again.Outline, again.PageSizes) is var (at, down)
+        return again.File is null && ReadingAnchor.At(page, top, before.Outline, before.PageSizes)?.In(again.Outline, again.PageSizes) is var (at, down)
             ? here with { Page = at, Top = down } : here with { Page = Math.Min(here.Page, again.PageSizes.Count - 1) };
     }
 
@@ -179,6 +192,7 @@ public sealed partial class ReaderView : UserControl
     {
         Visibility = Visibility.Visible;
         Pages.Wake();
+        LookAtFile();
     }
 
     /// <summary>Gives the keys to the field that has asked for them, or to the page.</summary>
@@ -188,6 +202,7 @@ public sealed partial class ReaderView : UserControl
     internal void Close()
     {
         latest = null;
+        UnfollowFile();
         typing.Stop();
         placing.Stop();
         savingSoon.Stop();

@@ -81,7 +81,7 @@ public sealed class MarkdownTypesetter : IAsyncDisposable
         var address = new PageAddress(page.BaseDirectory);
         var html = WindowsStyle.Apply(rendered);
         var (printed, layout) = await TakeTurnAsync(token => PrintAsync(html, address, page, token), stop).ConfigureAwait(false);
-        return await Task.Run(() => PrintedPdf.Finish(printed, layout, rendered.Headings, page, address), stop).ConfigureAwait(false);
+        return await Task.Run(() => PrintedPdf.Finish(printed, layout, rendered.Headings, page, address) with { HashOfHtml = rendered.HashOfHtml() }, stop).ConfigureAwait(false);
     }
 
     /// <summary>Runs a call so that a newer one for the same document ends it.</summary>

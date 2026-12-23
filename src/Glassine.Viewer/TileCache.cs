@@ -62,9 +62,12 @@ public sealed class TileCache<TTile>(int capacity) where TTile : class
             if (index.Remove(key, out var node)) byAge.Remove(node);
     }
 
-    public void Clear()
+    /// <returns>What it held, to be drawn over if nothing else shows it.</returns>
+    public IReadOnlyList<TTile> Clear()
     {
+        TTile[] held = [.. byAge.Select(entry => entry.Tile)];
         index.Clear();
         byAge.Clear();
+        return held;
     }
 }

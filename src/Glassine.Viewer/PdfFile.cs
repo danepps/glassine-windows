@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Glassine.Pdf;
 
 namespace Glassine.Viewer;
@@ -8,8 +9,39 @@ public readonly record struct FileStamp(long Size, DateTime Modified)
     /// <summary>Null when there is no such file.</summary>
     public static FileStamp? Of(string path)
     {
-        var file = new FileInfo(path);
+        var file = Follow(path);
         return file.Exists ? new(file.Length, file.LastWriteTimeUtc) : null;
+    }
+
+    /// <summary>The file a path leads to: of a link, not the link itself, which has a size and date of its own.</summary>
+    internal static FileInfo Follow(string path)
+    {
+        var file = new FileInfo(path);
+        try
+        {
+            return file.Exists ? file.ResolveLinkTarget(returnFinalTarget: true) as FileInfo ?? file : file;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return file; // it leads nowhere, or in a circle
+        }
+    }
+
+    /// <summary>Reads a file that has just been written, whole or not at all.</summary>
+    /// <exception cref="FileChangedException">It was written during the reading.</exception>
+    /// <exception cref="IOException">It has gone, or another program is still writing it.</exception>
+    /// <exception cref="UnauthorizedAccessException"/>
+    public static (byte[] Bytes, FileStamp Stamp) Read(string path)
+    {
+        var before = Of(path);
+        byte[] bytes;
+        // Not while another program has it open to write. It may be replaced meanwhile, which would show below.
+        using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+        {
+            bytes = new byte[stream.Length];
+            stream.ReadExactly(bytes);
+        }
+        return before is { } stamp && Of(path) == before ? (bytes, stamp) : throw new FileChangedException();
     }
 }
 
@@ -25,10 +57,23 @@ public sealed class FileChangedException() : IOException("The file was changed b
 public sealed class PdfFile(string path, FileStamp? stamp)
 {
     private Task saving = Task.CompletedTask;
+    private byte[]? saved; // the hash of what was last written, once something has been
 
     public string Path { get; private set; } = path;
 
     public string Name => System.IO.Path.GetFileName(Path);
+
+    /// <summary>The version that was opened or last saved. Not to be asked while saving.</summary>
+    public FileStamp? Stamp => stamp;
+
+    public bool IsSaving => !saving.IsCompleted;
+
+    /// <summary>Whether these are the bytes that were opened or last saved.</summary>
+    public bool Holds(ViewerDocument document, byte[] bytes) =>
+        saved is null ? document.Pdf.WasOpenedFrom(bytes) : saved.AsSpan().SequenceEqual(SHA256.HashData(bytes));
+
+    /// <summary>The file has another date, and says what it did.</summary>
+    internal void Accept(FileStamp now) => stamp = now;
 
     /// <summary>
     /// Writes what has changed, if anything has, and what changes during the
@@ -79,6 +124,7 @@ public sealed class PdfFile(string path, FileStamp? stamp)
         Demand(); // again, since a large file takes a while
         AtomicFile.Write(target, bytes);
         stamp = FileStamp.Of(target);
+        saved = SHA256.HashData(bytes);
         document.Highlights.Saved(point);
 
         // A file that has gone is made anew.

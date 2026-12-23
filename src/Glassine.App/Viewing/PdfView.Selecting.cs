@@ -51,6 +51,12 @@ internal sealed partial class PdfView
     /// <summary>A link was clicked. Nothing has been done about it.</summary>
     public event Action<PageLink>? LinkClicked;
 
+    /// <summary>The mouse is held down on the page, selecting or on a link.</summary>
+    public bool IsPressed => dragging || press.IsHeld;
+
+    /// <summary>It is held no longer.</summary>
+    public event Action? Released;
+
     /// <summary>The keys for copying were pressed on the page.</summary>
     public event Action? CopyAsked;
 
@@ -90,7 +96,11 @@ internal sealed partial class PdfView
             sheet.ReleasePointerCapture(e.Pointer);
             if (follow is not null) LinkClicked?.Invoke(follow);
         };
-        sheet.PointerCaptureLost += (_, _) => EndDrag();
+        sheet.PointerCaptureLost += (_, _) =>
+        {
+            EndDrag();
+            Released?.Invoke();
+        };
         sheet.Tapped += (_, e) =>
         {
             // The mouse has its own way; a finger or a pen that does not scroll comes here.

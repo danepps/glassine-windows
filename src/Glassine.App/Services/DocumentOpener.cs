@@ -15,6 +15,11 @@ internal sealed record Opening(string Path, MarkdownLook Look, Task<ViewerDocume
     public string Name => System.IO.Path.GetFileName(Path);
 }
 
+/// <summary>What a file said when it was read again.</summary>
+/// <param name="Document">Null when it says what it did.</param>
+/// <param name="Stamp">The version that was read.</param>
+internal sealed record Reopened(ViewerDocument? Document, FileStamp Stamp);
+
 /// <summary>Opens files for the viewer, typesetting Markdown into a PDF first. Works off the interface's thread.</summary>
 internal sealed class DocumentOpener : IAsyncDisposable
 {
@@ -30,10 +35,41 @@ internal sealed class DocumentOpener : IAsyncDisposable
     private async Task<ViewerDocument> OpenAsync(string path, MarkdownLook look, string? password)
     {
         string name = Path.GetFileName(path);
-        var document = LinkPolicy.IsMarkdown(path) ? await TypesetAsync(path, name, look).ConfigureAwait(false) : OpenPdf(path, name, password);
+        ViewerDocument document;
+        if (LinkPolicy.IsMarkdown(path))
+        {
+            var stamp = FileStamp.Of(path); // before it is read
+            document = (await TypesetAsync(path, name, look, await File.ReadAllTextAsync(path).ConfigureAwait(false), stamp).ConfigureAwait(false))!;
+        }
+        else document = OpenPdf(path, name, password);
         LaunchTimeline.Mark("opened");
         return document;
     }
+
+    /// <summary>Reads the file of an open document again, which another program has written.</summary>
+    /// <param name="mayBeEmpty">Whether to take an empty Markdown file for a finished one.</param>
+    /// <exception cref="IOException">It is empty, or see <see cref="FileStamp.Read"/>.</exception>
+    /// <exception cref="PdfException"/>
+    /// <exception cref="TypesetException"/>
+    public Task<Reopened> ReopenAsync(ViewerDocument shown, MarkdownLook look, bool mayBeEmpty) => Task.Run(async () =>
+    {
+        string path = shown.Path!;
+        var (bytes, stamp) = FileStamp.Read(path);
+        ViewerDocument? document = null;
+        if (shown.File is { } file)
+        {
+            if (!file.Holds(shown, bytes)) document = new(shown.Pdf.OpenAgain(bytes), shown.Name, file: new(path, stamp));
+        }
+        else
+        {
+            using var reader = new StreamReader(new MemoryStream(bytes));
+            string text = await reader.ReadToEndAsync().ConfigureAwait(false);
+            if (!mayBeEmpty && string.IsNullOrWhiteSpace(text)) throw new IOException("The file is empty.");
+            document = await TypesetAsync(path, shown.Name, look, text, stamp, again: true, shown.TypesetFrom).ConfigureAwait(false);
+        }
+        _ = document?.Outline; // read here, and not on the interface's thread
+        return new Reopened(document, stamp);
+    });
 
     private static ViewerDocument OpenPdf(string path, string name, string? password)
     {
@@ -41,18 +77,25 @@ internal sealed class DocumentOpener : IAsyncDisposable
         return new(PdfDocument.Open(path, password), name, file: new(path, stamp));
     }
 
-    private async Task<ViewerDocument> TypesetAsync(string path, string name, MarkdownLook look)
+    /// <param name="again">For a file read again. Under a name of its own, it neither ends the typesetting in another look nor is ended by it.</param>
+    /// <param name="known">The page there is already, as a hash.</param>
+    /// <returns>Null when the text gives the page there is already, pictures and all.</returns>
+    private async Task<ViewerDocument?> TypesetAsync(string path, string name, MarkdownLook look, string text, FileStamp? stamp, bool again = false, string? known = null)
     {
         var layout = look.IsContinuous ? MarkdownLayout.Continuous : MarkdownLayout.Pages;
-        string text = await File.ReadAllTextAsync(path).ConfigureAwait(false);
-        var set = await typesetter.Value.TypesetAsync(text,
-            new MarkdownOptions { Title = Path.GetFileNameWithoutExtension(path), StyleId = look.Style, BodySize = look.Size, Layout = layout },
-            // By name, so that another look chosen meanwhile ends this one.
-            new TypesetOptions { BaseDirectory = Path.GetDirectoryName(path), Layout = layout, DocumentId = path }).ConfigureAwait(false);
+        string? folder = Path.GetDirectoryName(path);
+        var style = new MarkdownOptions
+        {
+            Title = Path.GetFileNameWithoutExtension(path), StyleId = look.Style, BodySize = look.Size, Layout = layout, BaseDirectory = folder, Output = MarkdownOutput.Reader,
+        };
+        if (known is not null && MarkdownRenderer.Render(text, style).HashOfHtml() == known) return null;
+        // By name, so that another look chosen meanwhile ends this one.
+        var set = await typesetter.Value.TypesetAsync(text, style,
+            new TypesetOptions { BaseDirectory = folder, Layout = layout, DocumentId = again ? path + "\nagain" : path }).ConfigureAwait(false);
         var pdf = PdfDocument.Open(set.Pdf);
         var sizes = pdf.ReadPageSizes();
         return new(pdf, name, set.Outline.Select(entry =>
-            new OutlineRow(entry.Level, entry.Text, entry.PageIndex, Math.Max(0, sizes[entry.PageIndex].Height - entry.Y))).ToList(), path: path);
+            new OutlineRow(entry.Level, entry.Text, entry.PageIndex, Math.Max(0, sizes[entry.PageIndex].Height - entry.Y))).ToList(), path: path, stamp: stamp, page: set.HashOfHtml);
     }
 
     /// <summary>What goes wrong with files and PDFs, and not with this program.</summary>
