@@ -11,6 +11,8 @@ using Screen = Glassine.App.Automation.Screen;
 // links   <exe> <folder>           those of links, the contents and going to a page
 // memo    <exe> <folder>           the Markdown ones alone
 // tabs    <exe> <folder>           those of tabs, recent documents, settings and the password
+// about   <exe> <folder>           that of About
+// trial   <exe> <folder>           sees that the app opens a PDF and Markdown, and fails if it does not
 // backdrops <exe> <folder>         photographs of it over a patterned background
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 System.Windows.Forms.Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
@@ -28,6 +30,8 @@ switch (command)
     case "links": Links(); break;
     case "memo": Memo(); break;
     case "tabs": Tabs(); break;
+    case "about": About(); break;
+    case "trial": Trial(); break;
     case "backdrops": Backdrops(); break;
     default: throw new ArgumentException(command);
 }
@@ -129,6 +133,42 @@ void Shots()
     Links();
     Memo();
     Tabs();
+    About();
+}
+
+void About() => Try("about", () =>
+{
+    using var app = new AppSession(exe, sample);
+    app.WaitForText("PageReadout", text => text == "Page 1 of 200", "page 1");
+    app.Choose("HelpMenu", "About Glassine");
+    app.WaitForText("AboutBuild", text => text.Length > 0, "the build");
+    Save(app, "60-about");
+    app.Answer("Close");
+    app.Quit();
+});
+
+// Nothing here is caught: a build that fails this is not for a tester.
+void Trial()
+{
+    foreach (var (name, document) in ((string, string)[])[("pdf", sample), ("markdown", memo)])
+    {
+        using var app = new AppSession(exe, document);
+        app.WaitForText("PageReadout", text => text.StartsWith("Page 1 of "), "page 1");
+        if (document == memo) AppSession.WaitFor("the outline", () => app.OutlineItems().Length > 0 ? app : null);
+        Save(app, "trial-" + name);
+        // The readout is there before the page is. Its letters are what shows that the page has been drawn.
+        using var picture = app.Capture();
+        var pages = app.Find("Pages")!.BoundingRectangle;
+        var frame = Screen.FrameOf(app.Window.Properties.NativeWindowHandle.Value);
+        double ink = Screen.Share(picture, new(pages.X - frame.X, pages.Y - frame.Y, pages.Width, pages.Height), 0x202020, 48);
+        Console.WriteLine($"{name}: {ink:P2} of the page is ink");
+        if (ink < 0.002) throw new InvalidOperationException($"No page of the {name} is to be seen.");
+        app.Choose("HelpMenu", "About Glassine");
+        app.WaitForText("AboutBuild", text => text.Length > 0, "the build");
+        Console.WriteLine(app.Text("AboutBuild"));
+        app.Answer("Close");
+        if (app.Quit() is not 0 and var code) throw new InvalidOperationException($"It ended with code 0x{code:X8}.");
+    }
 }
 
 // Tabs, the list of recent documents, the settings and the password.

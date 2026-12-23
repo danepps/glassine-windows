@@ -9,6 +9,7 @@
     <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <UseWinUI>true</UseWinUI>
+    <Version>0.1.0</Version> <!-- as in Package.appxmanifest -->
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -38,6 +39,12 @@
     <IncludeDebugSymbolsProjectOutputGroup>false</IncludeDebugSymbolsProjectOutputGroup>
     <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
   </PropertyGroup>
+
+  <!-- What About says of the build. The workflow sets GlassineCommit; without it About says 'Local build'. -->
+  <ItemGroup>
+    <AssemblyMetadata Condition="'$(GlassineCommit)' != ''" Include="Commit" Value="$(GlassineCommit)" />
+    <AssemblyMetadata Include="Built" Value="$([System.DateTime]::UtcNow.ToString('yyyy-MM-dd'))" />
+  </ItemGroup>
 
   <!-- The parts of the Windows App SDK that are used, not the whole of it,
        which adds its AI, widget and search DLLs. -->

@@ -13,7 +13,7 @@ internal static class Probe
     /// <summary>A file to write the launch's timings to.</summary>
     public static string? TimelinePath { get; } = Read("TIMELINE");
 
-    /// <summary>A file to write errors to.</summary>
+    /// <summary>A file to write every exception to, in place of the reader's log.</summary>
     public static string? ErrorPath { get; } = Read("ERRORS");
 
     /// <summary>The settings file to use in place of the reader's.</summary>
