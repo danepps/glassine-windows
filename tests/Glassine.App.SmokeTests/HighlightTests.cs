@@ -210,6 +210,7 @@ public class HighlightTests
         app.ClickOn("Highlights");
         app.WaitForText("HighlightsStatus", text => text == "2 highlights", "the count");
         Assert.Equal([$"Page 1|{Word(4)}|Note: Which wharf?", $"Page 1|{Word(20)}"], app.HighlightRows().Select(row => row.TrimEnd('|')));
+        app.ClickPage(300, 400); // the keys were the tabs'
         app.Press(VirtualKeyShort.END);
         app.WaitForText("PageReadout", text => text == "Page 3 of 3", "the last page");
         app.ClickOn(Word(4)); // the line in the list
@@ -310,7 +311,7 @@ public class HighlightTests
         app.Named("\u201Cwharf.pdf\u201D was changed by another program.");
         Assert.Contains($"> {Word(4)}", AppSession.Copied(() => app.Answer("Copy as Markdown")));
         app.Press(VirtualKeyShort.KEY_W, VirtualKeyShort.CONTROL);
-        app.Answer("Don\u2019t Save");
+        app.ClickOn("Don\u2019t Save"); // and the window is gone
         Assert.True(app.Process.WaitForExit(20_000), "It did not close.");
         Assert.Equal(theirs, File.ReadAllBytes(document));
     }
