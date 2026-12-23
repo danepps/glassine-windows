@@ -30,6 +30,23 @@ public class SmokeTests
     }
 
     [Fact]
+    public void TheWindowAndTheExeHaveTheIcon()
+    {
+        using var app = new AppSession(exe);
+        nint window = app.Window.Properties.NativeWindowHandle.Value;
+        using var small = Screen.IconOf(window, large: false);
+        using var large = Screen.IconOf(window, large: true);
+        using var program = Icon.ExtractAssociatedIcon(exe)?.ToBitmap();
+        foreach (var picture in (Bitmap?[])[small, large, program])
+        {
+            Assert.NotNull(picture);
+            Assert.True(Screen.Share(picture, new(0, 0, picture.Width, picture.Height), 0xEF470C) > 0.05, $"No red sheet in the icon of {picture.Width} pixels.");
+            Assert.Equal(0, picture.GetPixel(0, 0).A);
+        }
+        app.Quit();
+    }
+
+    [Fact]
     public void APdfOpensPagesAndQuits()
     {
         using var app = new AppSession(exe, Sample(12));
