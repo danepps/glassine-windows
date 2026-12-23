@@ -93,6 +93,16 @@ public sealed class PageLayout
         return best;
     }
 
+    /// <summary>The place at the top of the window, which is where the reader is taken to be: points from the top of the page.</summary>
+    /// <remarks>In the gap above a page it is that page's top, since going to a page leaves the gap in sight.</remarks>
+    public (int Page, double Top) PlaceAt(double top)
+    {
+        if (pages.Length == 0) return default;
+        int page = PageAt(top);
+        if (top >= pages[page].Bottom && page + 1 < pages.Length) return (page + 1, 0);
+        return (page, Math.Max(0, (top - pages[page].Y) / Scale));
+    }
+
     public PageAnchor AnchorAt(double x, double y)
     {
         if (pages.Length == 0) return default;

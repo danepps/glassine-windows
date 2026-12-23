@@ -56,10 +56,15 @@ public static partial class Screen
     [LibraryImport("user32", EntryPoint = "LoadCursorW")] private static partial nint LoadCursor(nint module, nint name);
 
     /// <summary>The pointer is the bar shown over text.</summary>
-    public static bool PointerIsBeam()
+    public static bool PointerIsBeam() => PointerIs(32513);
+
+    /// <summary>The pointer is the hand shown over links.</summary>
+    public static bool PointerIsHand() => PointerIs(32649);
+
+    private static bool PointerIs(nint name)
     {
         var info = new CursorInfo { Size = Marshal.SizeOf<CursorInfo>() };
-        return GetCursorInfo(ref info) && info.Cursor == LoadCursor(0, 32513);
+        return GetCursorInfo(ref info) && info.Cursor == LoadCursor(0, name);
     }
 
     [LibraryImport("user32")] private static partial nint GetForegroundWindow();

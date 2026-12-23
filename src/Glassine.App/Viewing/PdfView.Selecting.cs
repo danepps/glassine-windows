@@ -3,27 +3,40 @@ using Glassine.Core;
 using Glassine.Viewer;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Windows.System;
+using Windows.UI;
 
 namespace Glassine.App.Viewing;
 
-/// <summary>Selecting with the mouse, and marking what is selected or found.</summary>
+/// <summary>Selecting with the mouse, following links, and marking what is selected or found.</summary>
 internal sealed partial class PdfView
 {
     private static readonly InputCursor arrow = InputSystemCursor.Create(InputSystemCursorShape.Arrow);
     private static readonly InputCursor beam = InputSystemCursor.Create(InputSystemCursorShape.IBeam);
+    private static readonly InputCursor hand = InputSystemCursor.Create(InputSystemCursorShape.Hand);
 
     private readonly MarkLayer marks = new();
     private readonly ClickCounter clicks = new(TimeSpan.FromMilliseconds(GetDoubleClickTime()), GetSystemMetrics(36), GetSystemMetrics(37));
+    private readonly LinkPress press = new(GetSystemMetrics(68), GetSystemMetrics(69));
+    private readonly TextBlock hintText = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
+    private readonly Border hint = new()
+    {
+        Padding = new(8, 5, 8, 6), CornerRadius = new(4), BorderThickness = new(1), MaxWidth = 420, MaxHeight = 160, Visibility = Visibility.Collapsed,
+    };
+    private readonly DispatcherTimer resting = new() { Interval = TimeSpan.FromMilliseconds(700) };
     private readonly DispatcherTimer pull = new() { Interval = TimeSpan.FromMilliseconds(30) };
 
     private PageTexts? texts;
     private TextSelector? selector;
     private FindSession? find;
     private bool dragging;
+    private PagePoint pressed; // where a press on a link was
     private Windows.Foundation.Point pointer; // in the window, during a drag
-    private Windows.Foundation.Point? hovering; // in the sheet, when the mouse is over it and no button is down
+    private PageLink? hinted; // the link the pointer is over
+    private Windows.Foundation.Point? hovering; // in the window, when the mouse is over it and no button is down
     private (PageLayout Layout, int First, int End, DarkPaper? Paper)? marked; // what the marks were last placed for
 
     /// <summary>There is a selection, or another, or none.</summary>
@@ -34,6 +47,9 @@ internal sealed partial class PdfView
     /// the place on a page, or null for the keyboard; the second is where to open it, in this view.
     /// </summary>
     public event Action<PagePoint?, Windows.Foundation.Point>? MenuAsked;
+
+    /// <summary>A link was clicked. Nothing has been done about it.</summary>
+    public event Action<PageLink>? LinkClicked;
 
     /// <summary>The keys for copying were pressed on the page.</summary>
     public event Action? CopyAsked;
@@ -65,17 +81,27 @@ internal sealed partial class PdfView
         sheet.PointerMoved += OnMoved;
         sheet.PointerReleased += (_, e) =>
         {
+            var follow = press.IsHeld ? press.Release(LinkAt(e.GetCurrentPoint(sheet).Position)) : null;
             if (dragging)
             {
                 pointer = e.GetCurrentPoint(scroller).Position; // it can have moved since the last word of it
                 DragOn();
             }
             sheet.ReleasePointerCapture(e.Pointer);
+            if (follow is not null) LinkClicked?.Invoke(follow);
         };
         sheet.PointerCaptureLost += (_, _) => EndDrag();
+        sheet.Tapped += (_, e) =>
+        {
+            // The mouse has its own way; a finger or a pen that does not scroll comes here.
+            if (e.PointerDeviceType != PointerDeviceType.Mouse && LinkAt(e.GetPosition(sheet)) is { } link) LinkClicked?.Invoke(link);
+        };
+        hint.Child = hintText;
+        resting.Tick += (_, _) => ShowHint();
         sheet.PointerExited += (_, _) =>
         {
             hovering = null;
+            HideHint();
             if (!dragging) ProtectedCursor = arrow;
         };
         pull.Tick += (_, _) => PullOn();
@@ -92,6 +118,7 @@ internal sealed partial class PdfView
     private void SetSelectable(ViewerDocument? shown)
     {
         EndDrag();
+        HideHint();
         marked = null;
         if (shown is null)
         {
@@ -139,22 +166,38 @@ internal sealed partial class PdfView
         if (selector is null || layout is null || e.Pointer.PointerDeviceType != PointerDeviceType.Mouse || !point.Properties.IsLeftButtonPressed) return;
         pointer = e.GetCurrentPoint(scroller).Position;
         int count = clicks.Press(TimeSpan.FromMicroseconds(point.Timestamp), pointer.X * Density, pointer.Y * Density);
-        selector.Press(PointAt(point.Position), count, e.KeyModifiers.HasFlag(VirtualKeyModifiers.Shift));
+        bool shift = e.KeyModifiers.HasFlag(VirtualKeyModifiers.Shift);
+        HideHint();
+        e.Handled = true;
+        if (press.Press(LinkAt(point.Position), count, shift, pointer.X * Density, pointer.Y * Density) == LinkPressResult.Hold)
+        {
+            pressed = PointAt(point.Position);
+            sheet.CapturePointer(e.Pointer);
+            return;
+        }
+        selector.Press(PointAt(point.Position), count, shift);
         dragging = sheet.CapturePointer(e.Pointer);
         Reselected();
-        e.Handled = true;
     }
 
     private void OnMoved(object sender, PointerRoutedEventArgs e)
     {
         if (layout is null || texts is null) return;
+        var at = e.GetCurrentPoint(scroller).Position;
+        if (press.IsHeld)
+        {
+            if (press.Move(at.X * Density, at.Y * Density) == LinkPressResult.Hold) return;
+            // It is a printed address, and it is being selected.
+            selector!.Press(pressed, 1, extend: false);
+            dragging = true;
+        }
         if (!dragging)
         {
-            hovering = e.GetCurrentPoint(sheet).Position;
+            hovering = at;
             ShapePointer();
             return;
         }
-        pointer = e.GetCurrentPoint(scroller).Position;
+        pointer = at;
         DragOn();
         bool outside = Scrolling.Pull(pointer.X, scroller.ViewportWidth) != 0 || Scrolling.Pull(pointer.Y, scroller.ViewportHeight) != 0;
         if (outside != pull.IsEnabled)
@@ -164,13 +207,59 @@ internal sealed partial class PdfView
         }
     }
 
-    /// <summary>A beam over text. Also called when the text of a page arrives, since the mouse may have stopped before.</summary>
+    /// <summary>
+    /// A hand over a link, and a beam over text. Also called when a page's
+    /// text arrives or the page scrolls, since the mouse may have stopped before.
+    /// </summary>
     private void ShapePointer()
     {
-        if (dragging || layout is null || texts is null || hovering is not { } over) return;
-        bool overText = PointAt(over, wait: false) is { } at && texts.Ready(at.Page)?.Text?.IsOverText(at.Point) == true;
-        ProtectedCursor = overText ? beam : arrow;
+        if (dragging || press.IsHeld || layout is null || texts is null || hovering is not { } over) return;
+        var (x, y) = Offset;
+        PageLink? link = null;
+        bool overText = false;
+        if (PointAt(new(x + over.X, y + over.Y), wait: false) is { } at && texts.Ready(at.Page) is { } content)
+        {
+            link = content.LinkAt(at.Point);
+            overText = content.Text?.IsOverText(at.Point) == true;
+        }
+        ProtectedCursor = link is not null ? hand : overText ? beam : arrow;
+        if (link == hinted) return;
+        HideHint();
+        hinted = link;
+        if (link is not null) resting.Start();
     }
+
+    /// <summary>Says where the link under the pointer leads, once it has rested there.</summary>
+    private void ShowHint()
+    {
+        resting.Stop();
+        if (hinted is null || hovering is not { } over) return;
+        const double below = 22, edge = 4;
+        bool dark = ActualTheme == ElementTheme.Dark;
+        hintText.Text = hinted.Hint;
+        hintText.Foreground = Grey(dark ? (byte)0xFF : (byte)0x1A);
+        hint.Background = Grey(dark ? (byte)0x2C : (byte)0xF9);
+        hint.BorderBrush = Grey(dark ? (byte)0x50 : (byte)0xC8);
+        hint.Visibility = Visibility.Visible;
+        hint.Measure(new(hint.MaxWidth, hint.MaxHeight));
+        var size = hint.DesiredSize;
+        Canvas.SetLeft(hint, Math.Max(edge, Math.Min(over.X, ActualWidth - size.Width - edge)));
+        Canvas.SetTop(hint, over.Y + below + size.Height + edge <= ActualHeight ? over.Y + below : Math.Max(edge, over.Y - size.Height - edge));
+    }
+
+    private static SolidColorBrush Grey(byte level) => new(Color.FromArgb(255, level, level, level));
+
+    private void HideHint()
+    {
+        resting.Stop();
+        hinted = null;
+        hint.Visibility = Visibility.Collapsed;
+    }
+
+    /// <param name="at">In the sheet, in device-independent pixels.</param>
+    private PageLink? LinkAt(Windows.Foundation.Point at) => layout is null || texts is null ? null : LinkAt(PointAt(at));
+
+    public PageLink? LinkAt(PagePoint at) => texts?.Get(at.Page).LinkAt(at.Point);
 
     private void DragOn()
     {
@@ -196,6 +285,7 @@ internal sealed partial class PdfView
     private void EndDrag()
     {
         dragging = false;
+        press.Cancel();
         pull.Stop();
     }
 
@@ -228,7 +318,7 @@ internal sealed partial class PdfView
         var target = layout.RectOf(onPage, document.Pdf.Pages[onPage].Geometry, rect);
         var window = Window;
         var (x, y) = Scrolling.ToShow(target, window, 40 * Density);
-        if (x != window.X || y != window.Y) ScrollTo(x / Density, y / Density);
+        if (x != window.X || y != window.Y) Jump(x / Density, y / Density);
     }
 
     private void Remark()

@@ -205,7 +205,7 @@ public sealed class AppSession : IDisposable
         Thread.Sleep(1500);
         Keyboard.Type(path);
         Wait.UntilInputIsProcessed();
-        Keyboard.Press(VirtualKeyShort.ENTER);
+        Keyboard.Type(VirtualKeyShort.ENTER);
     }
 
     /// <summary>The words of each line of the list of highlights.</summary>
@@ -344,7 +344,7 @@ public sealed class AppSession : IDisposable
     public void Press(VirtualKeyShort key, params VirtualKeyShort[] with)
     {
         Window.SetForeground();
-        using (Keyboard.Pressing(with)) Keyboard.Press(key);
+        using (Keyboard.Pressing(with)) Keyboard.Type(key); // Press alone never lets go, and a button waits for that
         Wait.UntilInputIsProcessed();
     }
 
@@ -360,6 +360,73 @@ public sealed class AppSession : IDisposable
             Mouse.Scroll(notches);
             Thread.Sleep(150); // XAML looks at the keys when it gets to the wheel, not as they were when it turned
         }
+    }
+
+    /// <summary>The titles in the sidebar's contents, those in sight.</summary>
+    public string[] OutlineTitles() => [.. OutlineItems().Select(TitleOf)];
+
+    /// <summary>The one marked as where the reader is; empty when none is.</summary>
+    public string OutlineMark() => OutlineItems().FirstOrDefault(item => item.Patterns.SelectionItem.PatternOrDefault?.IsSelected.ValueOrDefault == true) is { } item ? TitleOf(item) : "";
+
+    private static string TitleOf(AutomationElement item) =>
+        item.FindAllDescendants(by => by.ByControlType(ControlType.Text)).Select(text => text.Properties.Name.ValueOrDefault ?? "").LastOrDefault(text => text.Length > 1) ?? "";
+
+    /// <summary>Waits first for the rows to stop moving, as they do for a moment after one is closed or opened.</summary>
+    public void ClickOutline(string title)
+    {
+        Settle();
+        Click(WaitFor($"'{title}' in the contents", () => OutlineItems().FirstOrDefault(item => TitleOf(item) == title)));
+    }
+
+    public void WaitForTitles(params string[] titles) =>
+        WaitFor(() => $"the contents to be {string.Join(", ", titles)} (found {string.Join(", ", OutlineTitles())})", () => OutlineTitles().SequenceEqual(titles) ? this : null, TimeSpan.FromSeconds(10));
+
+    public void WaitForMark(string title) => WaitFor(() => $"'{title}' to be marked in the contents (found '{OutlineMark()}')", () => OutlineMark() == title ? this : null, TimeSpan.FromSeconds(10));
+
+    /// <summary>The colour at the top of the pages, in the middle, a little below the window's edge.</summary>
+    public Color ColorAtTop(int below = 6)
+    {
+        Settle();
+        using var picture = Capture();
+        var frame = Screen.FrameOf(Window.Properties.NativeWindowHandle.Value);
+        var pages = Find("Pages")!.BoundingRectangle;
+        return picture.GetPixel(pages.X - frame.X + pages.Width / 2, pages.Y - frame.Y + below);
+    }
+
+    /// <summary>Clicks the topmost link in sight, found by its colour, in a typeset document where nothing else is blue.</summary>
+    public void ClickTopLink()
+    {
+        Settle();
+        var frame = Screen.FrameOf(Window.Properties.NativeWindowHandle.Value);
+        var pages = Find("Pages")!.BoundingRectangle;
+        Screen.MovePointer(new Point(pages.X + 4, pages.Y + 4)); // off whatever it is over
+        Thread.Sleep(300);
+        using var picture = Capture();
+        List<Point> blue = [];
+        int? top = null;
+        for (int y = pages.Y - frame.Y; y < pages.Bottom - frame.Y && (top is null || y < top + 12); y++)
+            for (int x = pages.X - frame.X; x < pages.Right - frame.X - 20; x++)
+                if (picture.GetPixel(x, y) is var color && color.B - color.R > 100)
+                {
+                    top ??= y;
+                    blue.Add(new(x, y));
+                }
+        if (blue.Count == 0) throw new InvalidOperationException("No link is in sight.");
+        blue.Sort((a, b) => a.X.CompareTo(b.X));
+        var at = new Point(frame.X + blue[blue.Count / 2].X, frame.Y + top!.Value + 5);
+        Screen.MovePointer(new Point(at.X - 3, at.Y));
+        Thread.Sleep(600);
+        Screen.MovePointer(at);
+        Thread.Sleep(200);
+        Mouse.Click();
+        Thread.Sleep(200);
+    }
+
+    /// <summary>Presses one of the mouse's two side buttons over the page.</summary>
+    public void PressSideButton(bool forward)
+    {
+        Mouse.Click(forward ? MouseButton.XButton2 : MouseButton.XButton1);
+        Wait.UntilInputIsProcessed();
     }
 
     public AutomationElement[] OutlineItems() => Find("Outline")?.FindAllDescendants(by => by.ByControlType(ControlType.ListItem)) ?? [];

@@ -27,7 +27,10 @@ public static class GlassineUrl
     /// usable <c>glassine:</c> link. The path has forward slashes, and nothing
     /// has checked that the file exists.
     /// </summary>
-    public static string? FilePath(string raw)
+    public static string? FilePath(string raw) => Named(raw) is { } path ? LocalPath.Standardize(path) : null;
+
+    /// <summary>The path as the link gives it, which can be a server's.</summary>
+    internal static string? Named(string raw)
     {
         string trimmed = TextElements.Trim(raw);
         int colon = trimmed.IndexOf(':');
@@ -75,7 +78,7 @@ public static class GlassineUrl
         string path;
         if (value.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
         {
-            if (LocalPath.AddressPath(value["file:".Length..]) is not { Length: > 0 } named) return null;
+            if (LocalPath.NamedPath(value["file:".Length..]) is not { Length: > 0 } named) return null;
             path = named;
         }
         else
@@ -84,7 +87,7 @@ public static class GlassineUrl
             if (!LocalPath.IsRooted(path)) return null;
         }
         // .NET's file methods throw on a NUL rather than failing to find the file.
-        return path.Contains('\0') ? null : LocalPath.Standardize(path);
+        return path.Contains('\0') ? null : path;
     }
 
     /// <summary>

@@ -23,6 +23,9 @@ public sealed class ReaderModel : INotifyPropertyChanged
 
     public bool HasDocument => document is not null;
 
+    /// <summary>The page the reader is on, from 0.</summary>
+    public int Page => page;
+
     /// <summary>"Page 2 of 20", or nothing without a document.</summary>
     public string Readout => document is null ? "" : document.Readout(page);
 
@@ -31,7 +34,18 @@ public sealed class ReaderModel : INotifyPropertyChanged
     /// <summary>What the window says in place of a page: that it is opening something, or why it could not.</summary>
     public string Message { get; private set => Set(ref field, value); } = "";
 
-    public IReadOnlyList<OutlineRow> Outline { get; private set => Set(ref field, value); } = [];
+    public OutlineTree Outline { get; private set => Set(ref field, value); } = new([]);
+
+    /// <summary>The document has been looked through for an outline, and there is none.</summary>
+    public bool HasNoHeadings { get; private set => Set(ref field, value); }
+
+    /// <summary>Going to a page: the field for it has taken the readout's place.</summary>
+    public bool IsChoosingPage { get; set => Set(ref field, value); }
+
+    public bool CanGoBack { get; private set => Set(ref field, value); }
+    public bool CanGoForward { get; private set => Set(ref field, value); }
+
+    public void OfferHistory(NavigationHistory history) => (CanGoBack, CanGoForward) = (history.CanGoBack, history.CanGoForward);
 
     public bool IsSidebarOpen { get; set => Set(ref field, value); }
 
@@ -109,7 +123,8 @@ public sealed class ReaderModel : INotifyPropertyChanged
         Changed(nameof(WindowTitle));
         Changed(nameof(Readout));
         Changed(nameof(ZoomText));
-        Outline = [];
+        Outline = new([]);
+        HasNoHeadings = IsChoosingPage = false;
         CanRemoveAuthors = CanExportHighlights = false;
         IsFinding = false;
         Pane = SidebarPane.Contents;
@@ -147,7 +162,8 @@ public sealed class ReaderModel : INotifyPropertyChanged
     public void ShowOutline(ViewerDocument from, IReadOnlyList<OutlineRow> rows)
     {
         if (from != document) return;
-        Outline = rows;
+        Outline = new(rows);
+        HasNoHeadings = rows.Count == 0;
         if (Pane == SidebarPane.Contents) IsSidebarOpen = rows.Count > 0; // or the reader is already finding something
     }
 

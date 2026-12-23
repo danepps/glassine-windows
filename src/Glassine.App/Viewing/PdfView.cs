@@ -48,6 +48,8 @@ internal sealed partial class PdfView : UserControl
     private TilePlan plan = TilePlan.Empty;
     private HashSet<TileKey> onScreen = [];
     private TileLook? lastWhole;
+    private readonly NavigationHistory history = new();
+    private (PageLayout Layout, double X, double Y)? placed; // what PlaceChanged last told of
     private (double X, double Y)? pending; // asked of the scroller and not yet done
     private double zoom = 1;
     private bool fitsWidth = true, refreshQueued, announced;
@@ -71,7 +73,7 @@ internal sealed partial class PdfView : UserControl
         marks.Element.VerticalAlignment = VerticalAlignment.Top;
         scroller.Content = sheet;
         scroller.Background = gutter;
-        Content = scroller;
+        Content = new Grid { Children = { scroller, new Canvas { Children = { hint }, IsHitTestVisible = false } } };
         SetGutter();
 
         scroller.ViewChanged += (_, _) =>
@@ -98,6 +100,11 @@ internal sealed partial class PdfView : UserControl
     public event Action<int>? PageChanged;
 
     public event Action<double>? ZoomChanged;
+
+    /// <summary>The window is over another part of the document. See <see cref="Place"/>.</summary>
+    public event Action? PlaceChanged;
+
+    public event Action<NavigationHistory>? HistoryChanged;
 
     /// <summary>Every tile in the window has been drawn, for the first time since the document was shown.</summary>
     public event Action? FirstDrawn;
@@ -151,6 +158,8 @@ internal sealed partial class PdfView : UserControl
         fitsWidth = true;
         announced = false;
         page = -1;
+        history.Clear();
+        HistoryChanged?.Invoke(history);
         SetSelectable(shown);
         Arrange(default, 0, 0);
         Focus(FocusState.Programmatic);
@@ -195,16 +204,48 @@ internal sealed partial class PdfView : UserControl
     public void Go(ScrollCommand command)
     {
         if (layout is null) return;
-        ScrollToTop(Scrolling.Target(command, layout, Window.Y, Window.Height, Scrolling.Overlap * Density) / Density);
+        double top = Scrolling.Target(command, layout, Window.Y, Window.Height, Scrolling.Overlap * Density) / Density;
+        if (Scrolling.IsJump(command, layout)) Jump(Offset.X, top);
+        else ScrollToTop(top);
     }
 
-    /// <param name="top">Points from the top of the page, or null for the top itself.</param>
-    public void Go(int toPage, double? top)
+    /// <summary>Brings a place on a page to the top left of the window, as the Mac does, at the zoom there is.</summary>
+    /// <param name="top">Points from the top of the page, or null for the top itself, with the gap above it.</param>
+    /// <param name="left">Points from the left of the page, or null to leave that as it is.</param>
+    public void Go(int toPage, double? top = null, double? left = null)
     {
         if (layout is null) return;
-        double y = top is { } points ? layout[toPage].Y + points * layout.Scale : Scrolling.PageTop(layout, toPage);
-        ScrollToTop(y / Density);
+        double y = top is { } down ? layout[toPage].Y + down * layout.Scale : Scrolling.PageTop(layout, toPage);
+        Jump(left is { } across ? (layout[toPage].X + across * layout.Scale) / Density : Offset.X, y / Density);
     }
+
+    public void GoBack() => Retrace(history.Back);
+
+    public void GoForward() => Retrace(history.Forward);
+
+    private void Retrace(Func<PageAnchor, PageAnchor?> step)
+    {
+        if (layout is null || step(Anchor(0, 0)) is not { } place) return;
+        var (x, y) = layout.PointAt(place);
+        ScrollTo(x / Density, y / Density);
+        HistoryChanged?.Invoke(history);
+    }
+
+    /// <summary>Scrolls to somewhere the reader can come back from. Going where the window is already is no jump.</summary>
+    private void Jump(double x, double y)
+    {
+        var from = Anchor(0, 0);
+        var before = Offset;
+        ScrollTo(x, y);
+        var after = Offset;
+        if (Math.Abs(after.X - before.X) < 1 && Math.Abs(after.Y - before.Y) < 1) return;
+        history.Left(from);
+        HistoryChanged?.Invoke(history);
+    }
+
+    /// <summary>Where the reader is: the page at the top of the window, and points from its top, with a pixel's allowance for rounding.</summary>
+    public (int Page, double Top)? Place =>
+        layout?.PlaceAt(Window.Y) is var (at, top) ? (at, top + Density / layout.Scale) : null;
 
     /// <summary>In device-independent pixels from the top of the document.</summary>
     public void ScrollToTop(double top) => ScrollTo(Offset.X, top);
@@ -275,6 +316,13 @@ internal sealed partial class PdfView : UserControl
         {
             page = current;
             PageChanged?.Invoke(page);
+        }
+        if (placed is not var (at, x, y) || at != layout || Math.Abs(x - window.X) >= 1 || Math.Abs(y - window.Y) >= 1)
+        {
+            placed = (layout, window.X, window.Y);
+            HideHint();
+            ShapePointer(); // the page has moved under it
+            PlaceChanged?.Invoke();
         }
         LastUpdateMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         if (plan.MissingInView == 0 && !announced)

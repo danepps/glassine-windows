@@ -112,9 +112,36 @@
                     <RadioMenuFlyoutItem Text="Charcoal Paper" GroupName="Paper" Click="{x:Bind UseCharcoalPaper}" />
                     <RadioMenuFlyoutItem Text="Gray Paper" GroupName="Paper" Click="{x:Bind UseGrayPaper}" />
                 </MenuBarItem>
+                <MenuBarItem Title="Go" AutomationProperties.AutomationId="GoMenu">
+                    <MenuFlyoutItem Text="Previous Page" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" Click="{x:Bind GoToPreviousPage}" />
+                    <MenuFlyoutItem Text="Next Page" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" Click="{x:Bind GoToNextPage}" />
+                    <MenuFlyoutItem Text="First Page" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" Click="{x:Bind GoToFirstPage}" />
+                    <MenuFlyoutItem Text="Last Page" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" Click="{x:Bind GoToLastPage}" />
+                    <MenuFlyoutSeparator />
+                    <MenuFlyoutItem Text="Go to Page…" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" Click="{x:Bind ChoosePage}">
+                        <MenuFlyoutItem.KeyboardAccelerators>
+                            <KeyboardAccelerator Modifiers="Control" Key="G" />
+                        </MenuFlyoutItem.KeyboardAccelerators>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutSeparator />
+                    <MenuFlyoutItem Text="Back" IsEnabled="{x:Bind Model.CanGoBack, Mode=OneWay}" Click="{x:Bind Pages.GoBack}">
+                        <MenuFlyoutItem.KeyboardAccelerators>
+                            <KeyboardAccelerator Modifiers="Menu" Key="Left" />
+                        </MenuFlyoutItem.KeyboardAccelerators>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutItem Text="Forward" IsEnabled="{x:Bind Model.CanGoForward, Mode=OneWay}" Click="{x:Bind Pages.GoForward}">
+                        <MenuFlyoutItem.KeyboardAccelerators>
+                            <KeyboardAccelerator Modifiers="Menu" Key="Right" />
+                        </MenuFlyoutItem.KeyboardAccelerators>
+                    </MenuFlyoutItem>
+                </MenuBarItem>
             </MenuBar>
             <TextBlock Grid.Column="1" Text="{x:Bind Model.Readout, Mode=OneWay}" AutomationProperties.AutomationId="PageReadout"
+                       Visibility="{x:Bind viewing:OutlineStyle.Unless(Model.IsChoosingPage), Mode=OneWay}" Tapped="OnReadoutTapped" ToolTipService.ToolTip="Go to page (Ctrl+G)"
                        HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <TextBox Grid.Column="1" x:Name="PageBox" AutomationProperties.AutomationId="PageField" AutomationProperties.Name="Go to page"
+                     Visibility="{x:Bind Model.IsChoosingPage, Mode=OneWay}" Width="130" TextAlignment="Center" IsSpellCheckEnabled="False"
+                     HorizontalAlignment="Center" VerticalAlignment="Center" PreviewKeyDown="OnPageBoxKey" LostFocus="OnPageBoxLeft" />
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4" Margin="0,0,12,0"
                         Visibility="{x:Bind Model.IsFinding, Mode=OneWay}" KeyDown="OnFindBarKey">
                 <TextBox x:Name="FindField" AutomationProperties.AutomationId="FindField" AutomationProperties.Name="Find in this document"
@@ -164,13 +191,38 @@
                     </RadioButton>
                 </StackPanel>
                 <ListView Grid.Row="1" Visibility="{x:Bind Model.ShowsContents, Mode=OneWay}" x:Name="OutlineList" AutomationProperties.AutomationId="Outline" AutomationProperties.Name="Table of Contents"
-                          SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnOutlineClick">
+                          SelectionMode="Single" SelectionChanged="OnOutlineSelected" IsItemClickEnabled="True" ItemClick="OnOutlineClick"
+                          PreviewKeyDown="OnOutlineKey" ContainerContentChanging="OnOutlineRowShown">
+                    <ListView.ItemContainerStyle>
+                        <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="Padding" Value="4,0,8,0" />
+                            <Setter Property="MinHeight" Value="32" />
+                        </Style>
+                    </ListView.ItemContainerStyle>
                     <ListView.ItemTemplate>
-                        <DataTemplate x:DataType="model:OutlineRow">
-                            <TextBlock Text="{x:Bind Title}" Margin="{x:Bind viewing:OutlineStyle.Indent(Level)}" TextTrimming="CharacterEllipsis" />
+                        <DataTemplate x:DataType="model:OutlineEntry">
+                            <Grid Margin="{x:Bind viewing:OutlineStyle.Indent(Depth)}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="24" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Button Click="{x:Bind Toggle}" Visibility="{x:Bind viewing:OutlineStyle.If(HasChildren)}"
+                                        AutomationProperties.Name="{x:Bind viewing:OutlineStyle.ToggleName(IsExpanded, Title), Mode=OneWay}"
+                                        Background="Transparent" BorderThickness="0" Padding="0" Width="24" Height="28" IsTabStop="False" AllowFocusOnInteraction="False">
+                                    <FontIcon Glyph="{x:Bind viewing:OutlineStyle.ToggleGlyph(IsExpanded), Mode=OneWay}" FontSize="10" />
+                                </Button>
+                                <TextBlock Grid.Column="1" Text="{x:Bind Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            </Grid>
                         </DataTemplate>
                     </ListView.ItemTemplate>
                 </ListView>
+                <StackPanel Grid.Row="1" Visibility="{x:Bind viewing:OutlineStyle.Both(Model.ShowsContents, Model.HasNoHeadings), Mode=OneWay}" Margin="16,24" Spacing="10">
+                    <TextBlock Text="No headings" AutomationProperties.AutomationId="NoHeadings" HorizontalAlignment="Center" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                    <TextBlock Text="Search this document to find a passage." HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                               Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <Button Content="Search Document" HorizontalAlignment="Center" Click="{x:Bind OpenFind}" />
+                </StackPanel>
                 <Grid Grid.Row="1" Visibility="{x:Bind Model.ShowsResults, Mode=OneWay}" KeyDown="OnFindBarKey">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />

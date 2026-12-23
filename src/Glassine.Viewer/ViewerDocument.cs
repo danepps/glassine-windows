@@ -7,17 +7,20 @@ namespace Glassine.Viewer;
 /// <param name="Level">1 for the top level.</param>
 /// <param name="Page">From 0; null when the entry leads outside the document.</param>
 /// <param name="Top">Points from the top of the page as displayed; null for the top itself.</param>
-public sealed record OutlineRow(int Level, string Title, int? Page, double? Top);
+/// <param name="Left">Points from the left of the page; null to leave the window's place across it alone.</param>
+public sealed record OutlineRow(int Level, string Title, int? Page, double? Top, double? Left = null);
 
 /// <summary>A document ready to be shown: the PDF, and what the window needs to know about it.</summary>
 public sealed class ViewerDocument : IDisposable
 {
     /// <param name="outline">The outline when it is known from elsewhere, as for Markdown; otherwise the file's own is read.</param>
     /// <param name="file">Where the PDF is kept; null when it is not the reader's file, as for typeset Markdown, and so cannot be changed.</param>
-    public ViewerDocument(PdfDocument pdf, string name, IReadOnlyList<OutlineRow>? outline = null, PdfFile? file = null)
+    /// <param name="path">The full path of what was opened, when that is not <paramref name="file"/>.</param>
+    public ViewerDocument(PdfDocument pdf, string name, IReadOnlyList<OutlineRow>? outline = null, PdfFile? file = null, string? path = null)
     {
         Pdf = pdf;
         this.name = name;
+        this.path = path;
         File = file;
         Highlights = new(this);
         PageSizes = pdf.ReadPageSizes();
@@ -26,6 +29,7 @@ public sealed class ViewerDocument : IDisposable
     }
 
     private readonly string name;
+    private readonly string? path;
     private readonly Lazy<IReadOnlyList<OutlineRow>> outline;
 
     public PdfDocument Pdf { get; }
@@ -34,6 +38,9 @@ public sealed class ViewerDocument : IDisposable
     public string Name => File?.Name ?? name;
 
     public PdfFile? File { get; }
+
+    /// <summary>Where the document is, which its relative links count from: the Markdown file's path for typeset Markdown. Null when it is not known.</summary>
+    public string? Path => File?.Path ?? path;
 
     public HighlightEditor Highlights { get; }
 
@@ -91,6 +98,17 @@ public sealed class ViewerDocument : IDisposable
     /// <summary>The colour of blank paper, as 0xRRGGBB.</summary>
     public static uint PaperColor(DarkPaper? paper) => paper is { } level ? Dark(level).Apply(0xFF_FFFF) : 0xFF_FFFF;
 
+    /// <summary>Where a destination is on its page as displayed: points from its top and left, null where the destination leaves them open.</summary>
+    public static (int Page, double? Top, double? Left) PlaceOf(PdfDocument pdf, PdfDestination destination)
+    {
+        var geometry = pdf.Pages[destination.PageIndex].Geometry;
+        var shown = geometry.ToDisplay(new PdfPoint(destination.X ?? geometry.Box.MinX, destination.Y ?? geometry.Box.MaxY));
+        // Turned a quarter, the page's height is what its x runs along.
+        bool sideways = geometry.Rotation is 90 or 270;
+        return (destination.PageIndex, (sideways ? destination.X : destination.Y) is null ? null : Math.Max(0, shown.Y),
+            (sideways ? destination.Y : destination.X) is null ? null : Math.Max(0, shown.X));
+    }
+
     private static List<OutlineRow> Flatten(PdfDocument pdf)
     {
         List<OutlineRow> rows = [];
@@ -101,15 +119,8 @@ public sealed class ViewerDocument : IDisposable
         {
             foreach (var item in items)
             {
-                double? top = null;
-                if (item.Target.Destination is { } place)
-                {
-                    var geometry = pdf.Pages[place.PageIndex].Geometry;
-                    // Turned a quarter, the page's height is what its x runs along.
-                    if (geometry.Rotation is 90 or 270 ? place.X is not null : place.Y is not null)
-                        top = Math.Max(0, geometry.ToDisplay(new PdfPoint(place.X ?? geometry.Box.MinX, place.Y ?? geometry.Box.MaxY)).Y);
-                }
-                rows.Add(new(level, item.Title, item.Target.Destination?.PageIndex, top));
+                rows.Add(item.Target.Destination is { } destination && PlaceOf(pdf, destination) is var place
+                    ? new(level, item.Title, place.Page, place.Top, place.Left) : new(level, item.Title, null, null));
                 Add(item.Children, level + 1);
             }
         }
