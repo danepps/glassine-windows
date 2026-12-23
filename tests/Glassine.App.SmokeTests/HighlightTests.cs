@@ -183,12 +183,9 @@ public class HighlightTests
         Assert.Single(Read(document));
     }
 
-    public static IEnumerable<object[]> Turns => Enumerable.Range(0, 20).Select(turn => new object[] { turn });
-
-    [Theory, MemberData(nameof(Turns))]
-    public void ChangesAHighlightFromItsMenuAndTheList(int turn)
+    [Fact]
+    public void ChangesAHighlightFromItsMenuAndTheList()
     {
-        Console.WriteLine(turn);
         Settle("");
         using var app = Open();
         Highlight(app, 4);
