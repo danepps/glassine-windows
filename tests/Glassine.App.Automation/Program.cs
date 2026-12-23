@@ -111,8 +111,7 @@ void Cold(int times)
             if (clock.Elapsed.TotalSeconds > next)
             {
                 next += next < 25 ? 5 : 25;
-                Console.WriteLine($"cold {time} at {clock.Elapsed.TotalSeconds:0} s: processor {process.TotalProcessorTime.TotalMilliseconds:0} ms, {process.WorkingSet64 >> 20} MB, title '{process.MainWindowTitle}', marks {(File.Exists(trace) ? string.Join(' ', File.ReadAllLines(trace)) : "none")}, threads "
-                    + string.Join(' ', process.Threads.Cast<System.Diagnostics.ProcessThread>().Select(thread => thread.ThreadState == System.Diagnostics.ThreadState.Wait ? $"{thread.WaitReason}" : $"{thread.ThreadState}")));
+                Console.WriteLine($"cold {time} at {clock.Elapsed.TotalSeconds:0} s: title '{process.MainWindowTitle}', marks {(File.Exists(trace) ? string.Join(' ', File.ReadAllLines(trace)) : "none")}, {Launches.StateOf(process)}");
             }
             Thread.Sleep(2);
         }
