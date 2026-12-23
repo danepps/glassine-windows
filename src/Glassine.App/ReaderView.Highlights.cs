@@ -14,25 +14,18 @@ using DispatcherQueuePriority = Microsoft.UI.Dispatching.DispatcherQueuePriority
 namespace Glassine.App;
 
 /// <summary>Highlights: making and changing them, their author's name, and saving them.</summary>
-public sealed partial class MainWindow
+public sealed partial class ReaderView
 {
     /// <summary>From a change to its being saved, as on the Mac.</summary>
     private static readonly TimeSpan savingPause = TimeSpan.FromSeconds(1.5);
 
-    private readonly SettingsStore settings;
-    private readonly AuthorQuestion question = new();
     private readonly DispatcherTimer savingSoon = new() { Interval = savingPause };
-    private Dialogs dialogs = null!; // from StartHighlighting, once there is content to show them over
-    private bool canEdit, looked, leaving, mayClose;
+    private bool canEdit, looked, leaving;
     private int listings;
     private int[]? toSelect;
 
     private void StartHighlighting()
     {
-        dialogs = new(Root);
-        SettingsItem.KeyboardAccelerators.Add(new() { Key = (VirtualKey)188, Modifiers = VirtualKeyModifiers.Control }); // the comma, which has no name
-        foreach (var color in HighlightColor.All) HighlightInMenu.Items.Add(ColorItem(color, () => HighlightIn(color.Color)));
-
         savingSoon.Tick += (_, _) => Save();
         Pages.MenuAsked += OpenPageMenu;
         HighlightList.Chosen += highlight =>
@@ -45,15 +38,9 @@ public sealed partial class MainWindow
         HighlightList.NoteAsked += OpenNote;
         HighlightList.CopyAsked += CopyAsMarkdown;
         HighlightList.ExportAsked += ExportHighlights;
-        AppWindow.Closing += (_, e) =>
-        {
-            if (mayClose || Pages.Document is not { Highlights.IsEdited: true }) return;
-            e.Cancel = true;
-            CloseWindow();
-        };
     }
 
-    /// <summary>Readies the window for a document that has just been shown.</summary>
+    /// <summary>Readies the tab for a document that has just been shown.</summary>
     private async void BeginHighlighting(ViewerDocument document)
     {
         savingSoon.Stop();
@@ -86,7 +73,7 @@ public sealed partial class MainWindow
     private void Offer() => Model.Offer(Pages.Document, canEdit, Pages.Selection is not null);
 
     /// <summary>A menu has opened with an item that depends on every page. It takes a moment in a long document, and then the item wakes.</summary>
-    private void OnWholeItemLoaded(object sender, RoutedEventArgs e)
+    internal void OfferWhole()
     {
         if (!looked) LookAtWhole();
     }
@@ -106,19 +93,9 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Before anything in the window has the key.</summary>
-    private void OnKey(object sender, KeyRoutedEventArgs e)
-    {
-        if (e.Key is not (VirtualKey.Z or VirtualKey.Y) || !PdfView.IsDown(VirtualKey.Control) || PdfView.IsDown(VirtualKey.Menu)) return;
-        if (FocusManager.GetFocusedElement(Root.XamlRoot) is TextBox) return; // it has an undo of its own
-        if (e.Key == VirtualKey.Y || PdfView.IsDown(VirtualKey.Shift)) Redo();
-        else Undo();
-        e.Handled = true;
-    }
+    internal void Undo() => Try(document => document.Highlights.Undo());
 
-    private void Undo() => Try(document => document.Highlights.Undo());
-
-    private void Redo() => Try(document => document.Highlights.Redo());
+    internal void Redo() => Try(document => document.Highlights.Redo());
 
     /// <summary>Makes a change, and says so if it cannot be made.</summary>
     private async void Try(Action<ViewerDocument> change)
@@ -130,19 +107,19 @@ public sealed partial class MainWindow
         }
         catch (PdfException error)
         {
-            await dialogs.AskAsync("The PDF could not be changed.", error.Message, null, null, "OK");
+            await Dialogs.AskAsync("The PDF could not be changed.", error.Message, null, null, "OK");
         }
     }
 
     // Making and changing
 
-    private void HighlightSelection() => HighlightIn(HighlightColor.Yellow.Color);
+    internal void HighlightSelection() => HighlightIn(HighlightColor.Yellow.Color);
 
-    private void HighlightIn(PdfColor color) => Try(document =>
+    internal void HighlightIn(PdfColor color) => Try(document =>
     {
         if (Pages.Selection is not { } selection) return;
         toSelect = null;
-        var added = document.Highlights.Add(selection, color, settings.Author);
+        var added = document.Highlights.Add(selection, color, app.Settings.Author);
         if (added.Count == 0) return;
         Pages.ClearSelection();
         toSelect = [added[0].Id];
@@ -162,7 +139,7 @@ public sealed partial class MainWindow
         if (highlight is null) return;
         bool editable = document.Highlights.CanChange(highlight.Annotation);
         if (!editable && highlight.Annotation.Contents.Length == 0) return;
-        await dialogs.EditNoteAsync(HighlightRow.PassageOf(highlight), highlight.Annotation.Contents, editable, note =>
+        await Dialogs.EditNoteAsync(HighlightRow.PassageOf(highlight), highlight.Annotation.Contents, editable, note =>
         {
             try { return document == Pages.Document && document.Highlights.SetNote(annotation, note); }
             catch (PdfException) { return false; }
@@ -203,7 +180,7 @@ public sealed partial class MainWindow
             Add("Open Link", true, () => Follow(address));
             Add("Copy Link", true, () => CopyLink(address));
         }
-        Add("Copy", CopyItem.IsEnabled, Copy);
+        Add("Copy", Model.CanCopy, Copy);
         menu.ShowAt(Pages, position);
 
         void Add(string text, bool enabled, Action work)
@@ -214,7 +191,7 @@ public sealed partial class MainWindow
         }
     }
 
-    private static MenuFlyoutItem ColorItem(HighlightColor color, Action work, bool? isChosen = null)
+    internal static MenuFlyoutItem ColorItem(HighlightColor color, Action work, bool? isChosen = null)
     {
         var item = isChosen is { } chosen ? new RadioMenuFlyoutItem { IsChecked = chosen, GroupName = "Highlight" } : new MenuFlyoutItem();
         item.Text = color.Title;
@@ -225,7 +202,7 @@ public sealed partial class MainWindow
 
     // The list
 
-    private void ShowHighlights() => Model.ShowPane(SidebarPane.Highlights);
+    internal void ShowHighlights() => Model.ShowPane(SidebarPane.Highlights);
 
     /// <summary>Fills the list if it is to be seen. Until it is, no page is read for it.</summary>
     private async void ListHighlights()
@@ -249,7 +226,7 @@ public sealed partial class MainWindow
         }
     }
 
-    private async void ExportHighlights()
+    internal async void ExportHighlights()
     {
         if (Pages.Document is not { CanCopy: true } document) return;
         var highlights = await Task.Run(document.Highlights.ReadAll);
@@ -263,7 +240,7 @@ public sealed partial class MainWindow
         }
         catch (Exception error) when (DocumentOpener.IsExpected(error))
         {
-            await dialogs.AskAsync("The highlights could not be exported.", DocumentOpener.SaveReason(error), null, null, "OK");
+            await Dialogs.AskAsync("The highlights could not be exported.", DocumentOpener.SaveReason(error), null, null, "OK");
         }
     }
 
@@ -271,52 +248,42 @@ public sealed partial class MainWindow
 
     private async void AskAuthor(ViewerDocument document, IReadOnlyList<PdfAnnotation> added)
     {
-        // Looked at again: another window can have asked, or Settings answered. One with a dialog open leaves it for next time.
-        if (document != Pages.Document || dialogs.IsOpen || !question.ShouldAsk(settings.Author)) return;
-        question.MarkAsked();
-        var author = await dialogs.AskAuthorAsync();
+        // Looked at again: another tab can have asked, or Settings answered. With a dialog open it is left for next time.
+        if (document != Pages.Document || Dialogs.IsOpen || !app.Question.ShouldAsk(app.Settings.Author)) return;
+        app.Question.MarkAsked();
+        var author = await Dialogs.AskAuthorAsync();
         Pages.Focus(FocusState.Programmatic);
         if (author is null) return;
-        bool kept = settings.SetAuthor(author);
+        bool kept = app.Settings.SetAuthor(author);
         if (document == Pages.Document)
         {
             Try(_ => document.Highlights.Stamp(added, author));
             Save();
         }
-        if (!kept) await SayNotKept();
+        if (!kept) await window.SayNotKept();
     }
 
-    private Task SayNotKept() =>
-        dialogs.AskAsync("Your settings could not be saved.", "What you chose holds until you close this window.", null, null, "OK");
-
-    private async void ShowSettings()
+    internal async void RemoveAuthorNames()
     {
-        if (dialogs.IsOpen) return;
-        bool kept = true;
-        await dialogs.ShowSettingsAsync(settings.Author, author => kept = settings.SetAuthor(author));
-        Pages.Focus(FocusState.Programmatic);
-        if (!kept) await SayNotKept();
-    }
-
-    private async void RemoveAuthorNames()
-    {
-        if (Pages.Document is not { } document || dialogs.IsOpen) return;
+        if (Pages.Document is not { } document || Dialogs.IsOpen) return;
         int count = document.Highlights.CountAuthors();
         if (!canEdit || count == 0) return;
-        var answer = await dialogs.AskAsync(AuthorQuestion.RemovalQuestion(count), AuthorQuestion.RemovalDetail(count), "Remove Names", null, "Cancel");
+        var answer = await Dialogs.AskAsync(AuthorQuestion.RemovalQuestion(count), AuthorQuestion.RemovalDetail(count), "Remove Names", null, "Cancel");
         Pages.Focus(FocusState.Programmatic);
         if (answer == ContentDialogResult.Primary && document == Pages.Document) Try(_ => document.Highlights.RemoveAuthors());
     }
 
     // Saving
 
-    private async void Save()
+    internal bool HasUnsaved => Pages.Document is { Highlights.IsEdited: true };
+
+    internal async void Save()
     {
         if (Pages.Document is not { File: not null } document || await TrySaveAsync(document) is not { } error) return;
         if (document != Pages.Document || leaving) return; // whoever is leaving is told
         bool changed = error is FileChangedException;
         var (heading, text) = Explain(document, error);
-        switch (await dialogs.AskAsync(heading, text, "Save As\u2026", changed ? "Copy as Markdown" : null, changed ? "Cancel" : "OK"))
+        switch (await Dialogs.AskAsync(heading, text, "Save As\u2026", changed ? "Copy as Markdown" : null, changed ? "Cancel" : "OK"))
         {
             case ContentDialogResult.Primary:
                 await SaveAsAsync(document);
@@ -348,7 +315,7 @@ public sealed partial class MainWindow
         }
     }
 
-    private async void SaveAs()
+    internal async void SaveAs()
     {
         if (Pages.Document is { File: not null } document) await SaveAsAsync(document);
     }
@@ -361,11 +328,14 @@ public sealed partial class MainWindow
         {
             await document.File!.SaveAsAsync(document, path);
             if (document == Pages.Document) Model.Renamed();
+            app.History.Opened(path, document.Pdf.PageCount);
+            KeepPlace();
+            app.SaveHistory();
             return true;
         }
         catch (Exception error) when (DocumentOpener.IsExpected(error))
         {
-            await dialogs.AskAsync($"\u201C{Path.GetFileName(path)}\u201D could not be saved.", DocumentOpener.SaveReason(error), null, null, "OK");
+            await Dialogs.AskAsync($"\u201C{Path.GetFileName(path)}\u201D could not be saved.", DocumentOpener.SaveReason(error), null, null, "OK");
             return false;
         }
     }
@@ -373,7 +343,7 @@ public sealed partial class MainWindow
     /// <summary>Asks where to put a new file, beginning beside the document.</summary>
     private async Task<string?> PickNewFileAsync(ViewerDocument document, string name, string kind, string extension)
     {
-        var picker = new FileSavePicker(AppWindow.Id) { SuggestedFileName = name, DefaultFileExtension = extension };
+        var picker = new FileSavePicker(window.AppWindow.Id) { SuggestedFileName = name, DefaultFileExtension = extension };
         picker.FileTypeChoices.Add(kind, [extension]);
         if (Path.GetDirectoryName(document.File?.Path) is { } folder && Directory.Exists(folder)) picker.SuggestedFolder = folder;
         return (await picker.PickSaveFileAsync())?.Path;
@@ -381,7 +351,7 @@ public sealed partial class MainWindow
 
     /// <summary>Saves what is unsaved, so that the document can go; if that fails, the reader decides.</summary>
     /// <returns>False when the reader would rather keep it open.</returns>
-    private async Task<bool> LeaveAsync()
+    internal async Task<bool> LeaveAsync()
     {
         if (leaving) return false;
         leaving = true;
@@ -390,7 +360,7 @@ public sealed partial class MainWindow
             while (Pages.Document is { Highlights.IsEdited: true } document && await TrySaveAsync(document) is { } error)
             {
                 var (heading, text) = Explain(document, error);
-                switch (await dialogs.AskAsync(heading, text, "Save As\u2026", "Don\u2019t Save", "Cancel"))
+                switch (await Dialogs.AskAsync(heading, text, "Save As\u2026", "Don\u2019t Save", "Cancel"))
                 {
                     case ContentDialogResult.Primary:
                         await SaveAsAsync(document);
@@ -407,12 +377,5 @@ public sealed partial class MainWindow
         {
             leaving = false;
         }
-    }
-
-    private async void CloseWindow()
-    {
-        if (!await LeaveAsync()) return;
-        mayClose = true;
-        Close();
     }
 }

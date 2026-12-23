@@ -36,9 +36,10 @@ public sealed class AppSession : IDisposable
 
     /// <summary>Starts the app and does not wait for it.</summary>
     /// <param name="settings">For Probe.cs in the app; names without their GLASSINE_ prefix.</param>
-    public static Process Start(string exe, string? document, IReadOnlyDictionary<string, string>? settings)
+    /// <param name="folder">The folder it is started in.</param>
+    public static Process Start(string exe, string? document, IReadOnlyDictionary<string, string>? settings, string? folder = null)
     {
-        var start = new ProcessStartInfo(exe) { UseShellExecute = false };
+        var start = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = folder ?? "" };
         if (document is not null) start.ArgumentList.Add(document);
         start.Environment["GLASSINE_ERRORS"] = Path.Combine(Path.GetTempPath(), "glassine-errors.txt");
         File.Delete(start.Environment["GLASSINE_ERRORS"]!);
@@ -197,7 +198,62 @@ public sealed class AppSession : IDisposable
         Thread.Sleep(500);
     }
 
-    /// <summary>Types a path into Windows' own dialog for a new file, which opens with the keys in the name.</summary>
+    /// <summary>The titles of the tabs, from the left.</summary>
+    public string[] Tabs() => [.. TabItems().Select(tab => tab.Properties.Name.ValueOrDefault ?? "")];
+
+    private AutomationElement[] TabItems() => [.. Window.FindAllDescendants(by => by.ByControlType(ControlType.TabItem)).OrderBy(tab => tab.BoundingRectangle.X)];
+
+    /// <summary>The title of the tab in front.</summary>
+    public string FrontTab() => TabItems().FirstOrDefault(tab => tab.Patterns.SelectionItem.PatternOrDefault?.IsSelected.ValueOrDefault == true)?.Properties.Name.ValueOrDefault ?? "";
+
+    public void WaitForTabs(params string[] titles) =>
+        WaitFor(() => $"the tabs to be {string.Join(", ", titles)} (found {string.Join(", ", Tabs())})", () => Tabs().SequenceEqual(titles) ? this : null, TimeSpan.FromSeconds(15));
+
+    public void ClickTab(string title)
+    {
+        Settle(); // they make room for each other
+        Click(WaitFor($"the tab {title}", () => TabItems().FirstOrDefault(tab => tab.Properties.Name.ValueOrDefault == title)));
+    }
+
+    /// <summary>Drags a tab over another as a hand does.</summary>
+    public void DragTab(string title, string over)
+    {
+        Settle();
+        Rectangle Bounds(string name) => TabItems().First(tab => tab.Properties.Name.ValueOrDefault == name).BoundingRectangle;
+        Rectangle from = Bounds(title), to = Bounds(over);
+        Drag(new(from.X + from.Width / 3, from.Y + from.Height / 2), new(to.X + (to.X > from.X ? to.Width * 3 / 4 : to.Width / 4), to.Y + to.Height / 2), 20);
+        Thread.Sleep(500);
+    }
+
+    /// <summary>Chooses from a list that drops down.</summary>
+    public void Select(string automationId, string item)
+    {
+        Click(WaitFor(automationId, () => Find(automationId)));
+        var found = WaitFor($"{item} in the list", () => Window.FindFirstDescendant(by => by.ByName(item).And(by.ByControlType(ControlType.ListItem))), TimeSpan.FromSeconds(10));
+        found.Patterns.ScrollItem.PatternOrDefault?.ScrollIntoView(); // the last of a long list are out of sight
+        Thread.Sleep(500); // for the list to finish opening
+        Click(found);
+        WaitFor($"{item} to be chosen", () => Find(automationId)?.Patterns.Selection.PatternOrDefault?.Selection.ValueOrDefault is [var chosen] && chosen.Name == item ? this : null, TimeSpan.FromSeconds(10));
+    }
+
+    /// <summary>The words of each recent document.</summary>
+    public string[] RecentRows() => RowsOf("Recents");
+
+    /// <summary>Clicks the row of a recent document, so many times in a row.</summary>
+    public void ClickRecent(string name, int times = 1)
+    {
+        var row = WaitFor($"{name} among the recent documents", () => Find("Recents")?.FindFirstDescendant(by => by.ByName(name).And(by.ByControlType(ControlType.Text))));
+        Click(row);
+        for (int click = 1; click < times; click++)
+        {
+            Thread.Sleep(50);
+            Mouse.Down();
+            Thread.Sleep(30);
+            Mouse.Up();
+        }
+    }
+
+    /// <summary>Types a path into Windows' own dialog for a file, which opens with the keys in the name.</summary>
     public void SaveInPicker(string path)
     {
         WaitFor("the file dialog", () => Window.FindFirstDescendant(by => by.ByClassName("#32770"))
@@ -275,13 +331,18 @@ public sealed class AppSession : IDisposable
     public void DragPage((double X, double Y) from, (double X, double Y) to)
     {
         Point start = OnScreen(from.X, from.Y), end = OnScreen(to.X, to.Y);
+        Drag(start, end, 10);
+    }
+
+    private static void Drag(Point start, Point end, int steps)
+    {
         Thread.Sleep(600);
         Screen.MovePointer(start);
         Thread.Sleep(100);
         Mouse.Down();
-        for (int step = 1; step <= 10; step++)
+        for (int step = 1; step <= steps; step++)
         {
-            Screen.MovePointer(new Point(start.X + (end.X - start.X) * step / 10, start.Y + (end.Y - start.Y) * step / 10));
+            Screen.MovePointer(new Point(start.X + (end.X - start.X) * step / steps, start.Y + (end.Y - start.Y) * step / steps));
             Thread.Sleep(30);
         }
         Mouse.Up();

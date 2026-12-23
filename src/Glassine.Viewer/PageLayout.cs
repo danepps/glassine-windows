@@ -103,6 +103,18 @@ public sealed class PageLayout
         return (page, Math.Max(0, (top - pages[page].Y) / Scale));
     }
 
+    /// <summary>The place at the top left of the window, in points and so for a window of any size.</summary>
+    public (int Page, double? Top, double? Left) SpotAt(PixelRect window)
+    {
+        if (pages.Length == 0) return default;
+        var (page, top) = PlaceAt(window.Y);
+        return (page, window.Y < pages[page].Y ? null : top, Width > window.Width + 1 ? (window.X - pages[page].X) / Scale : null);
+    }
+
+    /// <summary>Where to scroll to for a place that <see cref="SpotAt"/> gave.</summary>
+    public (double X, double Y) PointAt(int page, double? top, double? left) =>
+        (left is { } across ? pages[page].X + across * Scale : 0, top is { } down ? pages[page].Y + down * Scale : Scrolling.PageTop(this, page));
+
     public PageAnchor AnchorAt(double x, double y)
     {
         if (pages.Length == 0) return default;

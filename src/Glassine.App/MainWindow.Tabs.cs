@@ -1,0 +1,260 @@
+using System.Runtime.InteropServices;
+using Glassine.App.Services;
+using Glassine.Core;
+using Glassine.Viewer;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using DispatcherQueuePriority = Microsoft.UI.Dispatching.DispatcherQueuePriority;
+
+namespace Glassine.App;
+
+/// <summary>The tabs: opening, choosing and closing them.</summary>
+public sealed partial class MainWindow
+{
+    /// <summary>A tab, with a document in it or the list of recent ones.</summary>
+    /// <param name="From">The tab it was opened from, to go back to if nothing comes of it.</param>
+    private sealed class Tab(TabViewItem item, Tab? from)
+    {
+        public TabViewItem Item { get; } = item;
+        public Tab? From { get; } = from;
+
+        /// <summary>It showed the list of recent documents, and is to do so again if what was chosen cannot be opened.</summary>
+        public bool BeganAsRecents { get; set; }
+
+        public UserControl? View { get; set; }
+        public ReaderView? Reader => View as ReaderView;
+        public RecentsView? Recents => View as RecentsView;
+    }
+
+    private readonly List<Tab> tabs = []; // in no order; the strip has that
+    private Tab? current;
+    private bool closing, mayClose;
+
+    // Opening
+
+    /// <summary>Opens a file in a tab of its own, or goes to the one it is in already. It takes the place of a tab with nothing in it.</summary>
+    /// <param name="started">Its opening, when that has been begun already.</param>
+    internal void Open(string file, Opening? started = null)
+    {
+        string path = Path.GetFullPath(file);
+        var spare = current is { Recents: not null } or { Reader.HasFailed: true } ? current : null;
+        if (tabs.FirstOrDefault(tab => tab.Reader is { HasFailed: false } reader && ReadingHistory.IsSame(reader.FilePath, path)) is { } there)
+        {
+            BringForward(there);
+            if (spare is not null) Remove(spare);
+            return;
+        }
+        var tab = spare ?? Add();
+        tab.BeganAsRecents = tab.Recents is not null;
+        var reader = new ReaderView(this, app) { RoomForMenus = Menus.ActualWidth };
+        reader.Pages.Paper = app.Settings.Current.PaperInUse(SystemIsDark);
+        Put(tab, reader, Path.GetFileName(path));
+        ToolTipService.SetToolTip(tab.Item, path);
+        BringForward(tab);
+        reader.Show(started ?? app.Opener.Start(path, app.Settings.Current.Markdown));
+    }
+
+    /// <summary>Opens what another launch was given, and comes to the front.</summary>
+    internal void Receive(IReadOnlyList<string> files)
+    {
+        if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter) presenter.Restore();
+        Activate();
+        SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
+        foreach (string file in files) Open(file);
+    }
+
+    [LibraryImport("user32")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetForegroundWindow(nint window);
+
+    /// <summary>
+    /// Nothing came of an opening. As on the Mac the reader is told, and is back
+    /// where they were. Only when there is nowhere to go back to does the tab
+    /// stay, to say why it is empty.
+    /// </summary>
+    internal async void CouldNotOpen(ReaderView reader, string name, string reason)
+    {
+        if (tabs.FirstOrDefault(tab => tab.Reader == reader) is not { } failed) return;
+        if (failed.BeganAsRecents) ShowRecentsIn(failed);
+        else if (tabs.Count > 1) Remove(failed);
+        else
+        {
+            reader.Fail(name, reason);
+            return;
+        }
+        await Dialogs.AskAsync($"\u201C{name}\u201D could not be opened.", reason, null, null, "OK");
+        TakeKeys();
+    }
+
+    /// <summary>A new tab, with the list of recent documents.</summary>
+    internal void AddTab()
+    {
+        var tab = Add();
+        ShowRecentsIn(tab);
+        BringForward(tab);
+    }
+
+    private void ShowRecents()
+    {
+        if (tabs.FirstOrDefault(tab => tab.Recents is not null) is { } there) BringForward(there);
+        else AddTab();
+    }
+
+    private void ShowRecentsIn(Tab tab)
+    {
+        var recents = new RecentsView(this, app);
+        Put(tab, recents, "Recents");
+        ToolTipService.SetToolTip(tab.Item, null);
+        recents.Reload();
+    }
+
+    /// <summary>Adds an empty tab after the one in front.</summary>
+    private Tab Add()
+    {
+        var tab = new Tab(new TabViewItem(), current);
+        tabs.Add(tab);
+        Strip.TabItems.Insert(current is null ? 0 : Strip.TabItems.IndexOf(current.Item) + 1, tab.Item);
+        return tab;
+    }
+
+    private void Put(Tab tab, UserControl view, string title)
+    {
+        tab.Reader?.Close();
+        if (tab.View is { } old) Views.Children.Remove(old);
+        tab.View = view;
+        tab.Item.Header = title;
+        view.Visibility = tab == current ? Visibility.Visible : Visibility.Collapsed;
+        Views.Children.Add(view);
+        if (tab == current) TellOfCurrent();
+    }
+
+    /// <summary>The document in a tab has a name, or another.</summary>
+    internal void Rename(ReaderView reader)
+    {
+        if (tabs.FirstOrDefault(tab => tab.Reader == reader) is not { } renamed) return;
+        renamed.Item.Header = Path.GetFileName(reader.FilePath);
+        ToolTipService.SetToolTip(renamed.Item, reader.FilePath);
+        if (renamed == current) Title = Model.WindowTitle;
+    }
+
+    // Choosing
+
+    private void BringForward(Tab tab)
+    {
+        if (tab != current)
+        {
+            if (current?.Reader is { } last) last.Rest();
+            else current?.View?.Visibility = Visibility.Collapsed;
+            current = tab;
+            if (tab.Reader is { } reader) reader.Wake();
+            else tab.View?.Visibility = Visibility.Visible;
+            Strip.SelectedItem = tab.Item;
+            TellOfCurrent();
+            tab.Recents?.Reload();
+        }
+        // After the click or the key that chose it is done with.
+        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, TakeKeys);
+    }
+
+    private void TellOfCurrent()
+    {
+        Title = Model.WindowTitle;
+        PropertyChanged?.Invoke(this, new(nameof(Model)));
+    }
+
+    private void TakeKeys()
+    {
+        if (Dialogs.IsOpen) return;
+        Reader?.TakeKeys();
+        current?.Recents?.TakeKeys();
+    }
+
+    /// <summary>To the next tab, and from the last to the first.</summary>
+    private void Step(int by)
+    {
+        int count = Strip.TabItems.Count, at = Strip.TabItems.IndexOf(current!.Item);
+        Strip.SelectedIndex = (at + by + count) % count;
+    }
+
+    private void OnTabSelected(object sender, SelectionChangedEventArgs e)
+    {
+        // Nothing is selected for a moment when a tab is dragged elsewhere.
+        if (tabs.FirstOrDefault(tab => ReferenceEquals(tab.Item, Strip.SelectedItem)) is { View: not null } chosen && chosen != current) BringForward(chosen);
+    }
+
+    private void OnTabDragged(TabView sender, TabViewTabDragCompletedEventArgs args) => Strip.SelectedItem = current?.Item;
+
+    private void OnAddTab(TabView sender, object args) => AddTab();
+
+    // Closing
+
+    private void OnTabClosing(TabView sender, TabViewTabCloseRequestedEventArgs args)
+    {
+        if (tabs.FirstOrDefault(tab => tab.Item == args.Tab) is { } tab) CloseTab(tab);
+    }
+
+    private void CloseCurrent() => CloseTab(current!);
+
+    internal void CloseTab(ReaderView reader)
+    {
+        if (tabs.FirstOrDefault(tab => tab.Reader == reader) is { } tab) CloseTab(tab);
+    }
+
+    /// <summary>Closes a tab once what is unsaved in it is saved, and the window with the last.</summary>
+    private async void CloseTab(Tab tab)
+    {
+        if (tab.Reader is { } reader)
+        {
+            if (reader.HasUnsaved) BringForward(tab); // there may be something to ask
+            if (!await reader.LeaveAsync()) return;
+        }
+        if (!tabs.Contains(tab)) return; // closed meanwhile
+        if (tabs.Count > 1)
+        {
+            Remove(tab);
+            app.SaveHistory();
+            return;
+        }
+        Reader?.KeepPlace();
+        mayClose = true;
+        Close();
+    }
+
+    private void Remove(Tab tab)
+    {
+        if (tab == current)
+        {
+            // Back to where it was opened from, or to its neighbour.
+            int at = Strip.TabItems.IndexOf(tab.Item);
+            var next = tab.From is { } from && tabs.Contains(from) ? from.Item : Strip.TabItems[at + 1 < Strip.TabItems.Count ? at + 1 : at - 1];
+            BringForward(tabs.First(other => ReferenceEquals(other.Item, next)));
+        }
+        tabs.Remove(tab);
+        Strip.TabItems.Remove(tab.Item);
+        tab.Reader?.Close();
+        Views.Children.Remove(tab.View);
+    }
+
+    /// <summary>Closes every tab, unless the reader would rather keep one with something unsaved.</summary>
+    private async void CloseWindow()
+    {
+        if (closing) return;
+        closing = true;
+        try
+        {
+            foreach (var tab in tabs.Where(tab => tab.Reader is { HasUnsaved: true }).ToList())
+            {
+                BringForward(tab);
+                if (!await tab.Reader!.LeaveAsync()) return;
+            }
+        }
+        finally
+        {
+            closing = false;
+        }
+        Reader?.KeepPlace();
+        mayClose = true;
+        Close();
+    }
+}

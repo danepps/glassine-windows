@@ -1,7 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
-using Glassine.Core;
 
 namespace Glassine.Viewer;
 
@@ -69,6 +68,9 @@ public sealed class ReaderModel : INotifyPropertyChanged
 
     // What the menus offer.
 
+    /// <summary>There is a selection, and the document lets it be copied.</summary>
+    public bool CanCopy { get; private set => Set(ref field, value); }
+
     /// <summary>There is a selection, and the document takes highlights.</summary>
     public bool CanHighlight { get; private set => Set(ref field, value); }
 
@@ -87,6 +89,7 @@ public sealed class ReaderModel : INotifyPropertyChanged
     {
         var edits = from?.Highlights;
         CanSave = canEdit;
+        CanCopy = hasSelection && from is { CanCopy: true };
         CanHighlight = canEdit && hasSelection;
         (CanUndo, UndoText) = Named("Undo", edits?.UndoName);
         (CanRedo, RedoText) = Named("Redo", edits?.RedoName);
@@ -108,26 +111,57 @@ public sealed class ReaderModel : INotifyPropertyChanged
     /// <summary>The find field is out.</summary>
     public bool IsFinding { get; private set => Set(ref field, value); }
 
-    /// <summary>The dark paper pages are shown on, or null for their own colours.</summary>
-    public DarkPaper? Paper { get; set => Set(ref field, value); }
+    /// <summary>The document needs a password, and the field for it is out.</summary>
+    public bool IsLocked { get; private set => Set(ref field, value); }
 
-    public void Opening(string name) => Message = $"Opening {name}\u2026";
+    /// <summary>What the line over the password field says. The words are those of the Mac's PDFKit.</summary>
+    public string PasswordPrompt { get; private set => Set(ref field, value); } = "";
 
-    /// <summary>Shows a document, from its first page. The sidebar opens for one with an outline.</summary>
-    public void Show(ViewerDocument shown)
+    /// <param name="wasWrong">A password was given, and it was not the right one.</param>
+    public void AskPassword(bool wasWrong)
+    {
+        Message = "";
+        PasswordPrompt = wasWrong ? "Invalid Password" : "Please enter the password below.";
+        IsLocked = true;
+    }
+
+    public void Opening(string name)
+    {
+        if (!IsLocked) Message = $"Opening {name}\u2026"; // or it would be over the password field
+    }
+
+    private bool isSidebarDecided;
+
+    /// <summary>Whether the sidebar was open, to be kept; null when that says nothing about how the reader wants it.</summary>
+    public bool? SidebarToKeep => isSidebarDecided && Pane != SidebarPane.Results ? IsSidebarOpen : null;
+
+    /// <summary>Shows a document.</summary>
+    /// <param name="sidebar">Whether the sidebar is open. When null, it opens for a document with an outline.</param>
+    public void Show(ViewerDocument shown, bool? sidebar = null)
+    {
+        Take(shown);
+        IsSidebarOpen = sidebar ?? IsSidebarOpen;
+        isSidebarDecided = sidebar is not null;
+        HasNoHeadings = IsChoosingPage = false;
+        CanRemoveAuthors = CanExportHighlights = false;
+        IsFinding = false;
+        Pane = SidebarPane.Contents;
+    }
+
+    /// <summary>Shows the same document typeset anew. Everything around it stays as it is.</summary>
+    public void ShowAgain(ViewerDocument shown) => Take(shown);
+
+    private void Take(ViewerDocument shown)
     {
         document = shown;
         page = 0;
         Message = "";
+        IsLocked = false;
         Changed(nameof(HasDocument));
         Changed(nameof(WindowTitle));
         Changed(nameof(Readout));
         Changed(nameof(ZoomText));
         Outline = new([]);
-        HasNoHeadings = IsChoosingPage = false;
-        CanRemoveAuthors = CanExportHighlights = false;
-        IsFinding = false;
-        Pane = SidebarPane.Contents;
     }
 
     /// <summary>Brings out the find field, and the results in the sidebar.</summary>
@@ -164,13 +198,18 @@ public sealed class ReaderModel : INotifyPropertyChanged
         if (from != document) return;
         Outline = new(rows);
         HasNoHeadings = rows.Count == 0;
-        if (Pane == SidebarPane.Contents) IsSidebarOpen = rows.Count > 0; // or the reader is already finding something
+        if (Pane == SidebarPane.Contents && !isSidebarDecided) IsSidebarOpen = rows.Count > 0; // or the reader is already finding something
+        isSidebarDecided = true;
     }
 
     /// <summary>The document that was being opened is not to be shown after all.</summary>
     public void Stayed() => Message = "";
 
-    public void Failed(string name, string reason) => Message = $"{name} could not be opened. {reason}";
+    public void Failed(string name, string reason)
+    {
+        IsLocked = false;
+        Message = $"{name} could not be opened. {reason}";
+    }
 
     public void PageChanged(int current)
     {

@@ -1,9 +1,9 @@
 using System.ComponentModel;
-using System.Runtime.InteropServices;
 using Glassine.App.Diagnostics;
 using Glassine.App.Services;
 using Glassine.App.Viewing;
 using Glassine.Core;
+using Glassine.Pdf;
 using Glassine.Viewer;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Windowing;
@@ -13,38 +13,33 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Windows.Storage.Pickers;
 using Windows.System;
-using DispatcherQueuePriority = Microsoft.UI.Dispatching.DispatcherQueuePriority; // Windows.System has one too
+using Windows.UI.ViewManagement;
 
 namespace Glassine.App;
 
-/// <summary>A window on one document. It joins the menus, the model and the page view, and decides nothing itself.</summary>
-public sealed partial class MainWindow : Window
+/// <summary>The window: its menus, which act on the tab in front, and how things look. The tabs are in MainWindow.Tabs.cs.</summary>
+public sealed partial class MainWindow : Window, INotifyPropertyChanged
 {
-    /// <summary>How long the reader stops typing before the search begins.</summary>
-    private static readonly TimeSpan typingPause = TimeSpan.FromMilliseconds(250);
+    private readonly AppServices app;
+    private readonly ReaderModel nothing = new(); // what the menus go by when no document is in front
+    private readonly UISettings system = new();
 
-    private readonly DocumentOpener opener;
-    private readonly DispatcherTimer typing = new() { Interval = typingPause };
-    private Opening? latest;
-    private TextBox? asked; // a field that is to have the keys once the menu has given them up
-    private bool syncing;
-
-    public ReaderModel Model { get; } = new();
-
-    public FindSession Find { get; }
-
-    internal MainWindow(DocumentOpener opener, SettingsStore settings)
+    internal MainWindow(AppServices app)
     {
-        this.opener = opener;
-        this.settings = settings;
-        Find = new(work => DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => work()));
+        this.app = app;
         InitializeComponent();
-        // The + and - of the main keyboard, which VirtualKey has no names for,
-        // so XAML cannot say them. Shift, because + is above = on many layouts.
-        const VirtualKey plus = (VirtualKey)187, minus = (VirtualKey)189;
+        Dialogs = new(Root);
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(Handle);
+
+        // The + and - of the main keyboard and the comma, which VirtualKey has no
+        // names for, so XAML cannot say them. Shift, because + is above = on many layouts.
+        const VirtualKey plus = (VirtualKey)187, minus = (VirtualKey)189, comma = (VirtualKey)188;
         ZoomInItem.KeyboardAccelerators.Add(new() { Key = plus, Modifiers = VirtualKeyModifiers.Control });
         ZoomInItem.KeyboardAccelerators.Add(new() { Key = plus, Modifiers = VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift });
         ZoomOutItem.KeyboardAccelerators.Add(new() { Key = minus, Modifiers = VirtualKeyModifiers.Control });
+        SettingsItem.KeyboardAccelerators.Add(new() { Key = comma, Modifiers = VirtualKeyModifiers.Control });
+        foreach (var color in HighlightColor.All) HighlightInMenu.Items.Add(ReaderView.ColorItem(color, () => Reader?.HighlightIn(color.Color)));
 
         Title = Model.WindowTitle;
         AppWindow.Resize(new(1100, 900));
@@ -63,112 +58,109 @@ public sealed partial class MainWindow : Window
             ClearBackdrop.Report();
         }
 
-        Model.PropertyChanged += OnModelChanged;
-        Pages.PageChanged += Model.PageChanged;
-        Pages.ZoomChanged += Model.ZoomChanged;
-        Pages.Find = Find;
-        Pages.SelectionChanged += () =>
+        // The mouse's own two buttons, over any part of the window.
+        Root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
         {
-            CopyItem.IsEnabled = Pages.Selection is not null && Pages.Document is { CanCopy: true };
-            Offer();
+            var buttons = e.GetCurrentPoint(Root).Properties;
+            if (buttons.IsXButton1Pressed) GoBack();
+            else if (buttons.IsXButton2Pressed) GoForward();
+        }), handledEventsToo: true);
+
+        ShowLook();
+        app.Settings.Changed += ShowLook;
+        system.ColorValuesChanged += (_, _) => DispatcherQueue.TryEnqueue(ShowLook);
+        Activated += (_, e) =>
+        {
+            if (e.WindowActivationState != WindowActivationState.Deactivated) current?.Recents?.Reload(); // dates and places move on
         };
-        Pages.CopyAsked += Copy;
-        ResultsList.ItemsSource = Find.Hits;
-        Find.Shown += hit => SelectResult(hit);
-        typing.Tick += (_, _) => FindTyped();
-        StartHighlighting();
-        StartNavigating();
+        AppWindow.Closing += (_, e) =>
+        {
+            Reader?.KeepPlace(); // by the time it has closed, the page is no longer anywhere
+            if (mayClose || !tabs.Any(tab => tab.Reader is { HasUnsaved: true })) return;
+            e.Cancel = true;
+            CloseWindow();
+        };
         Closed += (_, _) =>
         {
-            Find.SetDocument(null);
-            Pages.Close();
+            app.Settings.Changed -= ShowLook;
+            foreach (var tab in tabs) tab.Reader?.Close();
+            app.History.Save();
         };
     }
 
-    /// <summary>Shows a document once it is open, unless another has been asked for by then.</summary>
-    internal async void Show(Opening opening)
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    internal Dialogs Dialogs { get; }
+
+    private ReaderView? Reader => current?.Reader;
+
+    /// <summary>That of the tab in front.</summary>
+    public ReaderModel Model => Reader?.Model ?? nothing;
+
+    /// <summary>In the document or, by name, in the list of recent ones.</summary>
+    private bool CanFind(bool hasDocument) => hasDocument || current?.Recents is not null;
+
+    // How things look
+
+    private bool SystemIsDark => system.GetColorValue(UIColorType.Background).R < 128;
+
+    /// <summary>Has every tab look as the settings say.</summary>
+    private void ShowLook()
     {
-        latest = opening;
-        if (!opening.Document.IsCompleted) Model.Opening(opening.Name);
-        ViewerDocument document;
-        try
+        var settings = app.Settings.Current;
+        bool isDark = settings.IsDark(SystemIsDark);
+        var paper = settings.PaperInUse(SystemIsDark);
+        Root.RequestedTheme = isDark ? ElementTheme.Dark : ElementTheme.Light;
+        AppWindow.TitleBar.PreferredTheme = isDark ? TitleBarTheme.Dark : TitleBarTheme.Light;
+        foreach (var (item, itsPaper) in ((RadioMenuFlyoutItem, DarkPaper?)[])[(OriginalColors, null), (BlackPaper, DarkPaper.Black), (CharcoalPaper, DarkPaper.Charcoal), (GrayPaper, DarkPaper.Gray)])
+            item.IsChecked = itsPaper == paper;
+        foreach (var tab in tabs)
         {
-            document = await opening.Document;
-        }
-        catch (Exception error)
-        {
-            if (opening != latest) return;
-            string reason = DocumentOpener.Reason(error);
-            if (Model.HasDocument) // it stays, and there is no room for words over it
-            {
-                Model.Stayed();
-                await dialogs.AskAsync($"\u201C{opening.Name}\u201D could not be opened.", reason, null, null, "OK");
-                Pages.Focus(FocusState.Programmatic);
-            }
-            else Model.Failed(opening.Name, reason);
-            return;
-        }
-        // The one there now may have changes that cannot be saved.
-        if (opening != latest || !await LeaveAsync() || opening != latest)
-        {
-            document.Dispose();
-            if (opening == latest) Model.Stayed();
-            return;
-        }
-
-        Pages.FirstDrawn += Drawn;
-        typing.Stop();
-        FindField.Text = "";
-        Find.SetDocument(document.Pdf); // before the page view closes the last one
-        Model.Show(document);
-        Pages.Show(document);
-        BeginHighlighting(document);
-
-        async void Drawn()
-        {
-            Pages.FirstDrawn -= Drawn;
-            LaunchTimeline.MarkFrame("page shown", thenWrite: true);
-            // After the page, so as not to hold it up.
-            var outline = await Task.Run(() => document.Outline);
-            Model.ShowOutline(document, outline);
-            if (Probe.ScrollPath is { } path) ScrollProbe.Run(Pages, path);
+            if (tab.Reader is not { } reader) continue;
+            reader.Pages.Paper = paper;
+            reader.Restyle(settings.Markdown);
         }
     }
 
-    private void OnModelChanged(object? sender, PropertyChangedEventArgs e)
+    private void Use(DarkPaper? paper) => app.Settings.Update(settings => settings.Showing(paper, SystemIsDark));
+
+    private void UseOriginalColors() => Use(null);
+    private void UseBlackPaper() => Use(DarkPaper.Black);
+    private void UseCharcoalPaper() => Use(DarkPaper.Charcoal);
+    private void UseGrayPaper() => Use(DarkPaper.Gray);
+
+    internal Task SayNotKept() =>
+        Dialogs.AskAsync("Your settings could not be saved.", "What you chose holds until you close this window.", null, null, "OK");
+
+    private async void ShowSettings()
     {
-        switch (e.PropertyName)
-        {
-            case nameof(ReaderModel.WindowTitle):
-                Title = Model.WindowTitle;
-                break;
-            case nameof(ReaderModel.Outline):
-                OutlineList.ItemsSource = Model.Outline.Visible;
-                FollowPlace();
-                break;
-            case nameof(ReaderModel.Pane):
-                var button = Model.Pane switch
-                {
-                    SidebarPane.Results => ResultsPane,
-                    SidebarPane.Highlights => HighlightsPane,
-                    _ => ContentsPane,
-                };
-                button.IsChecked = true;
-                if (Model.ShowsHighlights) ListHighlights();
-                break;
-            case nameof(ReaderModel.Paper):
-                Pages.Paper = Model.Paper;
-                Root.RequestedTheme = Model.Paper is null ? ElementTheme.Default : ElementTheme.Dark;
-                AppWindow.TitleBar.PreferredTheme = Model.Paper is null ? TitleBarTheme.UseDefaultAppMode : TitleBarTheme.Dark;
-                break;
-        }
+        if (Dialogs.IsOpen) return;
+        bool kept = true;
+        await Dialogs.ShowSettingsAsync(app.Settings.Current, change => kept = app.Settings.Update(change));
+        TakeKeys();
+        if (!kept) await SayNotKept();
     }
 
-    private async void ChooseFile()
+    // The keys
+
+    /// <summary>Before anything in the window has the key.</summary>
+    private void OnKey(object sender, KeyRoutedEventArgs e)
     {
-        var picker = new FileOpenPicker(AppWindow.Id);
-        foreach (string extension in DocumentOpener.Extensions) picker.FileTypeFilter.Add(extension);
-        if (await picker.PickSingleFileAsync() is { } file) Show(opener.Start(file.Path));
+        if (!PdfView.IsDown(VirtualKey.Control) || PdfView.IsDown(VirtualKey.Menu)) return;
+        bool shift = PdfView.IsDown(VirtualKey.Shift);
+        switch (e.Key)
+        {
+            case VirtualKey.Tab:
+                Step(shift ? -1 : 1);
+                break;
+            case VirtualKey.Z or VirtualKey.Y when FocusManager.GetFocusedElement(Root.XamlRoot) is not (TextBox or PasswordBox): // they have an undo of their own
+                if (e.Key == VirtualKey.Y || shift) Redo();
+                else Undo();
+                break;
+            default:
+                return;
+        }
+        e.Handled = true;
     }
 
     /// <summary>When a menu closes, the keys go back to the page and not to the menu's name.</summary>
@@ -177,137 +169,55 @@ public sealed partial class MainWindow : Window
         // An open menu is in a layer of its own, not under this window's root.
         for (var from = e.OldFocusedElement; from is not null; from = VisualTreeHelper.GetParent(from))
             if (from == Root) return;
-        if (e.OldFocusedElement is not null) DispatcherQueue.TryEnqueue(() =>
-        {
-            if (asked is { } field) field.Focus(FocusState.Programmatic);
-            else Pages.Focus(FocusState.Programmatic);
-        });
+        if (e.OldFocusedElement is not null) DispatcherQueue.TryEnqueue(TakeKeys);
     }
 
-    private async void Copy()
+    private void OnMenusSized(object sender, SizeChangedEventArgs e)
     {
-        if (Pages.Document is not { CanCopy: true } document || Pages.Selection is not { } selection) return;
-        try
-        {
-            string text = await Task.Run(() => document.CopyText(selection, WordList.Find()));
-            if (text.Length > 0 && !await TextClipboard.SetAsync(text)) Beep();
-        }
-        catch (ObjectDisposedException)
-        {
-            // Closed meanwhile.
-        }
+        foreach (var tab in tabs) tab.Reader?.RoomForMenus = Menus.ActualWidth;
     }
 
-    // Finding
+    /// <summary>A menu has opened with an item that depends on every page.</summary>
+    private void OnWholeItemLoaded(object sender, RoutedEventArgs e) => Reader?.OfferWhole();
+
+    // The menus
+
+    private async void ChooseFiles()
+    {
+        var picker = new FileOpenPicker(AppWindow.Id);
+        foreach (string extension in DocumentOpener.Extensions) picker.FileTypeFilter.Add(extension);
+        foreach (var file in await picker.PickMultipleFilesAsync()) Open(file.Path);
+    }
+
+    internal void ChooseOther() => ChooseFiles();
 
     private void OpenFind()
     {
-        if (!Model.HasDocument) return;
-        Model.OpenFind();
-        GiveKeys(FindField);
+        if (current?.Recents is { } recents) recents.Find();
+        else Reader?.OpenFind();
     }
 
-    private void GiveKeys(TextBox field)
-    {
-        field.Focus(FocusState.Programmatic);
-        field.SelectAll();
-        // Chosen from the menu, it has to wait for the menu to give up the keys.
-        asked = field;
-        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
-        {
-            if (asked != field) return;
-            field.Focus(FocusState.Programmatic);
-            asked = null;
-        });
-    }
-
-    private void CloseFind()
-    {
-        typing.Stop();
-        FindField.Text = "";
-        Find.Start("");
-        Model.CloseFind();
-        Pages.Focus(FocusState.Programmatic);
-    }
-
-    private void OnFindTyped(object sender, TextChangedEventArgs e)
-    {
-        typing.Stop();
-        if (string.IsNullOrWhiteSpace(FindField.Text)) FindTyped();
-        else typing.Start();
-    }
-
-    private void FindTyped()
-    {
-        typing.Stop();
-        if (!Find.Search(FindField.Text)) return;
-        if (Find.Query.Length > 0) Model.ShowPane(SidebarPane.Results);
-        else Model.DismissResults();
-    }
-
-    private void FindNext() => Step(1);
-
-    private void FindPrevious() => Step(-1);
-
-    private void Step(int by)
-    {
-        // What was just typed and has not been searched for yet comes first.
-        bool isNew = typing.IsEnabled && FindField.Text.Trim() != Find.Query;
-        typing.Stop();
-        if (isNew) FindTyped();
-        else if (FindField.Text.Trim().Length == 0) OpenFind();
-        else if (!Find.Step(by, FindField.Text)) Beep();
-    }
-
-    /// <summary>Before the field itself has the key.</summary>
-    private void OnFindFieldKey(object sender, KeyRoutedEventArgs e)
-    {
-        if (e.Key != VirtualKey.Enter) return;
-        Step(PdfView.IsDown(VirtualKey.Shift) ? -1 : 1);
-        e.Handled = true;
-    }
-
-    private void OnFindBarKey(object sender, KeyRoutedEventArgs e)
-    {
-        if (e.Key != VirtualKey.Escape) return;
-        CloseFind();
-        e.Handled = true;
-    }
-
-    private void OnPaneChosen(object sender, RoutedEventArgs e)
-    {
-        if (ReferenceEquals(sender, ContentsPane) && !Model.ShowsContents) Model.ShowPane(SidebarPane.Contents);
-        else if (ReferenceEquals(sender, ResultsPane) && !Model.ShowsResults) OpenFind();
-        else if (ReferenceEquals(sender, HighlightsPane) && !Model.ShowsHighlights) ShowHighlights();
-    }
-
-    private void SelectResult(FindHit hit)
-    {
-        syncing = true;
-        ResultsList.SelectedIndex = hit.Index;
-        syncing = false;
-        ResultsList.ScrollIntoView(hit);
-    }
-
-    private void OnResultSelected(object sender, SelectionChangedEventArgs e)
-    {
-        if (!syncing && ResultsList.SelectedIndex is >= 0 and var index && index != Find.Index) Find.Show(index);
-    }
-
-    /// <summary>Also for the row that is selected already.</summary>
-    private void OnResultClick(object sender, ItemClickEventArgs e)
-    {
-        if (e.ClickedItem is FindHit hit) Find.Show(hit.Index);
-    }
-
-    private static void Beep() => MessageBeep(0);
-
-    [LibraryImport("user32")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool MessageBeep(uint sound);
-
-    private void UseOriginalColors() => Model.Paper = null;
-    private void UseBlackPaper() => Model.Paper = DarkPaper.Black;
-    private void UseCharcoalPaper() => Model.Paper = DarkPaper.Charcoal;
-    private void UseGrayPaper() => Model.Paper = DarkPaper.Gray;
+    private void Save() => Reader?.Save();
+    private void SaveAs() => Reader?.SaveAs();
+    private void ExportHighlights() => Reader?.ExportHighlights();
+    private void Undo() => Reader?.Undo();
+    private void Redo() => Reader?.Redo();
+    private void Copy() => Reader?.Copy();
+    private void SelectAll() => Reader?.Pages.SelectAll();
+    private void HighlightSelection() => Reader?.HighlightSelection();
+    private void RemoveAuthorNames() => Reader?.RemoveAuthorNames();
+    private void FindNext() => Reader?.FindNext();
+    private void FindPrevious() => Reader?.FindPrevious();
+    private void ShowHighlights() => Reader?.ShowHighlights();
+    private void ZoomIn() => Reader?.Pages.ZoomIn();
+    private void ZoomOut() => Reader?.Pages.ZoomOut();
+    private void FitWidth() => Reader?.Pages.FitWidth();
+    private void ShowActualSize() => Reader?.Pages.ShowActualSize();
+    private void GoToPreviousPage() => Reader?.Pages.Go(ScrollCommand.PreviousPage);
+    private void GoToNextPage() => Reader?.Pages.Go(ScrollCommand.NextPage);
+    private void GoToFirstPage() => Reader?.Pages.Go(ScrollCommand.FirstPage);
+    private void GoToLastPage() => Reader?.Pages.Go(ScrollCommand.LastPage);
+    private void ChoosePage() => Reader?.ChoosePage();
+    private void GoBack() => Reader?.Pages.GoBack();
+    private void GoForward() => Reader?.Pages.GoForward();
 }

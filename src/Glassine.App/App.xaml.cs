@@ -1,23 +1,21 @@
 using Glassine.App.Diagnostics;
 using Glassine.App.Services;
-using Glassine.Viewer;
 using Microsoft.UI.Xaml;
 
 namespace Glassine.App;
 
 public partial class App : Application
 {
-    private readonly DocumentOpener opener;
+    private readonly AppServices services;
     private readonly Opening? first;
-    private readonly SettingsStore settings;
+    private readonly string[] files;
     private Window? window;
 
-    /// <param name="first">The document named on the command line, already being opened.</param>
-    internal App(DocumentOpener opener, Opening? first, SettingsStore settings)
+    /// <param name="first">The first of the files, already being opened.</param>
+    /// <param name="files">What the app was launched with.</param>
+    internal App(AppServices services, Opening? first, string[] files)
     {
-        this.opener = opener;
-        this.settings = settings;
-        this.first = first;
+        (this.services, this.first, this.files) = (services, first, files);
         ErrorLog.Watch(this);
         InitializeComponent();
         LaunchTimeline.Mark("app");
@@ -32,12 +30,15 @@ public partial class App : Application
             window.Activate();
             return;
         }
-        var main = new MainWindow(opener, settings);
+        var main = new MainWindow(services);
         window = main;
         LaunchTimeline.Mark("window");
         LaunchTimeline.MarkFirstFrame(thenWrite: first is null);
         main.Activate();
         LaunchTimeline.Mark("activated");
-        if (first is not null) main.Show(first);
+        foreach (string file in files) main.Open(file, file == files[0] ? first : null);
+        if (files.Length == 0) main.AddTab();
+        main.Closed += (_, _) => SingleInstance.Leave();
+        SingleInstance.Listen(more => main.DispatcherQueue.TryEnqueue(() => main.Receive(more)));
     }
 }

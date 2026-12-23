@@ -10,6 +10,7 @@ using Screen = Glassine.App.Automation.Screen;
 // highlights <exe> <folder>        those of highlights alone
 // links   <exe> <folder>           those of links, the contents and going to a page
 // memo    <exe> <folder>           the Markdown ones alone
+// tabs    <exe> <folder>           those of tabs, recent documents, settings and the password
 // backdrops <exe> <folder>         photographs of it over a patterned background
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 System.Windows.Forms.Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
@@ -26,6 +27,7 @@ switch (command)
     case "highlights": Highlights(); break;
     case "links": Links(); break;
     case "memo": Memo(); break;
+    case "tabs": Tabs(); break;
     case "backdrops": Backdrops(); break;
     default: throw new ArgumentException(command);
 }
@@ -126,6 +128,72 @@ void Shots()
     Highlights();
     Links();
     Memo();
+    Tabs();
+}
+
+// Tabs, the list of recent documents, the settings and the password.
+void Tabs()
+{
+    string place = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "Harbour papers")).FullName;
+    var settings = new Dictionary<string, string> { ["SETTINGS"] = Path.Combine(place, "Kept", $"{Guid.NewGuid():N}.json") };
+    string tides = Path.Combine(place, "Tide tables.pdf"), wharf = Path.Combine(place, "Wharf survey.pdf"), locked = Path.Combine(place, "Locked ledger.pdf"), report = Path.Combine(place, "Harbour memo.md");
+    SamplePdf.Write(tides, 12);
+    SamplePdf.Write(wharf, 7);
+    File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "locked.pdf"), locked, overwrite: true);
+    File.Copy(memo, report, overwrite: true);
+    void Hand(string file)
+    {
+        using var second = AppSession.Start(exe, file, settings);
+        second.WaitForExit(20_000);
+    }
+
+    Try("tabs", () =>
+    {
+        using var app = new AppSession(exe, null, settings);
+        app.WaitForText("RecentsEmpty", text => text.Length > 0, "the empty list");
+        Save(app, "50-recents-empty");
+        Hand(tides);
+        app.WaitForText("PageReadout", text => text == "Page 1 of 12", "page 1");
+        Hand(wharf);
+        app.WaitForText("PageReadout", text => text == "Page 1 of 7", "page 1");
+        app.Press(VirtualKeyShort.DOWN);
+        Hand(report);
+        AppSession.WaitFor("the outline", () => app.OutlineItems().Length > 0 ? app : null);
+        app.ClickTab("Wharf survey.pdf");
+        Save(app, "51-tabs");
+        app.Press(VirtualKeyShort.KEY_T, VirtualKeyShort.CONTROL);
+        AppSession.WaitFor("the list", () => app.RecentRows().Length == 3 ? app : null);
+        Save(app, "52-recents");
+        app.ClickTab("Wharf survey.pdf");
+        app.Choose("ViewMenu", "Black Paper");
+        Save(app, "53-tabs-black");
+        app.ClickTab("Recents");
+        Save(app, "54-recents-dark");
+        app.Press(VirtualKeyShort.OEM_COMMA, VirtualKeyShort.CONTROL);
+        AppSession.WaitFor("the settings", () => app.Find("SettingsAppearance"));
+        Save(app, "55-settings-dark");
+        app.Answer("Close");
+        Hand(locked);
+        app.WaitForText("PasswordPrompt", text => text.Length > 0, "the question");
+        Save(app, "56-password-dark");
+        app.Type("not it\n");
+        app.WaitForText("PasswordPrompt", text => text.StartsWith("Invalid"), "the second question");
+        app.Press(VirtualKeyShort.ESCAPE);
+        app.Choose("ViewMenu", "Original Colors");
+        Hand(locked);
+        app.WaitForText("PasswordPrompt", text => text.Length > 0, "the question");
+        app.Type("not it\n");
+        app.WaitForText("PasswordPrompt", text => text.StartsWith("Invalid"), "the second question");
+        Save(app, "57-password-wrong");
+        app.Type("reader\n");
+        app.WaitForText("PageReadout", text => text.Contains("of 7"), "the pages");
+        Save(app, "58-unlocked");
+        app.Press(VirtualKeyShort.OEM_COMMA, VirtualKeyShort.CONTROL);
+        AppSession.WaitFor("the settings", () => app.Find("SettingsAppearance"));
+        Save(app, "59-settings");
+        app.Answer("Close");
+        Console.WriteLine($"exit code {app.Quit()}");
+    });
 }
 
 // Links, the contents of a PDF, and going to a page. Nothing is handed to Windows.

@@ -162,7 +162,7 @@ public class LinkTests
     }
 
     [Fact]
-    public void OpensLinkedMarkdownInTheWindow()
+    public void OpensLinkedMarkdownInANewTab()
     {
         string filler = string.Concat(Enumerable.Range(1, 60).Select(at => $"Paragraph {at} of the invented memo, long enough to be a line.\n\n"));
         File.WriteAllText(Path.Combine(folder, "second.md"), $"[To the end](#later)\n\n{filler}## Later\n\n[A third memo](third%20memo.markdown#last)\n\n{filler}");
@@ -172,6 +172,7 @@ public class LinkTests
         app.Named("\u201Cmissing.md\u201D could not be opened.");
         app.Answer("OK");
         Expect(app, "Page 1 of 9"); // and what was open still is
+        app.WaitForTabs("guide.pdf");
 
         ClickLine(app, SamplePdf.MemoLine);
         AppSession.WaitFor("the second memo", () => app.Window.Title.StartsWith("second.md") ? app : null);
@@ -188,6 +189,17 @@ public class LinkTests
         app.ClickTopLink();
         AppSession.WaitFor("the third memo", () => app.Window.Title.StartsWith("third memo.markdown") ? app : null);
         app.WaitForText("PageReadout", text => text.StartsWith("Page 1 of "), "its first page");
+        app.WaitForTabs("guide.pdf", "second.md", "third memo.markdown");
+
+        // Each is as it was left, and the same link again goes to the tab there is.
+        app.ClickTab("second.md");
+        app.WaitForMark("Later");
+        app.ClickTab("guide.pdf");
+        Expect(app, "Page 1 of 9");
+        app.Settle();
+        ClickLine(app, SamplePdf.MemoLine);
+        app.WaitForMark("Later");
+        app.WaitForTabs("guide.pdf", "second.md", "third memo.markdown");
         app.Quit();
     }
 

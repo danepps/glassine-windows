@@ -2,8 +2,8 @@
 
 The Windows version of [Glassine](https://github.com/danepps/glassine), a
 reader for PDFs and Markdown. It is unfinished and not yet released: there is
-an app that opens PDFs and Markdown, selects, copies, highlights and finds
-text, and follows links and outlines, over the libraries listed below.
+an app that opens PDFs and Markdown in tabs, selects, copies, highlights and
+finds text, and follows links and outlines, over the libraries listed below.
 
 The plan: a C# and WinUI 3 app, PDFium for PDFs, an offscreen WebView2 to
 typeset Markdown into pages, and the Markdown pipeline shared with the Mac
@@ -57,7 +57,7 @@ macOS (zsh), for working on the library without a PC:
   fonts; only the Font pages workflow runs it.
 - `src/Glassine.Viewer`: the rules of the viewer: page layout, tiles and their
   cache, zoom, scrolling, dark paper, selecting, finding, links, outlines,
-  highlights, saving and settings. Needs no PC.
+  highlights, saving, settings, recent documents and places kept. Needs no PC.
 - `tests/Glassine.Viewer.Tests`: its tests.
 - `src/Glassine.App`: the app. See below.
 - `tests/Glassine.App.Automation`: drives the app from outside: photographs,
@@ -97,7 +97,14 @@ To test and time a build, on a PC that nobody is using meanwhile:
 | Action | Windows | Mac |
 | --- | --- | --- |
 | Open | Ctrl+O | ⌘O |
-| Close window | Ctrl+W (Alt+F4 also works) | ⌘W |
+| New tab | Ctrl+T | ⌘T |
+| Recent documents | Ctrl+Shift+O | ⇧⌘O |
+| Close the tab, and the window with the last | Ctrl+W | ⌘W |
+| Close the window | Alt+F4 | its close button |
+| Next tab | Ctrl+Tab | ⌃Tab |
+| Previous tab | Ctrl+Shift+Tab | ⌃⇧Tab |
+| Open the chosen recent document | Enter, or click it twice | the same |
+| Take it off the list | Delete | Delete |
 | Save now | Ctrl+S | ⌘S |
 | Save as | Ctrl+Shift+S | ⇧⌘S |
 | Settings | Ctrl+, | ⌘, |
@@ -141,8 +148,8 @@ sidebar, bring their place to the top of the window. What happens to a link that
 leads elsewhere depends on its address:
 
 - Web and mail addresses open in the browser or mail app.
-- A link to a PDF or Markdown file opens it in the window. Any other file or
-  folder is shown in File Explorer and not opened.
+- A link to a PDF or Markdown file opens it in a tab. Any other file or folder
+  is shown in File Explorer and not opened.
 - An address for another app is shown in full, with a question first.
 - Glassine refuses, and says so: files on other computers (except from a document
   on the same network share), shortcuts, device names, and addresses that
@@ -156,8 +163,26 @@ colours, notes and deleting. If another program has changed the file meanwhile,
 Glassine does not write over it.
 
 The first highlight brings a question: whether to put a name on highlights and
-notes, and which. The answer is in Settings, kept in
-`%LOCALAPPDATA%\Glassine\settings.json`.
+notes, and which. The answer is in Settings.
+
+A file opens in a tab, or in the tab it is in already. Opening one while
+Glassine is running gives it to the window there is. A new tab lists the
+documents opened lately; files can be dropped on the list. A document opens
+where it was left, at the same zoom.
+
+Settings also has the app's appearance, the dark paper, and the style, text size
+and layout of Markdown. Everything chosen there is seen at once.
+
+A protected PDF asks for its password in its tab. The password is kept in memory
+until the tab closes and is never written down. Highlights cannot be made in a
+protected PDF.
+
+What Glassine keeps is in `%LOCALAPPDATA%\Glassine`:
+
+- `settings.json`: the settings.
+- `settings.history.json`: the paths of the last 30 documents opened, when, and
+  how many pages they had; and for the last 500 read, the path, page, place on
+  it, zoom, whether the sidebar was open, and when.
 
 The sidebar key is F4, since Ctrl+Win+S is not an app's to take. Arrows move
 by a page, as on the Mac.

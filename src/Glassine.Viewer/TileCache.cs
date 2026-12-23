@@ -55,6 +55,13 @@ public sealed class TileCache<TTile>(int capacity) where TTile : class
         index[key] = byAge.AddLast((key, tile));
     }
 
+    /// <summary>Drops every tile but some.</summary>
+    public void Trim(Func<TileKey, bool> keep)
+    {
+        foreach (var key in index.Keys.Where(key => !keep(key)).ToList())
+            if (index.Remove(key, out var node)) byAge.Remove(node);
+    }
+
     public void Clear()
     {
         index.Clear();
