@@ -81,6 +81,8 @@ jobs:
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "$_" }
           dotnet build tests/Glassine.App.SmokeTests -c Release
           "HARNESS=$PWD\tests\Glassine.App.Automation\bin\Release\net11.0-windows\Glassine.App.Automation.exe" >> $env:GITHUB_ENV
+      - if: env.ARCH == 'arm64'
+        run: ./tools/Clear-RunnerDesktop.ps1
       - run: ./tools/Publish-App.ps1 -Variants aot, trimmed -Runtime win-$env:ARCH -Destination artifacts/app
       - name: Smoke tests
         timeout-minutes: 10
@@ -203,7 +205,7 @@ jobs:
           $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Select-Object -Last 1
           & $signtool sign /fd SHA256 /sm /s My /sha1 $certificate.Thumbprint $env:PACKAGE | Select-Object -Last 2
           foreach ($name in 'Microsoft.WindowsAppRuntime.2', 'Microsoft.WindowsAppRuntime.Main.2', 'Microsoft.WindowsAppRuntime.Singleton.2', 'Microsoft.WindowsAppRuntime.DDLM.2') {
-            Add-AppxPackage "$HOME/.nuget/packages/microsoft.windowsappsdk.runtime/2.7.2/tools/MSIX/win10-$env:ARCH/$name.msix"
+            Add-AppxPackage "$HOME/.nuget/packages/microsoft.windowsappsdk.runtime/2.7.2/tools/MSIX/win10-$env:ARCH/$name.msix" -ForceApplicationShutdown # Windows 11's widgets use it too
           }
           Add-AppxPackage $env:PACKAGE
           $installed = Get-AppxPackage Placeholder.Glassine
