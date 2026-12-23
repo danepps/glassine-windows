@@ -158,6 +158,9 @@
                     </MenuFlyoutItem.KeyboardAccelerators>
                 </MenuFlyoutItem>
             </MenuBarItem>
+            <MenuBarItem Title="Help" AutomationProperties.AutomationId="HelpMenu">
+                <MenuFlyoutItem Text="About Glassine" Click="{x:Bind ShowAbout}" />
+            </MenuBarItem>
         </MenuBar>
         </Grid>
     </Grid>

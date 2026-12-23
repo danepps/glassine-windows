@@ -230,6 +230,45 @@ internal sealed class Dialogs(FrameworkElement root)
         void Typeset(Func<MarkdownLook, MarkdownLook> how) => change(known => known.With(how(known.Markdown)));
     }
 
+    /// <param name="log">Where errors are written. The file is there only once there has been one.</param>
+    public Task ShowAboutAsync(BuildStamp build, string log)
+    {
+        var lines = new TextBlock { Text = build.Text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
+        AutomationProperties.SetAutomationId(lines, "AboutBuild");
+        var copy = new Button { Content = "Copy Details" };
+        copy.Click += async (_, _) => copy.Content = await TextClipboard.SetAsync(build.Text) ? "Copied" : "Not Copied";
+
+        var place = new TextBlock
+        {
+            Text = BuildStamp.Shown(log, Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)), TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true,
+        };
+        AutomationProperties.SetAutomationId(place, "AboutLog");
+        bool isThere = File.Exists(log);
+        var note = new TextBlock { Text = "There is no log yet: no error has been recorded.", TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7, Visibility = isThere ? Visibility.Collapsed : Visibility.Visible };
+        var show = new Button { Content = "Show in File Explorer", IsEnabled = isThere };
+        show.Click += async (_, _) =>
+        {
+            if (await ReaderView.Succeeds(() => Handover.ShowAsync(log))) return;
+            note.Text = "The log could not be shown.";
+            note.Visibility = Visibility.Visible;
+        };
+        return ShowAsync(new()
+        {
+            Title = "About Glassine",
+            Content = new StackPanel
+            {
+                Spacing = 20, Width = 400,
+                Children =
+                {
+                    new StackPanel { Spacing = 8, Children = { lines, copy } },
+                    new StackPanel { Spacing = 8, Children = { new TextBlock { Text = "Error log:" }, place, note, show } },
+                },
+            },
+            CloseButtonText = "Close",
+            DefaultButton = ContentDialogButton.Close,
+        });
+    }
+
     private static ComboBox Choice(string id, string header, string[] names, int chosen, Action<int> choose)
     {
         var box = new ComboBox { Header = header, HorizontalAlignment = HorizontalAlignment.Stretch };

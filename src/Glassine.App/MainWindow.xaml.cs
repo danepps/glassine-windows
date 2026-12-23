@@ -170,6 +170,13 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         TakeKeys();
     }
 
+    private async void ShowAbout()
+    {
+        if (Dialogs.IsOpen) return;
+        await Dialogs.ShowAboutAsync(ErrorLog.Build, ErrorLog.Location);
+        TakeKeys();
+    }
+
     // The keys
 
     /// <summary>Before anything in the window has the key.</summary>
