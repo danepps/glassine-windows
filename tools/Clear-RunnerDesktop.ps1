@@ -6,7 +6,8 @@ Readies the desktop of GitHub's Windows 11 machine for the tests that drive the 
 Windows opens there with its first-run privacy page over the whole screen,
 which takes every key and click. This closes it and makes the screen
 1920 x 1080. Something there also starts wsl.exe from time to time, which opens
-a terminal over the app to ask to be installed, so this installs it. For a machine that is thrown away; do not run it on a PC.
+a terminal over the app to ask to be installed, so this keeps it from starting.
+For a machine that is thrown away; do not run it on a PC.
 #>
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'This is for GitHub''s machines only.' }
@@ -27,13 +28,14 @@ $mode = [byte[]]::new(220) # a DEVMODEW: its size, which fields are set, width, 
 $result = $user32::ChangeDisplaySettingsW($mode, 0)
 if ($result) { throw "The screen size could not be set: $result" }
 
-$env:WSL_UTF8 = 1
-wsl.exe --install --no-distribution --web-download
-"Installing WSL ended with $LASTEXITCODE"
-$global:LASTEXITCODE = 0
-$again = Start-Process wsl.exe -PassThru
-if ($again.WaitForExit(15000)) { "Started again, wsl.exe ended by itself with $($again.ExitCode)" } else { Write-Warning 'wsl.exe still waits for an answer in a window of its own.' }
+# Windows starts the program named here in place of wsl.exe. This one shows nothing and ends at once.
+$instead = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\wsl.exe'
+New-Item $instead -Force | Out-Null
+Set-ItemProperty $instead Debugger "$env:SystemRoot\System32\systray.exe"
 Get-Process wsl -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Process wsl.exe
+Start-Sleep 5
+if (Get-Process wsl -ErrorAction SilentlyContinue) { Write-Warning 'wsl.exe can still open a window over the app.' } else { 'wsl.exe no longer opens a window.' }
 
 Start-Sleep 3
 'Windows still open:'

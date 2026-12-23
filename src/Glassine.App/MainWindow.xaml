@@ -137,7 +137,7 @@
                        HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,16,0" />
         </Grid>
 
-        <SplitView Grid.Row="1" DisplayMode="Inline" OpenPaneLength="300" PaneBackground="Transparent"
+        <SplitView Grid.Row="1" DisplayMode="Inline" OpenPaneLength="260" PaneBackground="Transparent"
                    IsPaneOpen="{x:Bind Model.IsSidebarOpen, Mode=TwoWay}">
             <SplitView.Pane>
                 <Grid>
@@ -146,9 +146,22 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
                 <SelectorBar x:Name="Panes" HorizontalAlignment="Center" SelectionChanged="OnPaneChosen">
-                    <SelectorBarItem x:Name="ContentsPane" Text="Contents" IsSelected="True" />
-                    <SelectorBarItem x:Name="ResultsPane" Text="Search Results" />
-                    <SelectorBarItem x:Name="HighlightsPane" Text="Highlights" />
+                    <!-- Pictures, as on the Mac: the words do not fit beside each other, and the bar then hides some. -->
+                    <SelectorBarItem x:Name="ContentsPane" AutomationProperties.Name="Contents" ToolTipService.ToolTip="Contents" IsSelected="True">
+                        <SelectorBarItem.Icon>
+                            <FontIcon Glyph="&#xE8FD;" />
+                        </SelectorBarItem.Icon>
+                    </SelectorBarItem>
+                    <SelectorBarItem x:Name="ResultsPane" AutomationProperties.Name="Search Results" ToolTipService.ToolTip="Search Results">
+                        <SelectorBarItem.Icon>
+                            <FontIcon Glyph="&#xE721;" />
+                        </SelectorBarItem.Icon>
+                    </SelectorBarItem>
+                    <SelectorBarItem x:Name="HighlightsPane" AutomationProperties.Name="Highlights" ToolTipService.ToolTip="Highlights">
+                        <SelectorBarItem.Icon>
+                            <FontIcon Glyph="&#xE7E6;" />
+                        </SelectorBarItem.Icon>
+                    </SelectorBarItem>
                 </SelectorBar>
                 <ListView Grid.Row="1" Visibility="{x:Bind Model.ShowsContents, Mode=OneWay}" x:Name="OutlineList" AutomationProperties.AutomationId="Outline" AutomationProperties.Name="Table of Contents"
                           SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnOutlineClick">

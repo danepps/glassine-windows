@@ -203,6 +203,11 @@ public class HighlightTests
         Assert.Equal(("Which wharf?", HighlightColor.Pink.Color), (saved.Contents, saved.Color));
 
         app.ShowHighlights();
+        app.ClickOn("Contents"); // the pictures over the list
+        AppSession.WaitFor("the list to go", () => app.Find("HighlightsStatus") is null ? app : null);
+        app.ClickOn("Search Results");
+        AppSession.WaitFor("the find field", () => app.Find("FindField"));
+        app.ClickOn("Highlights");
         app.WaitForText("HighlightsStatus", text => text == "2 highlights", "the count");
         Assert.Equal([$"Page 1|{Word(4)}|Note: Which wharf?", $"Page 1|{Word(20)}"], app.HighlightRows().Select(row => row.TrimEnd('|')));
         app.Press(VirtualKeyShort.END);
