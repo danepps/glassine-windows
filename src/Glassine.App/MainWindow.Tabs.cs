@@ -65,7 +65,7 @@ public sealed partial class MainWindow
         SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
         foreach (string file in launches.SelectMany(files => files))
         {
-            if (Probe.TakenPath is { } list) File.AppendAllLines(list, [file]);
+            if (Probe.TakenPath is { } list) File.AppendAllText(list, file + Environment.NewLine);
             Open(file);
         }
     }
