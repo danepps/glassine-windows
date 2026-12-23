@@ -2,7 +2,7 @@ name: App
 
 on:
   push:
-    branches: [app-shell, main]
+    branches: [app-shell, arm64-swift, main]
   workflow_dispatch:
 
 permissions:
@@ -20,7 +20,8 @@ jobs:
   # shared package, the compiler or the collecting script changes.
   native:
     runs-on: windows-latest
-    steps:
+    env: { ARCH: x64, TOOLCHAIN: amd64 }
+    steps: &native
       - uses: actions/checkout@v6
         with:
           submodules: true
@@ -31,23 +32,29 @@ jobs:
         id: cache
         with:
           path: artifacts/native
-          key: native-x64-${{ env.SWIFT }}-${{ steps.version.outputs.package }}-${{ hashFiles('tools/Copy-NativeDependencies.ps1') }}
+          key: native-${{ env.ARCH }}-${{ env.SWIFT }}-${{ steps.version.outputs.package }}-${{ hashFiles('tools/Copy-NativeDependencies.ps1', 'tools/Test-Architecture.ps1') }}
       - uses: compnerd/gha-setup-swift@v0.5.1
         if: steps.cache.outputs.cache-hit != 'true'
         with:
           swift-version: swift-${{ env.SWIFT }}-release
           swift-build: ${{ env.SWIFT }}-RELEASE
+          build_arch: ${{ env.TOOLCHAIN }}
       - if: steps.cache.outputs.cache-hit != 'true'
         run: |
           $build = '-c', 'release', '--package-path', 'external/glassine/Core', '--product', 'GlassineMarkdownC', '--scratch-path', '.build/swift'
           swift build @build
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ./tools/Copy-NativeDependencies.ps1 -Library "$(swift build @build --show-bin-path)/GlassineMarkdownC.dll" -Destination artifacts/native
+          ./tools/Copy-NativeDependencies.ps1 -Library "$(swift build @build --show-bin-path)/GlassineMarkdownC.dll" -Destination artifacts/native -Architecture $env:ARCH
       - uses: actions/upload-artifact@v6
         with:
-          name: native-x64
+          name: native-${{ env.ARCH }}
           path: artifacts/native
           retention-days: 5
+
+  native-arm64:
+    runs-on: windows-11-arm
+    env: { ARCH: arm64, TOOLCHAIN: arm64 }
+    steps: *native
 
   # The app at work: driven by keyboard, mouse and accessibility tree, and photographed.
   app:
@@ -55,15 +62,17 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     env:
+      ARCH: x64
+      SHOTS: shots
       GlassineNativeDir: ${{ github.workspace }}\artifacts\native
-    steps:
+    steps: &app
       - uses: actions/checkout@v6
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 11.0.x
       - uses: actions/download-artifact@v7
         with:
-          name: native-x64
+          name: native-${{ env.ARCH }}
           path: artifacts/native
       - name: Set up the desktop
         run: |
@@ -72,7 +81,7 @@ jobs:
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "$_" }
           dotnet build tests/Glassine.App.SmokeTests -c Release
           "HARNESS=$PWD\tests\Glassine.App.Automation\bin\Release\net11.0-windows\Glassine.App.Automation.exe" >> $env:GITHUB_ENV
-      - run: ./tools/Publish-App.ps1 -Variants aot, trimmed -Destination artifacts/app
+      - run: ./tools/Publish-App.ps1 -Variants aot, trimmed -Runtime win-$env:ARCH -Destination artifacts/app
       - name: Smoke tests
         timeout-minutes: 10
         env:
@@ -89,9 +98,19 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: shots
+          name: ${{ env.SHOTS }}
           path: artifacts/shots
           retention-days: 7
+
+  arm64:
+    needs: native-arm64
+    runs-on: windows-11-arm
+    timeout-minutes: 45
+    env:
+      ARCH: arm64
+      SHOTS: shots-arm64
+      GlassineNativeDir: ${{ github.workspace }}\artifacts\native
+    steps: *app
 
   # A shared virtual machine without a graphics card: good for comparing builds
   # with each other, not for saying how fast the app is.
@@ -155,19 +174,20 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
+      ARCH: x64
       GlassineNativeDir: ${{ github.workspace }}\artifacts\native
-    steps:
+    steps: &package
       - uses: actions/checkout@v6
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 11.0.x
       - uses: actions/download-artifact@v7
         with:
-          name: native-x64
+          name: native-${{ env.ARCH }}
           path: artifacts/native
       - name: Build the package
         run: |
-          dotnet publish src/Glassine.App -c Release -r win-x64 -p:Platform=x64 -p:PublishAot=true -p:WindowsPackageType=MSIX -p:WindowsAppSDKSelfContained=false -p:AppxPackageSigningEnabled=false -p:AppxBundle=Never -p:AppxSymbolPackageEnabled=false "-p:AppxPackageDir=$PWD\artifacts\msix\"
+          dotnet publish src/Glassine.App -c Release -r win-$env:ARCH -p:Platform=$env:ARCH -p:PublishAot=true -p:WindowsPackageType=MSIX -p:WindowsAppSDKSelfContained=false -p:AppxPackageSigningEnabled=false -p:AppxBundle=Never -p:AppxSymbolPackageEnabled=false "-p:AppxPackageDir=$PWD\artifacts\msix\"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-ChildItem artifacts/msix -Recurse -File | Format-Table Length, Name
           $package = Get-ChildItem artifacts/msix -Recurse -Filter Glassine*.msix | Select-Object -First 1
@@ -183,7 +203,7 @@ jobs:
           $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Select-Object -Last 1
           & $signtool sign /fd SHA256 /sm /s My /sha1 $certificate.Thumbprint $env:PACKAGE | Select-Object -Last 2
           foreach ($name in 'Microsoft.WindowsAppRuntime.2', 'Microsoft.WindowsAppRuntime.Main.2', 'Microsoft.WindowsAppRuntime.Singleton.2', 'Microsoft.WindowsAppRuntime.DDLM.2') {
-            Add-AppxPackage "$HOME/.nuget/packages/microsoft.windowsappsdk.runtime/2.7.2/tools/MSIX/win10-x64/$name.msix"
+            Add-AppxPackage "$HOME/.nuget/packages/microsoft.windowsappsdk.runtime/2.7.2/tools/MSIX/win10-$env:ARCH/$name.msix"
           }
           Add-AppxPackage $env:PACKAGE
           $installed = Get-AppxPackage Placeholder.Glassine
@@ -194,12 +214,11 @@ jobs:
           "Running: window '$($running.MainWindowTitle)'"
           $running | Stop-Process
 
-  arm64:
-    runs-on: windows-latest
+  package-arm64:
+    needs: native-arm64
+    runs-on: windows-11-arm
     timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: 11.0.x
-      - run: ./tools/Publish-App.ps1 -Variants trimmed, aot -Runtime win-arm64 -Destination artifacts/app
+    env:
+      ARCH: arm64
+      GlassineNativeDir: ${{ github.workspace }}\artifacts\native
+    steps: *package
