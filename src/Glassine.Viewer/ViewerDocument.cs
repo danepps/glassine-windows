@@ -13,21 +13,29 @@ public sealed record OutlineRow(int Level, string Title, int? Page, double? Top)
 public sealed class ViewerDocument : IDisposable
 {
     /// <param name="outline">The outline when it is known from elsewhere, as for Markdown; otherwise the file's own is read.</param>
-    public ViewerDocument(PdfDocument pdf, string name, IReadOnlyList<OutlineRow>? outline = null)
+    /// <param name="file">Where the PDF is kept; null when it is not the reader's file, as for typeset Markdown, and so cannot be changed.</param>
+    public ViewerDocument(PdfDocument pdf, string name, IReadOnlyList<OutlineRow>? outline = null, PdfFile? file = null)
     {
         Pdf = pdf;
-        Name = name;
+        this.name = name;
+        File = file;
+        Highlights = new(this);
         PageSizes = pdf.ReadPageSizes();
         _ = pdf.PageLabels; // read here, on whatever thread is opening it, not later on the interface's
         this.outline = new(() => outline ?? Flatten(pdf));
     }
 
+    private readonly string name;
     private readonly Lazy<IReadOnlyList<OutlineRow>> outline;
 
     public PdfDocument Pdf { get; }
 
     /// <summary>The file's name, for the window's title.</summary>
-    public string Name { get; }
+    public string Name => File?.Name ?? name;
+
+    public PdfFile? File { get; }
+
+    public HighlightEditor Highlights { get; }
 
     /// <summary>In points, as displayed.</summary>
     public IReadOnlyList<(double Width, double Height)> PageSizes { get; }

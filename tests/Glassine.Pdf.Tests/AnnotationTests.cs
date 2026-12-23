@@ -237,6 +237,22 @@ public class AnnotationTests
         Assert.Equal(a.Quads, back.Quads);
     }
 
+    [Theory, InlineData("almanac", 1, 1), InlineData("pdfkit-marked", 0, 0)]
+    public void ADeletedMarkIsPutBackAsItWas(string name, int pageIndex, int which)
+    {
+        using var document = Fixture.Open(name);
+        var page = document.Pages[pageIndex];
+        var before = page.ReadAnnotations()[which];
+        page.Remove(before);
+        Assert.Equal(Plain(before), Plain(page.Restore(before)));
+        Assert.Throws<ArgumentException>(() => page.Restore(before)); // it is there already
+        using var saved = Reopen(document);
+        Assert.Equal(Plain(before) with { Id = 0 }, Plain(saved.Pages[pageIndex].ReadAnnotations()[^1]) with { Id = 0 });
+        Assert.Equal(before.Quads, saved.Pages[pageIndex].ReadAnnotations()[^1].Quads);
+
+        static PdfAnnotation Plain(PdfAnnotation annotation) => annotation with { Quads = [], Opacity = Math.Round(annotation.Opacity, 2) }; // PDFium sets it in 255 steps
+    }
+
     [Fact]
     public void WhatMayNotBeChangedIsRefused()
     {

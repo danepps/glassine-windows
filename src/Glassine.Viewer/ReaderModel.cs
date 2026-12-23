@@ -6,7 +6,7 @@ using Glassine.Core;
 namespace Glassine.Viewer;
 
 /// <summary>What the sidebar shows.</summary>
-public enum SidebarPane { Contents, Results }
+public enum SidebarPane { Contents, Results, Highlights }
 
 /// <summary>What the window's words and lists say. The window binds to it and holds no rules of its own.</summary>
 public sealed class ReaderModel : INotifyPropertyChanged
@@ -45,11 +45,51 @@ public sealed class ReaderModel : INotifyPropertyChanged
             Changed(nameof(Pane));
             Changed(nameof(ShowsContents));
             Changed(nameof(ShowsResults));
+            Changed(nameof(ShowsHighlights));
         }
     }
 
     public bool ShowsContents => Pane == SidebarPane.Contents;
     public bool ShowsResults => Pane == SidebarPane.Results;
+    public bool ShowsHighlights => Pane == SidebarPane.Highlights;
+
+    // What the menus offer.
+
+    /// <summary>There is a selection, and the document takes highlights.</summary>
+    public bool CanHighlight { get; private set => Set(ref field, value); }
+
+    /// <summary>The document's highlights can be changed, and so it can be saved.</summary>
+    public bool CanSave { get; private set => Set(ref field, value); }
+
+    public bool CanRemoveAuthors { get; private set => Set(ref field, value); }
+    public bool CanExportHighlights { get; private set => Set(ref field, value); }
+    public string UndoText { get; private set => Set(ref field, value); } = "Undo";
+    public string RedoText { get; private set => Set(ref field, value); } = "Redo";
+    public bool CanUndo { get; private set => Set(ref field, value); }
+    public bool CanRedo { get; private set => Set(ref field, value); }
+
+    /// <param name="canEdit"><see cref="HighlightEditor.CanEdit"/>, or false until it is known.</param>
+    public void Offer(ViewerDocument? from, bool canEdit, bool hasSelection)
+    {
+        var edits = from?.Highlights;
+        CanSave = canEdit;
+        CanHighlight = canEdit && hasSelection;
+        (CanUndo, UndoText) = Named("Undo", edits?.UndoName);
+        (CanRedo, RedoText) = Named("Redo", edits?.RedoName);
+
+        static (bool, string) Named(string verb, string? what) => what is null ? (false, verb) : (true, $"{verb} {what}");
+    }
+
+    /// <summary>What takes a look at every page to know.</summary>
+    public void OfferWhole(ViewerDocument from, bool hasAuthors, bool hasHighlights)
+    {
+        if (from != document) return;
+        CanRemoveAuthors = hasAuthors && CanSave;
+        CanExportHighlights = hasHighlights && from.CanCopy;
+    }
+
+    /// <summary>The document has been saved as another file.</summary>
+    public void Renamed() => Changed(nameof(WindowTitle));
 
     /// <summary>The find field is out.</summary>
     public bool IsFinding { get; private set => Set(ref field, value); }
@@ -70,6 +110,7 @@ public sealed class ReaderModel : INotifyPropertyChanged
         Changed(nameof(Readout));
         Changed(nameof(ZoomText));
         Outline = [];
+        CanRemoveAuthors = CanExportHighlights = false;
         IsFinding = false;
         Pane = SidebarPane.Contents;
     }
@@ -109,6 +150,9 @@ public sealed class ReaderModel : INotifyPropertyChanged
         Outline = rows;
         if (Pane == SidebarPane.Contents) IsSidebarOpen = rows.Count > 0; // or the reader is already finding something
     }
+
+    /// <summary>The document that was being opened is not to be shown after all.</summary>
+    public void Stayed() => Message = "";
 
     public void Failed(string name, string reason) => Message = $"{name} could not be opened. {reason}";
 
