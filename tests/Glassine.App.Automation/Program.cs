@@ -272,9 +272,9 @@ void Colours()
             app.WaitForText("FindCount", text => text == "Match 1 of 20", "the first match");
             for (int step = 0; step < 16; step++)
             {
-                if (step is 2 or 6 or 10 or 14)
+                if (step is 0 or 2 or 6 or 10 or 14)
                 {
-                    // The reader is at the first line of a colour. Its second is selected, down to the middle of the next colour.
+                    // The reader is at the first line of a colour, or at 0 of the bare page. Its second is selected, down to the middle of the next colour.
                     app.DragPage((72 + 60, SamplePdf.LineStart(step + 1).Y), (72 + 160, SamplePdf.LineStart(step + 4).Y));
                     Save(app, $"{name}-at-{step}");
                 }

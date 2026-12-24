@@ -353,7 +353,7 @@ internal sealed partial class PdfView
         if (layout is null || texts is null || plan.Pages.Count == 0)
         {
             selectedLines = [];
-            marks.Show([], [], [], MarkColors.On(Paper), Density);
+            marks.Show([], [], [], [], MarkColors.On(Paper), Density);
             return;
         }
         var wanted = (layout, plan.Pages[0].Page, plan.Pages[^1].Page + 1, Paper);
@@ -361,7 +361,7 @@ internal sealed partial class PdfView
         marked = wanted;
         texts.Capacity = Math.Max(64, 2 * plan.Pages.Count);
 
-        List<PixelRect> selected = [], found = [], current = [];
+        List<PixelRect> selected = [], found = [], onHighlights = [], current = [];
         foreach (var (page, _) in plan.Pages)
         {
             bool inSelection = Selection is { } selection && page >= selection.FirstPage && page <= selection.LastPage;
@@ -373,15 +373,20 @@ internal sealed partial class PdfView
             if (inSelection && Selection!.RangeOn(page, text.Text.Length) is { } range)
                 selected.AddRange(PagePlaces.Parted(text.LinesIn(range).Where(line => !line.Bounds.IsEmpty)
                     .Select(line => layout.RectOf(page, content.Geometry, line.Bounds))));
+            // Only where the letters are over the marks: until such a tile has been drawn, they would be lost in the ground.
+            var tinted = Paper is null || matches.Count == 0 ? []
+                : document!.TintedOn(page).Select(rect => layout.RectOf(page, content.Geometry, rect)).ToList();
             foreach (var match in matches)
             {
                 var rects = match.Rects.Select(rect => layout.RectOf(page, content.Geometry, rect)).ToList();
                 found.AddRange(rects);
+                onHighlights.AddRange(PagePlaces.Shared(rects, tinted).Where(both =>
+                    TilePlan.Under(layout, page, Paper, both).All(tile => cache.Get(tile)?.Letters is not null)));
                 if (ReferenceEquals(match, find!.Current?.Match)) current.AddRange(rects);
             }
         }
         selectedLines = selected;
-        marks.Show(selected, found, current, MarkColors.On(Paper), Density);
+        marks.Show(selected, found, onHighlights, current, MarkColors.On(Paper), Density);
     }
 
     [LibraryImport("user32")] private static partial uint GetDoubleClickTime();
