@@ -1,6 +1,8 @@
 name: Typeset probe
 
 on:
+  push:
+    branches: [experiment/typeset-probe]
   workflow_dispatch:
 
 permissions:
@@ -8,53 +10,47 @@ permissions:
 
 jobs:
   probe:
-    strategy:
-      fail-fast: false
-      matrix:
-        copy: [1, 2, 3, 4, 5, 6, 7, 8]
-        arch: [arm64]
-    runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-latest' }}
-    timeout-minutes: 40
-    env:
-      GlassineNativeDir: ${{ github.workspace }}\artifacts\native
+    runs-on: windows-latest
+    timeout-minutes: 45
     steps:
+      - uses: compnerd/gha-setup-swift@v0.5.1
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
       - uses: actions/checkout@v6
         with:
           submodules: true
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 11.0.x
-      - id: version
-        shell: bash
-        run: echo "package=$(git rev-parse HEAD:external/glassine)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v5
-        with:
-          path: artifacts/native
-          key: native-${{ matrix.arch }}-6.4.4-${{ steps.version.outputs.package }}-${{ hashFiles('tools/Copy-NativeDependencies.ps1', 'tools/Test-Architecture.ps1') }}
-          fail-on-cache-miss: true
-      - run: |
-          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "$_" }
-          dotnet build tests/Glassine.App.SmokeTests -c Release
-      - if: matrix.arch == 'arm64'
-        run: ./tools/Clear-RunnerDesktop.ps1
-      - run: ./tools/Publish-App.ps1 -Variants aot -Runtime win-${{ matrix.arch }} -Destination artifacts/app
-      - name: Probe
-        timeout-minutes: 20
-        env:
-          GLASSINE_APP: ${{ github.workspace }}\artifacts\app\aot\Glassine.exe
+
+      - name: Build the Swift library
         run: |
-          $env:GLASSINE_PRINTED = "$env:RUNNER_TEMP\printed.pdf"
-          $env:GLASSINE_PICTURES = "$PWD\artifacts\probe"
-          New-Item -ItemType Directory -Force artifacts/probe | Out-Null; Set-Content artifacts/probe/note.txt x
-          Add-PrinterPort -Name $env:GLASSINE_PRINTED
-          Add-Printer -Name 'Glassine Test' -DriverName 'Microsoft Print To PDF' -PortName $env:GLASSINE_PRINTED
-          (New-Object -ComObject WScript.Network).SetDefaultPrinter('Glassine Test')
-          dotnet test tests/Glassine.App.SmokeTests -c Release --no-build --logger "console;verbosity=normal" --filter "FullyQualifiedName!~PrintTests&FullyQualifiedName!~ExportTests"
-          dotnet test tests/Glassine.App.SmokeTests -c Release --no-build --logger "console;verbosity=normal" --filter "FullyQualifiedName~PrintTests|FullyQualifiedName~ExportTests"
-          exit 0
+          $build = '-c', 'release', '--package-path', 'external/glassine/Core', '--product', 'GlassineMarkdownC', '--scratch-path', '.build/swift'
+          swift build @build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "GlassineNativeDir=$(swift build @build --show-bin-path)" >> $env:GITHUB_ENV
+
+      - name: Check the WebView2 runtime
+        run: |
+          $id = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $version = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\$id", "HKCU:\Software\Microsoft\EdgeUpdate\Clients\$id" |
+            Where-Object { Test-Path $_ } | ForEach-Object { (Get-ItemProperty $_).pv } | Select-Object -First 1
+          if ($version) { "Already installed: $version"; exit 0 }
+          'Not installed; fetching the Evergreen bootstrapper.'
+          Invoke-WebRequest https://go.microsoft.com/fwlink/p/?LinkId=2124703 -OutFile "$env:RUNNER_TEMP\webview2.exe"
+          Start-Process "$env:RUNNER_TEMP\webview2.exe" '/silent /install' -Wait
+
+      - name: Build the probe
+        run: dotnet build experiments/TypesetProbe -c Release
+
+      - name: Run the probe
+        timeout-minutes: 25
+        run: dotnet run --project experiments/TypesetProbe -c Release --no-build -- run artifacts/probe/out
+
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: probe-${{ matrix.arch }}-${{ matrix.copy }}
-          path: artifacts/probe
+          name: probe
+          path: artifacts/probe/out
           retention-days: 5
