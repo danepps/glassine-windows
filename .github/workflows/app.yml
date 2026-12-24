@@ -98,6 +98,7 @@ jobs:
           GLASSINE_APP: ${{ github.workspace }}\artifacts\app\aot\Glassine.exe
         run: |
           $env:GLASSINE_PRINTED = "$env:RUNNER_TEMP\printed.pdf"
+          $env:GLASSINE_PICTURES = "$PWD\artifacts\shots\failures"
           Add-PrinterPort -Name $env:GLASSINE_PRINTED
           Add-Printer -Name 'Glassine Test' -DriverName 'Microsoft Print To PDF' -PortName $env:GLASSINE_PRINTED
           (New-Object -ComObject WScript.Network).SetDefaultPrinter('Glassine Test')

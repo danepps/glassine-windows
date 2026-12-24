@@ -42,7 +42,20 @@ public class PrintTests
     private PrintDialog Ask(AppSession app, string document)
     {
         app.Press(VirtualKeyShort.KEY_P, VirtualKeyShort.CONTROL);
-        return new(app, Path.GetFileName(document));
+        try
+        {
+            return new(app, Path.GetFileName(document));
+        }
+        catch (TimeoutException error)
+        {
+            if (Environment.GetEnvironmentVariable("GLASSINE_PICTURES") is { Length: > 0 } pictures)
+            {
+                Directory.CreateDirectory(pictures);
+                using var picture = Glassine.App.Automation.Screen.Capture(System.Windows.Forms.Screen.PrimaryScreen!.Bounds);
+                picture.Save(Path.Combine(pictures, $"print-dialog-{DateTime.Now:HHmmss}.png"));
+            }
+            throw new TimeoutException($"{error.Message}\nThe app wrote:\n{Trace()}");
+        }
     }
 
     /// <summary>What the app has written down of its printing. It goes on writing meanwhile, and must not find the file taken: that would end the printing.</summary>

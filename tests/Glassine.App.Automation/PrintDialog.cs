@@ -20,7 +20,15 @@ public sealed class PrintDialog
     public PrintDialog(AppSession app, string document)
     {
         title = document + " - Print";
-        frame = AppSession.WaitFor("the print dialog", Frame);
+        try
+        {
+            frame = AppSession.WaitFor("the print dialog", Frame);
+        }
+        catch (TimeoutException error)
+        {
+            throw new TimeoutException($"{error.Message}\nWindows: {string.Join(", ", automation.GetDesktop().FindAllChildren().Select(window =>
+                $"'{window.Properties.Name.ValueOrDefault}' ({window.Properties.ClassName.ValueOrDefault})"))}. Print dialogs running: {Process.GetProcessesByName("PrintDialog").Length}.");
+        }
         AppSession.WaitFor("the number of pages", () => Find("TotalPageNumber") is { Name.Length: > 0 } ? this : null);
         App = app;
     }
