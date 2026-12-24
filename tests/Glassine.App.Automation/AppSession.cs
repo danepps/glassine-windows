@@ -323,15 +323,29 @@ public sealed class AppSession : IDisposable
         }
     }
 
+    private AutomationElement? Dialog() => Window.FindFirstDescendant(by => by.ByClassName("#32770"))
+        ?? automation.GetDesktop().FindFirstChild(by => by.ByProcessId(Process.Id).And(by.ByClassName("#32770")));
+
     /// <summary>Types a path into Windows' own dialog for a file, which opens with the keys in the name.</summary>
     public void SaveInPicker(string path)
     {
-        WaitFor("the file dialog", () => Window.FindFirstDescendant(by => by.ByClassName("#32770"))
-            ?? automation.GetDesktop().FindFirstChild(by => by.ByProcessId(Process.Id).And(by.ByClassName("#32770"))));
+        WaitFor("the file dialog", Dialog);
         Thread.Sleep(1500);
         Keyboard.Type(path);
         Wait.UntilInputIsProcessed();
         Keyboard.Type(VirtualKeyShort.ENTER);
+    }
+
+    /// <summary>The file name that Windows' dialog for saving suggests, once it is there.</summary>
+    public string NameInPicker() => WaitFor("a name in the file dialog", () => Dialog()?.FindFirstDescendant(by => by.ByControlType(ControlType.ComboBox).And(by.ByAutomationId("FileNameControlHost")))
+        ?.FindFirstDescendant(by => by.ByControlType(ControlType.Edit))?.Patterns.Value.PatternOrDefault?.Value.ValueOrDefault is { Length: > 0 } name ? name : null);
+
+    /// <summary>Tells Windows' dialog to go on, when it asks whether to replace the file there is.</summary>
+    public void ReplaceInPicker()
+    {
+        var yes = WaitFor("the question whether to replace it", () => Dialog()?.FindFirstDescendant(by => by.ByControlType(ControlType.Button).And(by.ByAutomationId("CommandButton_6"))));
+        Thread.Sleep(500);
+        Click(yes);
     }
 
     /// <summary>The words of each line of the list of highlights.</summary>

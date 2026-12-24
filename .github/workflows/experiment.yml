@@ -51,8 +51,39 @@ jobs:
           (New-Object -ComObject WScript.Network).SetDefaultPrinter('Glassine Test')
       - name: Probe
         if: always()
-        timeout-minutes: 10
-        run: tests/Glassine.App.Automation/bin/Release/net11.0-windows/Glassine.App.Automation.exe printprobe artifacts/app/aot/Glassine.exe artifacts/probe
+        timeout-minutes: 5
+        run: |
+          Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System | Format-List EnableLUA, FilterAdministratorToken, ConsentPromptBehaviorAdmin
+          whoami /groups | Select-String 'Mandatory|S-1-5-32-544'
+          tests/Glassine.App.Automation/bin/Release/net11.0-windows/Glassine.App.Automation.exe printprobe artifacts/app/aot/Glassine.exe artifacts/probe
+      - name: Probe without administrator rights
+        if: always()
+        timeout-minutes: 6
+        run: |
+          $here = $PWD.Path
+          New-Item -ItemType Directory -Force artifacts/probe/limited | Out-Null
+          Set-Content artifacts/limited.cmd @"
+          set DOTNET_ROOT=$env:DOTNET_ROOT
+          whoami /groups > "$here\artifacts\probe\limited\groups.txt"
+          "$here\tests\Glassine.App.Automation\bin\Release\net11.0-windows\Glassine.App.Automation.exe" printprobe "$here\artifacts\app\aot\Glassine.exe" "$here\artifacts\probe\limited" > "$here\artifacts\probe\limited\log.txt" 2>&1
+          "@
+          $action = New-ScheduledTaskAction -Execute cmd.exe -Argument "/c `"$here\artifacts\limited.cmd`""
+          $who = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+          Register-ScheduledTask -TaskName Probe -Action $action -Principal $who | Out-Null
+          Start-ScheduledTask Probe
+          Start-Sleep 5
+          for ($i = 0; $i -lt 60 -and (Get-ScheduledTask Probe).State -eq 'Running'; $i++) { Start-Sleep 4 }
+          Get-ScheduledTaskInfo Probe | Format-List LastTaskResult
+          Select-String 'Mandatory|S-1-5-32-544' artifacts/probe/limited/groups.txt | ForEach-Object Line
+          Get-Content artifacts/probe/limited/log.txt
+      - name: What Windows says of it
+        if: always()
+        run: |
+          foreach ($log in 'Microsoft-Windows-TWinUI/Operational', 'Microsoft-Windows-AppModel-Runtime/Admin', 'Microsoft-Windows-Immersive-Shell/Operational', 'Microsoft-Windows-PrintService/Admin') {
+            "== $log"
+            Get-WinEvent -LogName $log -MaxEvents 300 -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'Print' } | Select-Object -First 8 | Format-List TimeCreated, Id, LevelDisplayName, Message
+          }
+          Get-Item "$env:RUNNER_TEMP\printed.pdf" -ErrorAction SilentlyContinue | Format-List Length
       - uses: actions/upload-artifact@v6
         if: always()
         with:

@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
+using Glassine.App.Diagnostics;
 using Glassine.Pdf;
 using Glassine.Typeset;
 using Glassine.Viewer;
@@ -35,18 +36,23 @@ internal sealed class Printer(Window window)
         busy = true;
         try
         {
+            Probe.Printing($"asked; supported: {PrintManager.IsSupported()}");
             if (!PrintManager.IsSupported()) return NotStarted;
             var pdf = await open();
             nint handle = WinRT.Interop.WindowNative.GetWindowHandle(window);
             var manager = PrintManagerInterop.GetForWindow(handle);
             var job = new PrintJob(pdf, name, window.DispatcherQueue);
             manager.PrintTaskRequested += job.Begin;
+            Probe.Printing("showing");
             try
             {
-                if (!await PrintManagerInterop.ShowPrintUIForWindowAsync(handle)) job.Abandon();
+                bool shown = await PrintManagerInterop.ShowPrintUIForWindowAsync(handle);
+                Probe.Printing($"shown: {shown}");
+                if (!shown) job.Abandon();
             }
-            catch
+            catch (Exception error)
             {
+                Probe.Printing($"not shown: {error.GetType().Name} 0x{error.HResult:X8}");
                 job.Abandon();
                 throw;
             }
@@ -122,11 +128,17 @@ internal sealed class PrintJob
     /// <summary>Windows asks what there is to print. On a thread of its own.</summary>
     public void Begin(PrintManager sender, PrintTaskRequestedEventArgs e)
     {
+        Probe.Printing("task requested");
         PrintTask? task = null;
         task = e.Request.CreatePrintTask(name, request =>
         {
+            Probe.Printing("source requested");
             Offer(task!.Options);
-            task.Completed += (_, end) => queue.TryEnqueue(() => ended.TrySetResult(failed ? PrintTaskCompletion.Failed : end.Completion));
+            task.Completed += (_, end) =>
+            {
+                Probe.Printing($"completed: {end.Completion}");
+                queue.TryEnqueue(() => ended.TrySetResult(failed ? PrintTaskCompletion.Failed : end.Completion));
+            };
             request.SetSource(source);
         });
     }
@@ -155,6 +167,7 @@ internal sealed class PrintJob
     private void LayOut(object sender, PaginateEventArgs e)
     {
         ReadOptions(e.PrintTaskOptions);
+        Probe.Printing($"laid out {sizes.Count} pages on {paper}");
         pages.SetPreviewPageCount(sizes.Count, PreviewPageCountType.Final);
     }
 
@@ -191,12 +204,14 @@ internal sealed class PrintJob
             var chosen = PrintRange.Pages(e.PrintTaskOptions.CustomPageRanges.Select(range => (range.FirstPageNumber, range.LastPageNumber)).ToList(), sizes.Count);
             foreach (var (count, page) in chosen.Index())
             {
+                Probe.Printing($"page {page + 1}");
                 pages.AddPage(await DrawAsync(page, paper!, PrintSheet.Finest));
                 if (count % 4 == 3) GC.Collect(); // .NET does not know how large the pictures it holds are
             }
         }
-        catch (Exception)
+        catch (Exception error)
         {
+            Probe.Printing($"stopped: {error.GetType().Name} 0x{error.HResult:X8}");
             // The rest of the pages are lacking, and the reader is told.
             failed = true;
         }

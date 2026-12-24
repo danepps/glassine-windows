@@ -64,7 +64,7 @@ public sealed record PrintSheet(bool IsTurned, double Scale, PdfTile Tile, doubl
     }
 
     /// <summary>A picture turned a quarter to the left.</summary>
-    internal static byte[] Turned(byte[] pixels, int width, int height)
+    public static byte[] Turned(byte[] pixels, int width, int height)
     {
         byte[] turned = new byte[pixels.Length];
         var from = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(pixels);

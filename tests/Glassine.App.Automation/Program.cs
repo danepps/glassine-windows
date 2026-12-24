@@ -619,7 +619,8 @@ void PrintProbe()
     foreach (var (label, document) in ((string, string)[])[("pdf", sample), ("memo", memo)])
         Try(label, () =>
         {
-            using var app = new AppSession(exe, document);
+            string trace = Path.Combine(folder, $"{label}-trace.txt");
+            using var app = new AppSession(exe, document, new Dictionary<string, string> { ["PRINT"] = trace });
             app.WaitForText("PageReadout", text => text.StartsWith("Page 1 of"), "page 1");
             app.OpenMenu("FileMenu");
             Save(app, $"{label}-menu");
@@ -631,6 +632,8 @@ void PrintProbe()
                 Console.WriteLine($"in front: {Screen.InFront()}");
                 using (var all = Screen.Capture(System.Windows.Forms.Screen.PrimaryScreen!.Bounds)) all.Save(Path.Combine(folder, $"{label}-print-{look}.png"));
             }
+            Console.WriteLine(File.Exists(trace) ? File.ReadAllText(trace) : "no trace");
+            Console.WriteLine("running: " + string.Join(", ", System.Diagnostics.Process.GetProcesses().Select(p => p.ProcessName).Where(n => n.Contains("Print", StringComparison.OrdinalIgnoreCase) || n.Contains("RuntimeBroker") || n.Contains("spool"))));
             using var automation = new FlaUI.UIA3.UIA3Automation();
             foreach (var window in automation.GetDesktop().FindAllChildren())
             {
