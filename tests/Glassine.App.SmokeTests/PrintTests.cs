@@ -45,13 +45,20 @@ public class PrintTests
         return new(app, Path.GetFileName(document));
     }
 
-    private string Trace() => AppSession.WaitForFile(In("trace.txt"));
+    /// <summary>What the app has written down of its printing. It goes on writing meanwhile, and must not find the file taken: that would end the printing.</summary>
+    private string Trace()
+    {
+        if (!File.Exists(In("trace.txt"))) return "";
+        using var reader = new StreamReader(new FileStream(In("trace.txt"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+        return reader.ReadToEnd();
+    }
 
     /// <summary>Waits until Windows has all the pages, and then for the printer to be done with the file.</summary>
     private PdfDocument WaitForPrinted(int seconds = 30)
     {
         AppSession.WaitFor("the pages to be sent", () => Trace().Contains("completed: ") ? this : null, TimeSpan.FromSeconds(seconds));
-        Assert.Contains("completed: Submitted", Trace());
+        string trace = Trace();
+        Assert.True(trace.Contains("completed: Submitted") && !trace.Contains("stopped: "), $"Not all was printed. It ended with:\n{string.Join('\n', trace.Split('\n').TakeLast(8))}");
         PdfDocument? pdf = null;
         AppSession.WaitFor("the printed file", () =>
         {
