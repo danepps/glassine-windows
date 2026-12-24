@@ -19,9 +19,10 @@ public sealed class AppSession : IDisposable
     public Process Process { get; }
     public Window Window { get; }
 
-    public AppSession(string exe, string? document = null, IReadOnlyDictionary<string, string>? settings = null)
+    /// <param name="asStandardUser">Without the administrator rights of the test: see <see cref="StandardUser"/>.</param>
+    public AppSession(string exe, string? document = null, IReadOnlyDictionary<string, string>? settings = null, bool asStandardUser = false)
     {
-        Process = Start(exe, document, settings);
+        Process = Start(exe, document, settings, asStandardUser: asStandardUser);
         Window = WaitFor("the window", () => FindWindow());
         Window.Move(40, 20); // so that all of it is on the screen
         ToFront();
@@ -47,7 +48,7 @@ public sealed class AppSession : IDisposable
     /// <summary>Starts the app and does not wait for it.</summary>
     /// <param name="settings">For Probe.cs in the app; names without their GLASSINE_ prefix.</param>
     /// <param name="folder">The folder it is started in.</param>
-    public static Process Start(string exe, string? document, IReadOnlyDictionary<string, string>? settings, string? folder = null)
+    public static Process Start(string exe, string? document, IReadOnlyDictionary<string, string>? settings, string? folder = null, bool asStandardUser = false)
     {
         var start = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = folder ?? "" };
         if (document is not null) start.ArgumentList.Add(document);
@@ -56,7 +57,7 @@ public sealed class AppSession : IDisposable
         // New each time, unless a test brings its own.
         start.Environment["GLASSINE_SETTINGS"] = Path.Combine(Path.GetTempPath(), $"glassine-settings-{Guid.NewGuid():N}.json");
         foreach (var (name, value) in settings ?? new Dictionary<string, string>()) start.Environment["GLASSINE_" + name] = value;
-        return Process.Start(start)!;
+        return asStandardUser ? StandardUser.Start(exe, start.ArgumentList, start.Environment) : Process.Start(start)!;
     }
 
     /// <summary>What the app last started wrote of its errors.</summary>

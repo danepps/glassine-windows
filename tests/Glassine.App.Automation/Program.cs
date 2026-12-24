@@ -17,11 +17,9 @@ using Screen = Glassine.App.Automation.Screen;
 // about   <exe> <folder>           that of About
 // trial   <exe> <folder>           sees that the app opens a PDF and Markdown, and fails if it does not
 // handovers <exe> <times> <folder>  launches while another window closes or does not answer, and what became of each
-// standard <program> <arguments>  runs a program without administrator rights
 // backdrops <exe> <folder>         photographs of it over a patterned background
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 System.Windows.Forms.Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
-if (args[0] == "standard") return StandardUser.Run(args[1], args[2..]);
 string command = args[0], exe = Path.GetFullPath(args[1]), folder = Path.GetFullPath(args[^1]);
 Directory.CreateDirectory(folder);
 string sample = Path.Combine(Path.GetTempPath(), "sample-200.pdf"), memo = Path.Combine(AppContext.BaseDirectory, "Fixtures", "harbour.md");
@@ -40,7 +38,6 @@ switch (command)
     case "colours": Colours(); break;
     case "about": About(); break;
     case "printprobe": PrintProbe(); break;
-    case "notepad": NotepadProbe(); break;
     case "trial": Trial(); break;
     case "backdrops": Backdrops(); break;
     case "handovers": return HandOver(int.Parse(args[2])) ? 0 : 1;
@@ -619,57 +616,50 @@ void Backdrops()
 
 void PrintProbe()
 {
-    foreach (var (label, document) in ((string, string)[])[("pdf", sample), ("memo", memo)])
-        Try(label, () =>
+    foreach (string way in (string[])["escape", "cancel", "print"])
+        Try(way, () =>
         {
-            string trace = Path.Combine(folder, $"{label}-trace.txt");
-            using var app = new AppSession(exe, document, new Dictionary<string, string> { ["PRINT"] = trace });
+            string trace = Path.Combine(folder, $"{way}-trace.txt");
+            using var app = new AppSession(exe, memo, new Dictionary<string, string> { ["PRINT"] = trace }, asStandardUser: true);
             app.WaitForText("PageReadout", text => text.StartsWith("Page 1 of"), "page 1");
-            app.OpenMenu("FileMenu");
-            Save(app, $"{label}-menu");
-            app.DismissMenu();
             app.Press(VirtualKeyShort.KEY_P, VirtualKeyShort.CONTROL);
-            for (int look = 0; look < 4; look++)
-            {
-                Thread.Sleep(3000);
-                Console.WriteLine($"in front: {Screen.InFront()}");
-                using (var all = Screen.Capture(System.Windows.Forms.Screen.PrimaryScreen!.Bounds)) all.Save(Path.Combine(folder, $"{label}-print-{look}.png"));
-            }
-            Console.WriteLine(File.Exists(trace) ? File.ReadAllText(trace) : "no trace");
-            Console.WriteLine("running: " + string.Join(", ", System.Diagnostics.Process.GetProcesses().Select(p => p.ProcessName).Where(n => n.Contains("Print", StringComparison.OrdinalIgnoreCase) || n.Contains("RuntimeBroker") || n.Contains("spool"))));
+            Thread.Sleep(6000);
+            All("shown");
             using var automation = new FlaUI.UIA3.UIA3Automation();
-            foreach (var window in automation.GetDesktop().FindAllChildren())
+            Console.WriteLine($"in front: {Screen.InFront()}");
+            foreach (var window in automation.GetDesktop().FindAllChildren()) Line(window, 0);
+            var top = automation.FocusedElement();
+            Line(top, 0);
+            var walker = automation.TreeWalkerFactory.GetRawViewWalker();
+            while (walker.GetParent(top) is { } parent && !parent.Equals(automation.GetDesktop())) Line(top = parent, 1);
+            Console.WriteLine("-- all of it");
+            Dump(top, 1);
+            if (way == "escape") FlaUI.Core.Input.Keyboard.Type(VirtualKeyShort.ESCAPE);
+            else top.FindFirstDescendant(by => by.ByName(way == "cancel" ? "Cancel" : "Print").And(by.ByControlType(FlaUI.Core.Definitions.ControlType.Button)))?.Patterns.Invoke.PatternOrDefault?.Invoke();
+            Thread.Sleep(6000);
+            All("closed");
+            Console.WriteLine(File.Exists(trace) ? File.ReadAllText(trace) : "no trace");
+            app.Window.Patterns.Window.Pattern.Close();
+            Console.WriteLine($"ended: {app.Process.WaitForExit(15_000)}");
+            Console.WriteLine(File.ReadAllText(trace));
+            if (app.Process.HasExited) return;
+            All("hung");
+            string debugger = $@"C:\Program Files (x86)\Windows Kits\10\Debuggers\{System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant()}\cdb.exe";
+            Console.WriteLine($"debugger: {File.Exists(debugger)}");
+            if (!File.Exists(debugger)) return;
+            using var look = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(debugger, $"-pv -p {app.Process.Id} -y \"{Path.GetDirectoryName(exe)};srv*https://msdl.microsoft.com/download/symbols\" -c \"~*k 40;q\"") { RedirectStandardOutput = true })!;
+            File.WriteAllText(Path.Combine(folder, $"{way}-stacks.txt"), look.StandardOutput.ReadToEnd());
+
+            void All(string when)
             {
-                Console.WriteLine($"== {window.Properties.Name.ValueOrDefault} | {window.Properties.ClassName.ValueOrDefault} | {window.Properties.ProcessId.ValueOrDefault}");
-                if (window.Properties.Name.ValueOrDefault?.Contains("Print") == true) Dump(window, 1);
+                using var all = Screen.Capture(System.Windows.Forms.Screen.PrimaryScreen!.Bounds);
+                all.Save(Path.Combine(folder, $"{way}-{when}.png"));
             }
-            foreach (var part in app.Window.FindAllDescendants()) if (part.Properties.ProcessId.ValueOrDefault != app.Process.Id) Line(part, 1);
-            app.Press(VirtualKeyShort.ESCAPE);
-            Thread.Sleep(3000);
-            Console.WriteLine(AppSession.Errors());
-            Save(app, $"{label}-after");
-            Console.WriteLine($"exit code {app.Quit()}");
         });
-    void Line(FlaUI.Core.AutomationElements.AutomationElement e, int depth) => Console.WriteLine($"{new string(' ', 2 * depth)}{e.Properties.ControlType.ValueOrDefault} '{e.Properties.Name.ValueOrDefault}' #{e.Properties.AutomationId.ValueOrDefault} .{e.Properties.ClassName.ValueOrDefault} {e.Patterns.Value.PatternOrDefault?.Value.ValueOrDefault} {e.Properties.BoundingRectangle.ValueOrDefault}");
+    void Line(FlaUI.Core.AutomationElements.AutomationElement e, int depth) => Console.WriteLine($"{new string(' ', 2 * depth)}{e.Properties.ControlType.ValueOrDefault} '{e.Properties.Name.ValueOrDefault}' #{e.Properties.AutomationId.ValueOrDefault} .{e.Properties.ClassName.ValueOrDefault} [{e.Properties.ProcessId.ValueOrDefault}] {e.Properties.BoundingRectangle.ValueOrDefault}");
     void Dump(FlaUI.Core.AutomationElements.AutomationElement e, int depth)
     {
         Line(e, depth);
         foreach (var child in e.FindAllChildren()) Dump(child, depth + 1);
     }
-}
-
-void NotepadProbe()
-{
-    string text = Path.Combine(folder, "tides.txt");
-    File.WriteAllText(text, "High water at six.");
-    System.Diagnostics.Process.Start("notepad.exe", text);
-    Thread.Sleep(8000);
-    Console.WriteLine($"in front: {Screen.InFront()}");
-    FlaUI.Core.Input.Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_P);
-    Thread.Sleep(8000);
-    Console.WriteLine($"in front: {Screen.InFront()}");
-    using (var all = Screen.Capture(System.Windows.Forms.Screen.PrimaryScreen!.Bounds)) all.Save(Path.Combine(folder, "notepad-print.png"));
-    using var automation = new FlaUI.UIA3.UIA3Automation();
-    foreach (var window in automation.GetDesktop().FindAllChildren())
-        Console.WriteLine($"== {window.Properties.Name.ValueOrDefault} | {window.Properties.ClassName.ValueOrDefault} | {window.Properties.ProcessId.ValueOrDefault}");
 }

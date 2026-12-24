@@ -38,7 +38,7 @@ public partial class App : Application
         LaunchTimeline.Mark("activated");
         foreach (string file in files) main.Open(file, file == files[0] ? first : null);
         if (files.Length == 0) main.AddTab();
-        main.Closed += (_, _) => SingleInstance.Leave();
+        main.Closed += (_, _) => { Diagnostics.Probe.Printing("window closed"); SingleInstance.Leave(); };
         SingleInstance.Listen(() => main.DispatcherQueue.TryEnqueue(main.ReceiveFiles));
     }
 }
