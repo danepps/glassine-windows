@@ -21,9 +21,10 @@ namespace Glassine.App.Services;
 /// paper, and sends them on. The pages are drawn by PDFium, so they are pictures on paper: no other
 /// program is given the file.
 /// </summary>
-internal sealed class Printer(Window window)
+internal sealed partial class Printer(Window window)
 {
-    private const string NotStarted = "Windows could not open its print dialog.", Broken = "The printer or its program reported an error.";
+    private const string NotStarted = "Windows could not open its print dialog.", Broken = "The printer or its program reported an error.",
+        Elevated = "Windows does not show its print dialog to a program that runs as administrator. Close Glassine, open it in the ordinary way, and print again.";
 
     private bool busy;
 
@@ -33,15 +34,25 @@ internal sealed class Printer(Window window)
     /// <summary>What the dialog is to be told of when it asks.</summary>
     private PrintJob? next;
 
+    private readonly HashSet<PrintJob> jobs = [];
+
+    /// <summary>Windows' dialog is over the window, which must not close beneath it: the app would not end.</summary>
+    public bool IsAsking => jobs.Any(job => job.IsAsking);
+
+    /// <summary>Pages are still to go to a printer, and will not if the app ends.</summary>
+    public bool IsPrinting => jobs.Any(job => job.IsPrinting);
+
     /// <summary>Asks about the printer, and prints. Does nothing while it is asking already.</summary>
     /// <param name="open">Gives a copy of the document for this alone. It is closed here.</param>
     /// <returns>Why it could not be printed; null when all went well, or the reader thought better of it.</returns>
     public async Task<string?> PrintAsync(string name, Func<Task<PdfDocument>> open)
     {
-        if (busy) return null;
+        if (busy || IsAsking) return null;
         busy = true;
+        PrintJob? job = null;
         try
         {
+            if (IsElevated()) return Elevated; // it would say that it is shown, and not be
             Probe.Printing($"asked; supported: {PrintManager.IsSupported()}");
             if (!PrintManager.IsSupported()) return NotStarted;
             var pdf = await open();
@@ -51,7 +62,7 @@ internal sealed class Printer(Window window)
                 manager = PrintManagerInterop.GetForWindow(handle);
                 manager.PrintTaskRequested += (_, e) => Interlocked.Exchange(ref next, null)?.Begin(e.Request);
             }
-            var job = next = new PrintJob(pdf, name, window.DispatcherQueue);
+            jobs.Add(job = next = new PrintJob(pdf, name, window.DispatcherQueue));
             Probe.Printing("showing");
             try
             {
@@ -83,8 +94,47 @@ internal sealed class Printer(Window window)
         finally
         {
             busy = false;
+            if (job is not null) jobs.Remove(job);
         }
     }
+
+    /// <summary>Whether the app runs at the level of an administrator's programs, or above. Notepad shows its old dialog there.</summary>
+    private static unsafe bool IsElevated()
+    {
+        const uint query = 8;
+        const int integrityLevel = 25, high = 0x3000;
+        if (!OpenProcessToken(GetCurrentProcess(), query, out nint token)) return false;
+        try
+        {
+            nint* label = stackalloc nint[16]; // a pointer to an identifier, its attributes, and the identifier
+            if (!GetTokenInformation(token, integrityLevel, label, 16 * sizeof(nint), out _)) return false;
+            return *GetSidSubAuthority(label[0], (uint)(*GetSidSubAuthorityCount(label[0]) - 1)) >= high;
+        }
+        finally
+        {
+            CloseHandle(token);
+        }
+    }
+
+    [LibraryImport("kernel32")]
+    private static partial nint GetCurrentProcess();
+
+    [LibraryImport("kernel32")]
+    private static partial int CloseHandle(nint handle);
+
+    [LibraryImport("advapi32")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool OpenProcessToken(nint process, uint access, out nint token);
+
+    [LibraryImport("advapi32")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static unsafe partial bool GetTokenInformation(nint token, int kind, void* information, int length, out int needed);
+
+    [LibraryImport("advapi32")]
+    private static unsafe partial byte* GetSidSubAuthorityCount(nint sid);
+
+    [LibraryImport("advapi32")]
+    private static unsafe partial int* GetSidSubAuthority(nint sid, uint index);
 }
 
 /// <summary>One document on its way to a printer. Made and, but for <see cref="Begin"/>, used on the interface's thread.</summary>
@@ -107,6 +157,7 @@ internal sealed class PrintJob
     private readonly TaskCompletionSource<PrintTaskCompletion> ended = new();
     private PrintPaper? paper;
     private bool fits, adding, failed;
+    private volatile bool isAsked, isSent;
 
     public PrintJob(PdfDocument pdf, string name, DispatcherQueue queue)
     {
@@ -121,6 +172,12 @@ internal sealed class PrintJob
 
     /// <summary>What became of it, once it is known.</summary>
     public Task<PrintTaskCompletion> Ended => ended.Task;
+
+    /// <summary>The dialog is there: it has asked for the pages, and nothing has been chosen in it yet.</summary>
+    public bool IsAsking => isAsked && !isSent && !ended.Task.IsCompleted;
+
+    /// <summary>The reader has pressed Print, and not all has gone.</summary>
+    public bool IsPrinting => isSent && !ended.Task.IsCompleted;
 
     /// <summary>The dialog never came, so nothing will be heard of it.</summary>
     public void Abandon() => ended.TrySetResult(PrintTaskCompletion.Abandoned);
@@ -138,6 +195,7 @@ internal sealed class PrintJob
         task = asked.CreatePrintTask(name, request =>
         {
             Probe.Printing("source requested");
+            isAsked = true;
             Offer(task!.Options);
             request.SetSource(source);
         });
@@ -203,7 +261,7 @@ internal sealed class PrintJob
     /// <summary>The reader has pressed Print. One page is drawn at a time, while the window goes on answering.</summary>
     private async void Print(object sender, AddPagesEventArgs e)
     {
-        adding = true;
+        adding = isSent = true;
         try
         {
             ReadOptions(e.PrintTaskOptions);
