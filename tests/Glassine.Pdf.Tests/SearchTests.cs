@@ -7,7 +7,11 @@ public class SearchTests
     private static string[] Find(string text, string query, PdfSearchOptions? options = null) =>
         [.. new TextSearch(query, options ?? PdfSearchOptions.Default).Find(text).Select(range => range.In(text))];
 
-    /// <summary>Each checked against what NSString finds with the Mac app's options.</summary>
+    /// <summary>
+    /// Each checked against what NSString finds with the Mac app's options. The
+    /// Mac app takes ligatures apart before it asks, and so does PDFium: see
+    /// <see cref="PartOfAWordWithALigatureIsFound"/>.
+    /// </summary>
     [Theory]
     [InlineData("Café", "cafe", "Café")]
     [InlineData("cafe", "CAFÉ", "cafe")]
@@ -35,7 +39,7 @@ public class SearchTests
     [InlineData("two\nlines", "two lines", null)]
     [InlineData("a\u00A0b", "a b", null)]
     [InlineData("\U0001D400\U0001F6A2x", "\U0001F6A2", "\U0001F6A2")]
-    public void MatchesAsTheMacDoes(string text, string query, string? expected) =>
+    public void MatchesAsNSStringDoes(string text, string query, string? expected) =>
         Assert.Equal(expected is null ? [] : [expected], Find(text, query));
 
     [Fact]
@@ -125,6 +129,42 @@ public class SearchTests
             Assert.Equal(word, match.Text);
             Assert.Equal(document.Pages[0].Text.Bounds(match.Range), Assert.Single(match.Rects));
         }
+    }
+
+    /// <summary>
+    /// From PageTextSearchTests.swift, on a file that says U+FB00 to U+FB06. A
+    /// match that begins or ends in a ligature marks the whole of it.
+    /// </summary>
+    [Theory]
+    [InlineData("ficial", "official", 2)]
+    [InlineData("of", "official", 0)]
+    [InlineData("OFF", "offer", 0)]
+    [InlineData("nish", "finish", 2)]
+    [InlineData("inish", "finish", 1)]
+    [InlineData("fles", "waffles", 3)]
+    [InlineData("waf", "waffles", 0)]
+    [InlineData("ight", "flight", 2)]
+    [InlineData("light", "flight", 1)]
+    [InlineData("as", "Fast", 1)]
+    [InlineData("los", "lo\u017Ft", 0)]
+    public void PartOfAWordWithALigatureIsFound(string query, string word, int offset)
+    {
+        using var document = Fixture.Open("ligatures");
+        var text = document.Pages[0].Text;
+        var place = new TextRange(text.Find(word).Location + offset, query.Length);
+        var match = Assert.Single(document.Search(query), match => match.Range == place);
+        Assert.Equal(text.Bounds(place), Assert.Single(match.Rects));
+        for (int index = place.Location; index < place.End; index++) Assert.False(text.BoxAt(index).IsEmpty);
+    }
+
+    [Fact]
+    public void AMatchThatBeginsInALigatureMarksTheWholeOfIt()
+    {
+        using var document = Fixture.Open("ligatures");
+        var text = document.Pages[0].Text;
+        var ligature = text.BoxAt(text.Find("official").Location + 1);
+        Assert.Equal(ligature.MinX, Assert.Single(Assert.Single(document.Search("icial")).Rects).MinX);
+        Assert.Equal(ligature.MaxX, Assert.Single(document.Search("of").First().Rects).MaxX);
     }
 
     [Fact]

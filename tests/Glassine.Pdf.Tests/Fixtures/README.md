@@ -26,6 +26,8 @@ that each holds exactly what its tests need. It needs Python 3 and, for
 - `scripts.pdf`: Chinese, Japanese, Hebrew, Arabic, accents typed both ways,
   ligatures, and characters outside the basic plane, in a font made by the
   script that draws a box for each.
+- `ligatures.pdf`: words with ligatures, each of which the file says is one
+  character, U+FB00 to U+FB06.
 - `overhang.pdf`: letters drawn one at a time and scaled down, as Chromium does,
   in a font whose f is wider than its advance; a line drawn twice to look bold;
   and the same in a form.

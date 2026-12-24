@@ -42,6 +42,9 @@ public static class SamplePdf
     /// <summary>How often something is on the pages, headings aside.</summary>
     public static int Count(int pages, string wanted) => Lines(pages).Sum(page => page.Sum(line => line.Split(wanted).Length - 1));
 
+    /// <summary>Characters that lines may hold besides ASCII. The file says each is one character; its shape is the font's fi or fl.</summary>
+    private const string Ligatures = "\uFB00\uFB01\uFB02\uFB03\uFB04";
+
     /// <summary>Points from the top left of the page to the beginning of a line, in the middle of its small letters.</summary>
     public static (double X, double Y) LineStart(int line) => (72, 159.5 + 14 * line);
 
@@ -102,9 +105,11 @@ public static class SamplePdf
         }));
 
         int outline = 4 + 2 * pages; // after the pages
+        bool joined = lines.Any(page => page.Any(line => line.AsSpan().ContainsAny(Ligatures)));
+        int map = outline + (bookmarks is null ? 0 : 1 + bookmarks.Count); // last of all
         Add($"<< /Type /Catalog /Pages 2 0 R{(bookmarks is null ? "" : $" /Outlines {outline} 0 R")} >>");
         Add($"<< /Type /Pages /Count {pages} /Kids [{string.Join(' ', Enumerable.Range(0, pages).Select(page => $"{4 + 2 * page} 0 R"))}] >>");
-        Add("<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>");
+        Add($"<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman{(joined ? $" /Encoding << /Type /Encoding /Differences [1 /fi /fi /fl /fi /fl] >> /ToUnicode {map} 0 R" : "")} >>");
         for (int page = 0; page < pages; page++)
         {
             var content = new StringBuilder();
@@ -115,17 +120,26 @@ public static class SamplePdf
                 content.Append(index == 0 ? "36 742 540 28 re f" : $"{72 + (index - 1) * 80} 702 68 28 re f").Append('\n');
             }
             content.Append($"0 g BT /F 24 Tf 72 660 Td (Page {page + 1}) Tj /F 11 Tf 0 -30 Td 14 TL").Append('\n');
-            foreach (string text in lines[page]) content.Append($"({text}) Tj T*").Append('\n');
+            foreach (string text in lines[page]) content.Append($"({string.Concat(text.Select(Written))}) Tj T*").Append('\n');
             content.Append("ET");
             Add($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F 3 0 R >> >> /Contents {5 + 2 * page} 0 R{(Links(page) is { Length: > 0 } found ? $" /Annots [{found}]" : "")} >>");
             Add($"<< /Length {content.Length} >>\nstream\n{content}\nendstream");
         }
         if (bookmarks is not null) AddOutline(bookmarks);
+        if (joined)
+        {
+            string pairs = string.Join('\n', Ligatures.Select((c, at) => $"<{at + 1:X2}> <{(int)c:X4}>"));
+            string cmap = "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CMapName /Sample def\n/CMapType 2 def\n"
+                + $"1 begincodespacerange\n<00> <FF>\nendcodespacerange\n{Ligatures.Length} beginbfchar\n{pairs}\nendbfchar\nendcmap\nend\nend";
+            Add($"<< /Length {cmap.Length} >>\nstream\n{cmap}\nendstream");
+        }
         int start = file.Length;
         file.Append($"xref\n0 {offsets.Count + 1}\n0000000000 65535 f \n");
         foreach (int offset in offsets) file.Append($"{offset:0000000000} 00000 n \n");
         file.Append($"trailer\n<< /Size {offsets.Count + 1} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n");
         File.WriteAllText(path, file.ToString(), Encoding.ASCII);
+
+        static string Written(char c) => Ligatures.IndexOf(c) is >= 0 and var at ? $@"\{at + 1:000}" : c.ToString();
 
         void AddOutline(IReadOnlyList<SampleBookmark> marks)
         {

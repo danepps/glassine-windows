@@ -454,6 +454,27 @@ def scripts():
     return doc.finish()
 
 
+def ligatures():
+    """Glyphs that stand for one ligature character each, as the Mac's typesetting and many other
+    programs write them: a ToUnicode map gives U+FB00 to U+FB06. The shapes are Helvetica's fi and fl."""
+    joined = "\ufb00\ufb01\ufb02\ufb03\ufb04\ufb05\ufb06"
+    lines = [("An o\ufb03cial o\ufb00er to \ufb01nish the wa\ufb04es on the e\ufb03-", 700), ("cient \ufb02ight.", 686),
+             ("Fa\ufb06 to the pier.", 640), ("The lo\ufb05 bell.", 594)]
+    doc = Pages()
+    pdf = doc.pdf
+    doc.reserve(1)
+    pairs = "\n".join(f"<{code:02X}> <{ord(c):04X}>" for code, c in enumerate(joined, 1))
+    cmap = pdf.stream(
+        "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CMapName /Fixture def\n"
+        "/CMapType 2 def\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n"
+        f"{len(joined)} beginbfchar\n{pairs}\nendbfchar\nendcmap\nend\nend\n")
+    pdf.add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Type /Encoding"
+            f" /Differences [1 /fi /fi /fl /fi /fl /fi /fi] >> /ToUnicode {cmap} 0 R >>", doc.font)
+    codes = {c: f"\\{code:03o}" for code, c in enumerate(joined, 1)}
+    doc.page(0, "".join(f"BT /F1 12 Tf 72 {y} Td ({''.join(codes.get(c, c) for c in text)}) Tj ET\n" for text, y in lines))
+    return doc.finish()
+
+
 def overhang():
     """Text drawn as Chromium draws it: every letter a piece of its own, in a space of 1/300 inch,
     at four fifths of the size asked for. The f is that of an italic, far wider than its advance."""
@@ -531,6 +552,7 @@ def main():
     save("addresses.pdf", addresses())
     save("scan.pdf", scan())
     save("scripts.pdf", scripts())
+    save("ligatures.pdf", ligatures())
     save("overhang.pdf", overhang())
     save("signature-field.pdf", signed())
     # Cut off in the first page's text: no pages, no cross-reference table.

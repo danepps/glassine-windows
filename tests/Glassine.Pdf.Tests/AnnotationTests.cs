@@ -69,6 +69,17 @@ public class AnnotationTests
     }
 
     [Fact]
+    public void AHighlightOverLigaturesHasTheirLetters()
+    {
+        using var document = Fixture.Open("ligatures");
+        var page = document.Pages[0];
+        page.AddMarkup(Kind.Highlight, page.Text.Find("official offer to finish the waffles"), Yellow);
+        var highlight = Assert.Single(page.ReadHighlights());
+        Assert.Equal("official offer to finish the waffles", highlight.Text);
+        Assert.Contains("official offer to finish the waffles", HighlightMarkdown.Render([highlight.ToExcerpt(null)], "Notice", null));
+    }
+
+    [Fact]
     public void HighlightsAreInTextOrderNotFileOrder()
     {
         using var document = Fixture.Open("columns");

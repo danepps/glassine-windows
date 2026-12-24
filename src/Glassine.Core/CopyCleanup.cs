@@ -13,7 +13,8 @@ namespace Glassine.Core;
 /// So the lines are put back together: the ones that belong to the same
 /// paragraph are joined with a single space, a line-end hyphen is dropped when
 /// it was a syllable break and kept when it belongs to the word ("well-known"),
-/// and a real paragraph break stays a break.
+/// and a real paragraph break stays a break. A ligature that the text holds as
+/// one character comes out as its letters (<see cref="JoinedLetters"/>).
 ///
 /// Where a paragraph ends is a question the text alone cannot answer (a
 /// sentence ends mid-paragraph on nearly every page), so the decision is made
@@ -97,7 +98,7 @@ public static class CopyCleanup
         {
             // A page image is neither text nor a blank line.
             if (PageTextMap.IsGraphicOnly(rawLine)) continue;
-            string line = CollapsingSpaces(WithoutGraphics(rawLine));
+            string line = CollapsingSpaces(JoinedLetters.Apart(WithoutGraphics(rawLine)));
             if (line.Length == 0)
             {
                 pendingBreak = result.Length > 0;
@@ -144,7 +145,7 @@ public static class CopyCleanup
             // page. It is skipped rather than treated as a blank line, which
             // would break a paragraph running across the page turn.
             if (PageTextMap.IsGraphicOnly(line.Text)) continue;
-            string text = CollapsingSpaces(WithoutGraphics(line.Text));
+            string text = CollapsingSpaces(JoinedLetters.Apart(WithoutGraphics(line.Text)));
             if (text.Length == 0)
             {
                 // Not dropped so much as remembered: a blank line is a
