@@ -513,6 +513,27 @@ public class CopyCleanupTests
         Assert.Equal("see the figure", CopyCleanup.Text("see the \uFFFC figure"));
     }
 
+    // Ligatures
+
+    [Fact]
+    public void TakesLigaturesApart()
+    {
+        var lines = new ColumnLayout()
+            .Add("An o\uFB03cial o\uFB00er to \uFB01nish the wa\uFB04es on the e\uFB03-")
+            .Add("cient \uFB02ight.", width: 60).Lines;
+        Assert.Equal("An official offer to finish the waffles on the efficient flight.", CopyCleanup.Text(lines, Dictionary("efficient")));
+        Assert.Equal("official buffer", CopyCleanup.Text("o\uFB03cial\nbu\uFB00er"));
+    }
+
+    /// <summary>Only ligatures, not other compatibility characters.</summary>
+    [Fact]
+    public void LeavesOtherCharactersAlone()
+    {
+        Assert.Equal("stst", JoinedLetters.Apart("\uFB05\uFB06"));
+        const string kept = "x² ½ № Ａ œ æ ĳ e\u0301 \u017Ft \uFB07 \uFAFF \U0001F6A2";
+        Assert.Equal(kept, JoinedLetters.Apart(kept));
+    }
+
     // Where C# strings and numbers differ from Swift's
 
     /// <summary>

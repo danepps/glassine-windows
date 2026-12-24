@@ -29,6 +29,7 @@ public class TextTests
     [InlineData("scripts")]
     [InlineData("rotated")]
     [InlineData("overhang")]
+    [InlineData("ligatures")]
     public void EveryIndexHasABoxExceptLineBreaks(string name)
     {
         using var document = Fixture.Open(name);
@@ -147,6 +148,22 @@ public class TextTests
         Assert.Contains("again the following spring", copied);
         Assert.Contains("well-known objections", document.CopyText([new(0, new(0, document.Pages[0].Text.Text.Length))], word => word is "known" or "well"));
         Assert.DoesNotContain("consti-", copied);
+    }
+
+    /// <summary>
+    /// PDFium takes them apart as it reads, so the text as it is on the page
+    /// has letters too. The Mac's has the ligatures themselves there, and "st"
+    /// for the long s when it is copied.
+    /// </summary>
+    [Fact]
+    public void LigaturesAreCopiedAsLetters()
+    {
+        using var document = Fixture.Open("ligatures");
+        var text = document.Pages[0].Text;
+        Assert.Equal(["An official offer to finish the waffles on the effi-", "cient flight.", "Fast to the pier.", "The lo\u017Ft bell."],
+            text.Lines.Select(line => line.Text));
+        Assert.Equal("An official offer to finish the waffles on the efficient flight.\nFast to the pier.\nThe lo\u017Ft bell.",
+            document.CopyText([new(0, new(0, text.Text.Length))], word => word == "efficient"));
     }
 
     [Fact]

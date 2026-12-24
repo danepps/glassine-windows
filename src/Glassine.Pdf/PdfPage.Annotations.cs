@@ -277,7 +277,7 @@ public sealed partial class PdfPage
             .Select(annotation =>
             {
                 var (words, start) = text.TextUnder(annotation.Rects);
-                return new PdfHighlight(annotation, words, start);
+                return new PdfHighlight(annotation, JoinedLetters.Apart(words), start);
             })
             .OrderBy(highlight => highlight.Start ?? int.MaxValue)
             .ThenByDescending(highlight => highlight.Annotation.Bounds.MaxY)

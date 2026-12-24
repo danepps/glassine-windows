@@ -200,6 +200,25 @@ public class SmokeTests
         app.Quit();
     }
 
+    /// <summary>The file says that ff, fi, fl, ffi and ffl are one character each. Both ways of copying give letters, and part of a word is found.</summary>
+    [Fact]
+    public void LigaturesAreCopiedAndFoundAsLetters()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "smoke-ligatures.pdf");
+        SamplePdf.Write(path, [["An o\uFB03cial o\uFB00er to \uFB01nish all of the wa\uFB04es before", "the last \uFB02ight leaves."]]);
+        using var app = new AppSession(exe, path);
+        Expect(app, "PageReadout", "Page 1 of 1");
+        app.Settle();
+        app.DragPage(SamplePdf.LineStart(0), (560, SamplePdf.LineStart(1).Y));
+        Assert.Equal("An official offer to finish all of the waffles before the last flight leaves.", app.Copy());
+        Assert.Equal("An official offer to finish all of the waffles before\nthe last flight leaves.",
+            AppSession.Copied(() => app.Press(VirtualKeyShort.KEY_C, VirtualKeyShort.CONTROL, VirtualKeyShort.SHIFT)).ReplaceLineEndings("\n"));
+        app.Press(VirtualKeyShort.KEY_F, VirtualKeyShort.CONTROL);
+        app.Type("ficial");
+        Expect(app, "FindCount", "Match 1 of 1");
+        app.Quit();
+    }
+
     [Fact]
     public void FindsAndSteps()
     {
