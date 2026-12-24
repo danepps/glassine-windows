@@ -89,7 +89,20 @@ jobs:
         timeout-minutes: 10
         env:
           GLASSINE_APP: ${{ github.workspace }}\artifacts\app\aot\Glassine.exe
-        run: dotnet test tests/Glassine.App.SmokeTests -c Release --no-build --logger "console;verbosity=normal"
+        run: dotnet test tests/Glassine.App.SmokeTests -c Release --no-build --logger "console;verbosity=normal" --filter "FullyQualifiedName!~PrintTests&FullyQualifiedName!~ExportTests"
+      # These machines have no printer. This one writes what it prints to a file, without asking where.
+      - name: Smoke tests of exporting and printing
+        if: success() || failure()
+        timeout-minutes: 8
+        env:
+          GLASSINE_APP: ${{ github.workspace }}\artifacts\app\aot\Glassine.exe
+        run: |
+          $env:GLASSINE_PRINTED = "$env:RUNNER_TEMP\printed.pdf"
+          $env:GLASSINE_PICTURES = "$PWD\artifacts\shots\failures"
+          Add-PrinterPort -Name $env:GLASSINE_PRINTED
+          Add-Printer -Name 'Glassine Test' -DriverName 'Microsoft Print To PDF' -PortName $env:GLASSINE_PRINTED
+          (New-Object -ComObject WScript.Network).SetDefaultPrinter('Glassine Test')
+          dotnet test tests/Glassine.App.SmokeTests -c Release --no-build --logger "console;verbosity=normal" --filter "FullyQualifiedName~PrintTests|FullyQualifiedName~ExportTests"
       # For testers (TESTING.md): the folder just tested, without the symbols.
       - uses: actions/upload-artifact@v6
         with:

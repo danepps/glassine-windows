@@ -304,6 +304,12 @@ public sealed partial class MainWindow
                 DispatcherQueue.TryEnqueue(ReceiveFiles); // it stays open after all
                 return;
             }
+            if (Printer.IsPrinting && await Dialogs.AskAsync("Glassine is still printing.", "The pages that have not gone to the printer will not be printed if it closes now.",
+                "Close Anyway", null, "Keep Open", ContentDialogButton.Close) != ContentDialogResult.Primary)
+            {
+                DispatcherQueue.TryEnqueue(ReceiveFiles);
+                return;
+            }
         }
         finally
         {

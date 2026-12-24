@@ -3,6 +3,7 @@ using System.Text;
 using FlaUI.Core.WindowsAPI;
 using Glassine.App.Automation;
 using Glassine.Pdf;
+using PrintDialog = Glassine.App.Automation.PrintDialog;
 using Screen = Glassine.App.Automation.Screen;
 
 // measure <exe> <label> <folder>   times launches
@@ -15,6 +16,7 @@ using Screen = Glassine.App.Automation.Screen;
 // colours <exe> <folder>           those of every highlight colour on dark paper
 // tabs    <exe> <folder>           those of tabs, recent documents, settings and the password
 // about   <exe> <folder>           that of About
+// print   <exe> <folder>           those of exporting and printing
 // trial   <exe> <folder>           sees that the app opens a PDF and Markdown, and fails if it does not
 // handovers <exe> <times> <folder>  launches while another window closes or does not answer, and what became of each
 // backdrops <exe> <folder>         photographs of it over a patterned background
@@ -37,6 +39,7 @@ switch (command)
     case "tabs": Tabs(); break;
     case "colours": Colours(); break;
     case "about": About(); break;
+    case "print": Print(); break;
     case "trial": Trial(); break;
     case "backdrops": Backdrops(); break;
     case "handovers": return HandOver(int.Parse(args[2])) ? 0 : 1;
@@ -203,6 +206,7 @@ void SaveTaskbar()
 
 void Shots()
 {
+    Print();
     Try("empty", () => { using var app = new AppSession(exe); Save(app, "01-empty"); SaveTaskbar(); app.Quit(); });
     Try("pdf", () =>
     {
@@ -611,4 +615,26 @@ void Backdrops()
                 Console.WriteLine(AppSession.Errors());
                 app.Quit();
             });
+}
+
+void Print()
+{
+    foreach (var (name, document) in ((string, string)[])[("90-print-pdf", sample), ("91-print-markdown", memo)])
+        Try(name, () =>
+        {
+            using var app = new AppSession(exe, document, asStandardUser: true);
+            app.WaitForText("PageReadout", text => text.StartsWith("Page 1 of "), "page 1");
+            if (document == memo)
+            {
+                app.OpenMenu("FileMenu");
+                Save(app, "92-file-menu");
+                app.DismissMenu();
+            }
+            app.Press(VirtualKeyShort.KEY_P, VirtualKeyShort.CONTROL);
+            var dialog = new PrintDialog(app, Path.GetFileName(document));
+            Console.WriteLine($"{name}: {dialog.PageCount} pages, {dialog.WaitForPreview():F0} ms to the first");
+            using (var picture = dialog.CaptureWith(app)) picture.Save(Path.Combine(folder, name + ".png"));
+            dialog.Escape();
+            Console.WriteLine($"exit code {app.Quit()}");
+        });
 }

@@ -345,6 +345,24 @@ public sealed class HighlightEditor
         lock (gate) return (pdf.ToBytes(), Point);
     }
 
+    /// <summary>
+    /// The document as it now is, as a file: what it was opened from, byte for byte, if
+    /// nothing has been changed since. Otherwise it is written out, so not on the interface's thread.
+    /// Leave the bytes unchanged.
+    /// </summary>
+    /// <exception cref="PdfException"/>
+    public byte[] Current()
+    {
+        byte[] bytes;
+        lock (gate)
+        {
+            if (Point == default) return pdf.Source;
+            bytes = pdf.ToBytes();
+        }
+        pdf.Check(bytes);
+        return bytes;
+    }
+
     public void Saved(SavePoint point)
     {
         lock (gate) saved = point;

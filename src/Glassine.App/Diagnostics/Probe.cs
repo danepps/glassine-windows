@@ -31,6 +31,16 @@ internal static class Probe
     /// <summary>A file to list what the window has taken from other launches in, as it opens it.</summary>
     public static string? TakenPath { get; } = Read("TAKEN");
 
+    /// <summary>A file to write down how printing goes in.</summary>
+    public static string? PrintPath { get; } = Read("PRINT");
+
+    /// <summary>Adds a line to <see cref="PrintPath"/>, if there is one.</summary>
+    public static void Printing(string what)
+    {
+        if (PrintPath is null) return;
+        lock (typeof(Probe)) File.AppendAllText(PrintPath, $"{DateTime.Now:HH:mm:ss.fff} {what}\n");
+    }
+
     /// <summary>Open a window with nothing in it, to see what the framework itself costs.</summary>
     public static bool BareWindow { get; } = Read("BARE_WINDOW") == "1";
 

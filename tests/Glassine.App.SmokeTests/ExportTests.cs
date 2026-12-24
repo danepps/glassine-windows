@@ -1,0 +1,136 @@
+using System.Text;
+using FlaUI.Core.WindowsAPI;
+using Glassine.App.Automation;
+using Glassine.Pdf;
+
+namespace Glassine.App.SmokeTests;
+
+/// <summary>Exporting a PDF, of Markdown and of a PDF. What was written is read with the app's own PDF library.</summary>
+public class ExportTests
+{
+    private const string Export = "Export as PDF\u2026";
+
+    private static readonly string exe = Environment.GetEnvironmentVariable("GLASSINE_APP")
+        ?? throw new InvalidOperationException("Set GLASSINE_APP to the path of Glassine.exe.");
+
+    private readonly string folder = Directory.CreateTempSubdirectory("glassine-smoke-").FullName;
+
+    private string In(string name) => Path.Combine(folder, name);
+
+    private AppSession Open(string document, string settings = """{ "annotationAuthor": "" }""")
+    {
+        Directory.CreateDirectory(In("Kept"));
+        string kept = In(Path.Combine("Kept", "settings.json"));
+        File.WriteAllText(kept, settings);
+        var app = new AppSession(exe, document, new Dictionary<string, string> { ["SETTINGS"] = kept });
+        app.WaitForText("PageReadout", text => text.StartsWith("Page 1 of "), "page 1");
+        app.Settle();
+        return app;
+    }
+
+    /// <summary>A memo of several pages, with headings of three levels and links of both kinds.</summary>
+    private string Memo()
+    {
+        var text = new StringBuilder("# Harbour Log\n\nSee [the tides](#tides) and [a page](https://example.com/tides).\n\n");
+        foreach (string part in (string[])["Tides", "Moorings", "Lanterns"])
+        {
+            text.Append($"## {part}\n\n");
+            for (int entry = 1; entry <= 14; entry++) text.Append($"Entry {entry} on {part.ToLowerInvariant()}: the keeper walked the length of the quay with a lantern and a lead line, and wrote down what there was to see before the ferry came in again.\n\n");
+            text.Append($"### {part} in winter\n\nNothing to report.\n\n");
+        }
+        string path = In("log.md");
+        File.WriteAllText(path, text.ToString());
+        return path;
+    }
+
+    private static readonly string[] headings = ["1 Harbour Log", "2 Tides", "3 Tides in winter", "2 Moorings", "3 Moorings in winter", "2 Lanterns", "3 Lanterns in winter"];
+
+    private static IEnumerable<string> Flat(IReadOnlyList<PdfOutlineItem> items, int level = 1) =>
+        items.SelectMany(item => Flat(item.Children, level + 1).Prepend($"{level} {item.Title}"));
+
+    private static PdfDocument WaitForPdf(string path)
+    {
+        PdfDocument? pdf = null;
+        AppSession.WaitFor("the exported file", () =>
+        {
+            try { return File.Exists(path) && new FileInfo(path).Length > 0 ? pdf = PdfDocument.Open(path) : null; }
+            catch (IOException) { return null; } // held by a virus scanner
+        });
+        return pdf!;
+    }
+
+    /// <summary>In pages, whether or not they are what is on screen, with the headings as bookmarks where the headings are.</summary>
+    [Theory]
+    [InlineData("pages")]
+    [InlineData("continuous")]
+    public void MarkdownIsExportedInPagesWithItsHeadings(string layout)
+    {
+        string memo = Memo(), exported = In("exported.pdf");
+        string before = File.ReadAllText(memo);
+        using var app = Open(memo, $$"""{ "annotationAuthor": "", "markdownLayout": "{{layout}}" }""");
+        int shown = int.Parse(app.Text("PageReadout").Split(' ')[^1]);
+        app.Press(VirtualKeyShort.KEY_E, VirtualKeyShort.CONTROL, VirtualKeyShort.SHIFT);
+        Assert.Equal("log", Path.GetFileNameWithoutExtension(app.NameInPicker()));
+        app.SaveInPicker(exported);
+
+        using (var pdf = WaitForPdf(exported))
+        {
+            Assert.True(pdf.PageCount > 2, $"It has {pdf.PageCount} pages.");
+            Assert.Equal(layout == "pages" ? pdf.PageCount : 1, shown);
+            Assert.All(pdf.ReadPageSizes(), size => Assert.Equal((612, 792), (Math.Round(size.Width), Math.Round(size.Height))));
+            string text = string.Join('\n', pdf.Pages.Select(page => page.Text.Text));
+            Assert.Contains("Entry 14 on lanterns", text);
+            Assert.Equal(headings, Flat(pdf.ReadOutline()));
+            foreach (var part in pdf.ReadOutline()[0].Children)
+            {
+                int page = Assert.NotNull(part.Target.Destination).PageIndex;
+                Assert.Contains(part.Title, pdf.Pages[page].Text.Text);
+            }
+            var links = pdf.Pages[0].ReadLinks().Select(link => link.Target).ToList();
+            Assert.Contains(links, link => link.Address == "https://example.com/tides");
+            Assert.Contains(links, link => link.Destination is not null);
+            Assert.DoesNotContain(pdf.Pages.SelectMany(page => page.ReadLinks()), link => link.Target.Address?.StartsWith("glassine") == true);
+        }
+        Assert.Equal(before, File.ReadAllText(memo));
+        Assert.Equal(["exported.pdf", "log.md"], Directory.GetFiles(folder).Select(Path.GetFileName).Order()); // and nothing half written
+        Assert.Equal(shown, int.Parse(app.Text("PageReadout").Split(' ')[^1])); // what is on screen stays as it was
+        Assert.Equal(0, app.Quit());
+    }
+
+    [Fact]
+    public void APdfIsExportedAsItIsAndNeverOverItself()
+    {
+        string path = In("wharf.pdf"), exported = In("exported.pdf");
+        SamplePdf.Write(path, 3);
+        byte[] original = File.ReadAllBytes(path);
+        using var app = Open(path);
+        app.OpenMenu("FileMenu");
+        app.Pick(Export);
+        Assert.Equal("wharf copy", Path.GetFileNameWithoutExtension(app.NameInPicker()));
+        app.SaveInPicker(exported);
+        WaitForPdf(exported).Dispose();
+        Assert.Equal(original, File.ReadAllBytes(exported));
+
+        var written = File.GetLastWriteTimeUtc(path);
+        app.Press(VirtualKeyShort.KEY_E, VirtualKeyShort.CONTROL, VirtualKeyShort.SHIFT);
+        app.NameInPicker();
+        app.SaveInPicker(path);
+        app.ReplaceInPicker();
+        app.Named("\u201Cwharf.pdf\u201D is the document itself.");
+        app.Answer("OK");
+        Assert.Equal(written, File.GetLastWriteTimeUtc(path));
+        Assert.Equal(original, File.ReadAllBytes(path));
+        Assert.Equal(0, app.Quit());
+    }
+
+    [Fact]
+    public void WithoutADocumentThereIsNothingToExportOrPrint()
+    {
+        using var app = new AppSession(exe);
+        app.OpenMenu("FileMenu");
+        Assert.Contains($"({Export})", app.MenuNow());
+        Assert.Contains("(Print\u2026)", app.MenuNow());
+        app.DismissMenu();
+        Assert.Equal(0, app.Quit());
+    }
+}

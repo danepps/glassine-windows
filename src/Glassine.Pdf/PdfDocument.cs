@@ -86,6 +86,9 @@ public sealed partial class PdfDocument : IDisposable
 
     internal DocumentHandle Handle => handle;
 
+    /// <summary>The bytes of the file as it was opened. They are the document's own, not a copy: leave them unchanged.</summary>
+    public byte[] Source => handle.Bytes;
+
     /// <summary>The size in bytes of the file as it was opened.</summary>
     public long SourceLength => handle.Bytes.LongLength;
 

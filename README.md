@@ -98,6 +98,10 @@ To test and time a build, on a PC that nobody is using meanwhile:
 
     $env:GLASSINE_APP = "$PWD/artifacts/app/aot/Glassine.exe"
     dotnet test tests/Glassine.App.SmokeTests
+
+The tests that look at printed pages are left out unless `GLASSINE_PRINTED` names a
+file that the default printer prints to. The App workflow adds such a printer.
+
     dotnet run --project tests/Glassine.App.Automation -c Release -- measure $env:GLASSINE_APP aot artifacts/measured
     dotnet run --project tests/Glassine.App.Automation -c Release -- scroll $env:GLASSINE_APP aot artifacts/measured
 
@@ -120,6 +124,8 @@ timing as a failure.
 | Take it off the list | Delete | Delete |
 | Save now | Ctrl+S | ⌘S |
 | Save as | Ctrl+Shift+S | ⇧⌘S |
+| Print | Ctrl+P | ⌘P |
+| Export as PDF | Ctrl+Shift+E | ⇧⌘E |
 | Settings | Ctrl+, | ⌘, |
 | Undo | Ctrl+Z | ⌘Z |
 | Redo | Ctrl+Y, Ctrl+Shift+Z | ⇧⌘Z |
@@ -186,6 +192,29 @@ closing. The page's own menu (right button, or the menu key) has the other
 colours, notes and deleting. On dark paper a highlight is drawn in a darker tint of
 its colour, so that the light letters on it can be read; the PDF keeps the colour
 itself. The Mac app has no such tints.
+
+Export as PDF, in the File menu, writes a PDF where you choose. As on the Mac:
+
+- Markdown is exported from what is on screen, with its headings as bookmarks and
+  its links. It is always in Letter pages, also if it is read as one continuous page.
+- A PDF is exported as it is, highlights included, saved or not. If nothing was
+  changed since it was opened, the copy is the same byte for byte. A protected PDF stays
+  protected.
+
+An export never replaces the document it is made from. For a PDF the name suggested is that
+of the document with 'copy' after it; the Mac suggests the document's own name.
+
+Print opens Windows' own print dialog, with a preview. On paper are the pages
+in their own colours, whatever paper they have on screen, and highlights, but not the
+text of notes or what is selected or found. Highlights and other marks that their
+PDF says not to print are left out. As on the Mac, a page is printed at its own size, in
+the middle of the sheet, and turned if it lies the other way. What is larger
+than the sheet is cut off, unless 'Fit to paper' is chosen under Page size, which the
+Mac does not have. Glassine draws the pages at 300 dots to the inch and
+gives Windows those pictures, so no other program is handed the file. (The Mac sends
+text as text.) A PDF that does not allow printing cannot be printed. Nor can
+anything while Glassine runs as administrator, because Windows then does not show
+its dialog.
 
 When another program writes an open file, Glassine reads it again by itself:
 Markdown is typeset anew and stays at the same heading, a PDF stays at the same
