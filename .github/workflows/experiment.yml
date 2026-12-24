@@ -51,11 +51,7 @@ jobs:
           (New-Object -ComObject WScript.Network).SetDefaultPrinter('Glassine Test')
       - name: Probe
         timeout-minutes: 10
-        env:
-          GLASSINE_APP: ${{ github.workspace }}\artifacts\app\aot\Glassine.exe
-        run: |
-          $env:GLASSINE_PRINTED = "$env:RUNNER_TEMP\printed.pdf"
-          dotnet test tests/Glassine.App.SmokeTests -c Release --no-build --logger "console;verbosity=detailed" --filter "FullyQualifiedName~PrintTests"
+        run: tests/Glassine.App.Automation/bin/Release/net11.0-windows/Glassine.App.Automation.exe printprobe artifacts/app/aot/Glassine.exe artifacts/probe
       - name: Probe pictures
         if: always()
         timeout-minutes: 3

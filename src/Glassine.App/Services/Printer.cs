@@ -268,9 +268,16 @@ internal sealed class PrintJob
             var chosen = PrintRange.Pages(e.PrintTaskOptions.CustomPageRanges.Select(range => (range.FirstPageNumber, range.LastPageNumber)).ToList(), sizes.Count);
             foreach (var (count, page) in chosen.Index())
             {
-                Probe.Printing($"page {page + 1}");
-                pages.AddPage(await DrawAsync(page, paper!, PrintSheet.Finest));
-                if (count % 4 == 3) GC.Collect(); // .NET does not know how large the pictures it holds are
+                string way = Environment.GetEnvironmentVariable("GLASSINE_PRINTWAY") ?? "";
+                var sheet = await DrawAsync(page, paper!, PrintSheet.Finest);
+                pages.AddPage(sheet);
+                if (way != "") { foreach (var image in ((Canvas)sheet).Children.OfType<Image>()) image.Source = null; ((Canvas)sheet).Children.Clear(); }
+                sheet = null;
+                if (way == "slow") await Task.Delay(1000);
+                if (way == "" ? count % 4 == 3 : true) GC.Collect();
+                if (way != "") { await Task.Run(GC.WaitForPendingFinalizers); await Task.Yield(); }
+                using var self = System.Diagnostics.Process.GetCurrentProcess();
+                if (count % 5 == 4) Probe.Printing($"page {page + 1}: private {self.PrivateMemorySize64 >> 20} MB, working {self.WorkingSet64 >> 20} MB, managed {GC.GetTotalMemory(false) >> 20} MB");
             }
         }
         catch (Exception error)
@@ -285,6 +292,7 @@ internal sealed class PrintJob
             try
             {
                 pages.AddPagesComplete();
+                Probe.Printing("all added");
             }
             catch (COMException)
             {
