@@ -11,9 +11,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        copy: [1, 2, 3, 4, 5, 6]
-        arch: [arm64, x64]
-        exclude: [{ arch: x64, copy: 4 }, { arch: x64, copy: 5 }, { arch: x64, copy: 6 }]
+        copy: [1, 2, 3, 4, 5, 6, 7, 8]
+        arch: [arm64]
     runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-latest' }}
     timeout-minutes: 40
     env:
@@ -40,7 +39,7 @@ jobs:
         run: ./tools/Clear-RunnerDesktop.ps1
       - run: ./tools/Publish-App.ps1 -Variants aot -Runtime win-${{ matrix.arch }} -Destination artifacts/app
       - name: Probe
-        timeout-minutes: 15
+        timeout-minutes: 20
         env:
           GLASSINE_APP: ${{ github.workspace }}\artifacts\app\aot\Glassine.exe
         run: |
@@ -50,11 +49,8 @@ jobs:
           Add-PrinterPort -Name $env:GLASSINE_PRINTED
           Add-Printer -Name 'Glassine Test' -DriverName 'Microsoft Print To PDF' -PortName $env:GLASSINE_PRINTED
           (New-Object -ComObject WScript.Network).SetDefaultPrinter('Glassine Test')
-          foreach ($i in 1..12) {
-            "== time $i"
-            dotnet test tests/Glassine.App.SmokeTests -c Release --no-build --logger "console;verbosity=normal" --filter "FullyQualifiedName~TheDialogShowsThePages"
-            Get-Process PrintDialog, RuntimeBroker, ApplicationFrameHost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-          }
+          dotnet test tests/Glassine.App.SmokeTests -c Release --no-build --logger "console;verbosity=normal" --filter "FullyQualifiedName!~PrintTests&FullyQualifiedName!~ExportTests"
+          dotnet test tests/Glassine.App.SmokeTests -c Release --no-build --logger "console;verbosity=normal" --filter "FullyQualifiedName~PrintTests|FullyQualifiedName~ExportTests"
           exit 0
       - uses: actions/upload-artifact@v6
         if: always()
