@@ -54,7 +54,6 @@ jobs:
         timeout-minutes: 5
         run: |
           Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System | Format-List EnableLUA, FilterAdministratorToken, ConsentPromptBehaviorAdmin
-          whoami /groups | Select-String 'Mandatory|S-1-5-32-544'
           tests/Glassine.App.Automation/bin/Release/net11.0-windows/Glassine.App.Automation.exe printprobe artifacts/app/aot/Glassine.exe artifacts/probe
       - name: Probe without administrator rights
         if: always()
@@ -67,15 +66,15 @@ jobs:
           whoami /groups > "$here\artifacts\probe\limited\groups.txt"
           "$here\tests\Glassine.App.Automation\bin\Release\net11.0-windows\Glassine.App.Automation.exe" printprobe "$here\artifacts\app\aot\Glassine.exe" "$here\artifacts\probe\limited" > "$here\artifacts\probe\limited\log.txt" 2>&1
           "@
-          $action = New-ScheduledTaskAction -Execute cmd.exe -Argument "/c `"$here\artifacts\limited.cmd`""
-          $who = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
-          Register-ScheduledTask -TaskName Probe -Action $action -Principal $who | Out-Null
-          Start-ScheduledTask Probe
-          Start-Sleep 5
-          for ($i = 0; $i -lt 60 -and (Get-ScheduledTask Probe).State -eq 'Running'; $i++) { Start-Sleep 4 }
-          Get-ScheduledTaskInfo Probe | Format-List LastTaskResult
-          Select-String 'Mandatory|S-1-5-32-544' artifacts/probe/limited/groups.txt | ForEach-Object Line
+          Add-Content artifacts/limited.cmd "echo done > `"$here\artifacts\probe\limited\done.txt`""
+          runas /trustlevel:0x20000 "cmd.exe /c $here\artifacts\limited.cmd"
+          for ($i = 0; $i -lt 60 -and -not (Test-Path artifacts/probe/limited/done.txt); $i++) { Start-Sleep 4 }
+          Select-String 'Mandatory Label|S-1-5-32-544' artifacts/probe/limited/groups.txt | ForEach-Object Line
           Get-Content artifacts/probe/limited/log.txt
+      - name: Notepad's print dialog, to compare
+        if: always()
+        timeout-minutes: 2
+        run: tests/Glassine.App.Automation/bin/Release/net11.0-windows/Glassine.App.Automation.exe notepad artifacts/app/aot/Glassine.exe artifacts/probe/notepad
       - name: What Windows says of it
         if: always()
         run: |

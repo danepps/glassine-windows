@@ -27,6 +27,12 @@ internal sealed class Printer(Window window)
 
     private bool busy;
 
+    /// <summary>Kept with its handler for as long as the window: the dialog goes on asking after it is said to be shown.</summary>
+    private PrintManager? manager;
+
+    /// <summary>What the dialog is to be told of when it asks.</summary>
+    private PrintJob? next;
+
     /// <summary>Asks about the printer, and prints. Does nothing while it is asking already.</summary>
     /// <param name="open">Gives a copy of the document for this alone. It is closed here.</param>
     /// <returns>Why it could not be printed; null when all went well, or the reader thought better of it.</returns>
@@ -40,9 +46,12 @@ internal sealed class Printer(Window window)
             if (!PrintManager.IsSupported()) return NotStarted;
             var pdf = await open();
             nint handle = WinRT.Interop.WindowNative.GetWindowHandle(window);
-            var manager = PrintManagerInterop.GetForWindow(handle);
-            var job = new PrintJob(pdf, name, window.DispatcherQueue);
-            manager.PrintTaskRequested += job.Begin;
+            if (manager is null)
+            {
+                manager = PrintManagerInterop.GetForWindow(handle);
+                manager.PrintTaskRequested += (_, e) => Interlocked.Exchange(ref next, null)?.Begin(e.Request);
+            }
+            var job = next = new PrintJob(pdf, name, window.DispatcherQueue);
             Probe.Printing("showing");
             try
             {
@@ -55,10 +64,6 @@ internal sealed class Printer(Window window)
                 Probe.Printing($"not shown: {error.GetType().Name} 0x{error.HResult:X8}");
                 job.Abandon();
                 throw;
-            }
-            finally
-            {
-                manager.PrintTaskRequested -= job.Begin;
             }
             busy = false; // the rest is the printer's business, and another document can be next
             return await job.Ended == PrintTaskCompletion.Failed ? Broken : null;
@@ -126,21 +131,22 @@ internal sealed class PrintJob
     }
 
     /// <summary>Windows asks what there is to print. On a thread of its own.</summary>
-    public void Begin(PrintManager sender, PrintTaskRequestedEventArgs e)
+    public void Begin(PrintTaskRequest asked)
     {
         Probe.Printing("task requested");
         PrintTask? task = null;
-        task = e.Request.CreatePrintTask(name, request =>
+        task = asked.CreatePrintTask(name, request =>
         {
             Probe.Printing("source requested");
             Offer(task!.Options);
-            task.Completed += (_, end) =>
-            {
-                Probe.Printing($"completed: {end.Completion}");
-                queue.TryEnqueue(() => ended.TrySetResult(failed ? PrintTaskCompletion.Failed : end.Completion));
-            };
             request.SetSource(source);
         });
+        // Before it asks for the pages, or a dialog closed at once would never be heard of again.
+        task.Completed += (_, end) =>
+        {
+            Probe.Printing($"completed: {end.Completion}");
+            queue.TryEnqueue(() => ended.TrySetResult(failed ? PrintTaskCompletion.Failed : end.Completion));
+        };
     }
 
     /// <summary>Says what the dialog is to ask. It leaves out what the printer cannot do.</summary>

@@ -38,6 +38,7 @@ switch (command)
     case "colours": Colours(); break;
     case "about": About(); break;
     case "printprobe": PrintProbe(); break;
+    case "notepad": NotepadProbe(); break;
     case "trial": Trial(); break;
     case "backdrops": Backdrops(); break;
     case "handovers": return HandOver(int.Parse(args[2])) ? 0 : 1;
@@ -653,4 +654,20 @@ void PrintProbe()
         Line(e, depth);
         foreach (var child in e.FindAllChildren()) Dump(child, depth + 1);
     }
+}
+
+void NotepadProbe()
+{
+    string text = Path.Combine(folder, "tides.txt");
+    File.WriteAllText(text, "High water at six.");
+    System.Diagnostics.Process.Start("notepad.exe", text);
+    Thread.Sleep(8000);
+    Console.WriteLine($"in front: {Screen.InFront()}");
+    FlaUI.Core.Input.Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_P);
+    Thread.Sleep(8000);
+    Console.WriteLine($"in front: {Screen.InFront()}");
+    using (var all = Screen.Capture(System.Windows.Forms.Screen.PrimaryScreen!.Bounds)) all.Save(Path.Combine(folder, "notepad-print.png"));
+    using var automation = new FlaUI.UIA3.UIA3Automation();
+    foreach (var window in automation.GetDesktop().FindAllChildren())
+        Console.WriteLine($"== {window.Properties.Name.ValueOrDefault} | {window.Properties.ClassName.ValueOrDefault} | {window.Properties.ProcessId.ValueOrDefault}");
 }
