@@ -93,7 +93,8 @@ internal sealed class HighlightMap : IDisposable
     private const int Size = TilePlan.TileSize;
 
     /// <param name="Last">The last highlight laid on.</param>
-    private sealed record Layers(PdfColor Color, int Last, DarkHighlight? Mark);
+    /// <param name="IsAround">It is beside a highlight, where only a rounded end may reach; the letters there are other lines'.</param>
+    private sealed record Layers(PdfColor Color, int Last, DarkHighlight? Mark, bool IsAround);
 
     private readonly record struct Area(int Left, int Top, int Right, int Bottom)
     {
@@ -102,8 +103,8 @@ internal sealed class HighlightMap : IDisposable
 
     private readonly DarkPixels dark;
     private readonly ushort[] map = ArrayPool<ushort>.Shared.Rent(Size * Size);
-    private readonly List<Layers> layers = [new(new(255, 255, 255), -1, null)]; // the first is none
-    private readonly Dictionary<(int Under, int Highlight), ushort> known = [];
+    private readonly List<Layers> layers = [new(new(255, 255, 255), -1, null, false)]; // the first is none
+    private readonly Dictionary<(int Under, int Highlight, bool IsAround), ushort> known = [];
 
     private HighlightMap(DarkPixels dark)
     {
@@ -114,6 +115,9 @@ internal sealed class HighlightMap : IDisposable
     public int this[int pixel] => map[pixel];
 
     public DarkHighlight? Of(int index) => layers[index].Mark;
+
+    /// <summary>The letters here go into a tile's <see cref="TileLetters"/>.</summary>
+    public bool TakesLetters(int index) => !layers[index].IsAround;
 
     /// <param name="left">Of the tile, in pixels from the left of the page; and <paramref name="top"/> from its top.</param>
     /// <returns>Null when no highlight reaches the tile.</returns>
@@ -154,18 +158,18 @@ internal sealed class HighlightMap : IDisposable
     {
         for (int y = area.Top; y < area.Bottom; y++)
             foreach (ref ushort at in map.AsSpan(y * Size + area.Left, area.Right - area.Left))
-                if (at == 0 || !onlyBare && layers[at].Last != highlight) at = Over(at, highlight, color);
+                if (at == 0 || !onlyBare && layers[at].Last != highlight) at = Over(at, highlight, color, onlyBare);
     }
 
     /// <summary>One highlight over others: multiplied, as they are drawn. The lines of one highlight are not laid on each other.</summary>
-    private ushort Over(ushort under, int highlight, PdfColor color)
+    private ushort Over(ushort under, int highlight, PdfColor color, bool isAround)
     {
-        if (known.TryGetValue((under, highlight), out ushort index)) return index;
+        if (known.TryGetValue((under, highlight, isAround), out ushort index)) return index;
         var below = layers[under].Color;
         var both = new PdfColor((byte)(below.R * color.R / 255), (byte)(below.G * color.G / 255), (byte)(below.B * color.B / 255));
         index = (ushort)layers.Count;
-        layers.Add(new(both, highlight, dark.Highlight(both)));
-        return known[(under, highlight)] = index;
+        layers.Add(new(both, highlight, dark.Highlight(both), isAround));
+        return known[(under, highlight, isAround)] = index;
     }
 
     public void Dispose() => ArrayPool<ushort>.Shared.Return(map);

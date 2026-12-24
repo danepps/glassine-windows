@@ -181,8 +181,8 @@ public class DarkHighlightTests
                     Assert.Equal(one >> 24, ground >> 24);
                     if (letter == 0) continue;
                     double x = at / 4 % TilePlan.TileSize / scale, y = at / 4 / TilePlan.TileSize / scale;
-                    double bulge = area.Height / 3 + 2 / scale;
-                    Assert.True(x > area.MinX - bulge && x < area.MaxX + bulge && y > area.MinY - bulge && y < area.MaxY + bulge, $"a letter at {x:0}, {y:0}");
+                    double pixel = 1 / scale; // letters of the lines above and below are not taken, even in part
+                    Assert.True(x > area.MinX - pixel && x < area.MaxX + pixel && y > area.MinY - pixel && y < area.MaxY + pixel, $"a letter at {x:0.0}, {y:0.0}");
                     if ((one & 0xFF_FFFF) != ink) continue;
                     letters++;
                     uint marked = Laid(letter, Under(ground & 0xFF_FFFF, mark)), wanted = Under(tint, mark);

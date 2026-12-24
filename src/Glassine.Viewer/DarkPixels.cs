@@ -107,7 +107,7 @@ public sealed class DarkPixels
                 else
                 {
                     uint shown = Apply(pixel & 0xFF_FFFF, highlight, out bool isLetter);
-                    if (isLetter && !above.IsEmpty) (lastLetter, shown) = (TileLetters.Over(highlight.Ground, shown, ink), highlight.Ground);
+                    if (isLetter && !above.IsEmpty && marks.TakesLetters(mark)) (lastLetter, shown) = (TileLetters.Over(highlight.Ground, shown, ink), highlight.Ground);
                     lastResult = shown | pixel & 0xFF00_0000;
                 }
             }

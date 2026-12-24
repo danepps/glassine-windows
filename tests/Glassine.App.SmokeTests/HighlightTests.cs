@@ -249,10 +249,12 @@ public class HighlightTests
 
         void Look(string state, uint ground)
         {
-            Assert.True(Marked(app, 4, ground) > 0.3, $"The word is not on {ground:X6} when {state}.");
+            // With the list of matches open the page is small, and more than half of this is letters and their edges.
+            double share = Marked(app, 4, ground);
+            Assert.True(share > 0.2, $"Only {share:P1} of the word is {ground:X6} when {state}.");
             using var picture = app.Capture();
-            double letters = Screen.Share(picture, app.InPicture(SamplePdf.LineStart(4).X + 1, SamplePdf.LineStart(4).Y - 4, 16, 8), ink, 16);
-            Assert.True(letters > 0.02, $"Only {letters:P1} is as light as letters are when {state}.");
+            double letters = Screen.Share(picture, app.InPicture(SamplePdf.LineStart(4).X + 1, SamplePdf.LineStart(4).Y - 4, 12, 8), ink, 16);
+            Assert.True(letters > 0.1, $"Only {letters:P1} is as light as letters are when {state}.");
         }
     }
 
