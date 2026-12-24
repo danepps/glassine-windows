@@ -35,11 +35,22 @@ public class DarkHighlightTests
         static double F(double t) => t > 0.008856 ? Math.Cbrt(t) : 7.787 * t + 16 / 116.0;
     }
 
-    private static uint Under(uint color, Veil veil)
-    {
-        return Mix(16, veil.Red) | Mix(8, veil.Green) | Mix(0, veil.Blue);
-        uint Mix(int shift, byte over) => (uint)Math.Round(((color >> shift & 255) * (255 - veil.Alpha) + over * veil.Alpha) / 255.0) << shift;
-    }
+    private static uint Under(uint color, params IEnumerable<Veil> veils) => veils.Aggregate(color, (under, veil) => veil.Over(under));
+
+    /// <summary>In every order. Which of two marks is uppermost depends on which was there first.</summary>
+    private static IEnumerable<Veil[]> Orders(Veil[] veils) => veils.Length < 2 ? [veils]
+        : veils.Index().SelectMany(first => Orders([.. veils[..first.Index], .. veils[(first.Index + 1)..]]).Select(rest => (Veil[])[first.Item, .. rest]));
+
+    /// <summary>What a highlight can be marked with; all of it goes under the letters. The current match is one that is also ringed.</summary>
+    private static (string Name, Veil[] Ground, Veil[] Marks)[] States(MarkColors marks) =>
+    [
+        ("plain", [], []),
+        ("selected", [], [marks.Selection]),
+        ("found", [marks.MatchOnHighlight], [marks.Match]),
+        ("current", [marks.MatchOnHighlight], [marks.Match, marks.Ring]),
+        ("found and selected", [marks.MatchOnHighlight], [marks.Match, marks.Selection]),
+        ("current and selected", [marks.MatchOnHighlight], [marks.Match, marks.Ring, marks.Selection]),
+    ];
 
     private static uint Ink(DarkPaper paper) => new DarkPixels(paper).Apply(0);
 
@@ -86,6 +97,124 @@ public class DarkHighlightTests
                     uint tint = DarkHighlight.On(new((byte)r, (byte)g, (byte)b), paper);
                     Assert.True(Contrast(Ink(paper), tint) >= 4.5, $"{r}, {g}, {b}: {tint:X6}");
                 }
+    }
+
+    /// <summary>4.5 to 1 again, however a highlight is marked; by itself it keeps its 5, less the rounding.</summary>
+    [Theory, MemberData(nameof(Papers))]
+    public void LettersCanBeReadOnEveryHighlightHoweverItIsMarked(DarkPaper paper)
+    {
+        foreach (var color in HighlightColor.All)
+            foreach (var (name, ground, marks) in States(MarkColors.On(paper)))
+                foreach (var order in Orders(marks))
+                {
+                    uint under = Under(DarkHighlight.On(color.Color, paper), [.. ground, .. order]);
+                    Assert.True(Contrast(Ink(paper), under) >= (marks.Length == 0 ? 4.9 : 4.5), $"{color.Title}, {name}, {under:X6}: {Contrast(Ink(paper), under):0.00}");
+                }
+    }
+
+    /// <summary>Here the marks lie over the letters, too.</summary>
+    [Theory, MemberData(nameof(Papers))]
+    public void LettersCanBeReadOnBarePaperSelectedOrFoundOrCurrent(DarkPaper paper)
+    {
+        uint blank = ViewerDocument.PaperColor(paper);
+        var marks = MarkColors.On(paper);
+        foreach (var veils in (Veil[][])[[marks.Selection], [marks.Match], [marks.Match, marks.Ring], [marks.Ring, marks.Match]])
+        {
+            double contrast = Contrast(Under(Ink(paper), veils), Under(blank, veils));
+            Assert.True(contrast >= 4.5, $"{string.Join(", ", veils)}: {contrast:0.00}");
+        }
+    }
+
+    [Theory, MemberData(nameof(Papers))]
+    public void WhatIsMarkedOnAHighlightIsToldFromTheRestOfIt(DarkPaper paper)
+    {
+        var marks = MarkColors.On(paper);
+        uint[] tints = [.. HighlightColor.All.Select(color => DarkHighlight.On(color.Color, paper))];
+        foreach (uint tint in tints)
+        {
+            uint selected = Under(tint, marks.Selection), found = Under(tint, marks.MatchOnHighlight, marks.Match);
+            Assert.True(Apart(tint, selected) > 25, $"{tint:X6} selected, {selected:X6}: {Apart(tint, selected):0}");
+            Assert.True(Apart(selected, found) > 30, $"{selected:X6} selected and {found:X6} found: {Apart(selected, found):0}");
+            // Green is the closest. A match can also lie next to a highlight of another colour.
+            foreach (uint other in tints) Assert.True(Apart(other, found) > 17, $"{other:X6} and {tint:X6} found, {found:X6}: {Apart(other, found):0}");
+            foreach (var order in Orders([marks.Match, marks.Selection]))
+            {
+                uint both = Under(tint, [marks.MatchOnHighlight, .. order]);
+                Assert.True(Apart(both, selected) > 10 && Apart(both, found) > 20, $"{both:X6}, found and selected: {Apart(both, selected):0}, {Apart(both, found):0}");
+            }
+        }
+    }
+
+    /// <summary>The Mac's colours, as they were before dark paper had its own.</summary>
+    [Fact]
+    public void OnWhitePaperTheMarksAreTheMacs() =>
+        Assert.Equal(new(new(76, 0, 121, 255), new(89, 52, 199, 89), new(31, 255, 166, 20), default), MarkColors.On(null));
+
+    /// <summary>With nothing between them, a tile and its letters come to the tile in one piece. With a mark there, only the ground takes its colour.</summary>
+    [Theory, MemberData(nameof(Papers))]
+    public void TheLettersOnHighlightsLieOverTheMarks(DarkPaper paper)
+    {
+        using var copy = new Copy();
+        foreach (var color in HighlightColor.All)
+        {
+            var made = Assert.Single(copy.Edits.Add(copy.Selection("harbour board"), color.Color, AnnotationAuthor.NoName));
+            foreach (double scale in (double[])[1, 1.37, 3])
+            {
+                var key = new TileKey(0, 0, 0, new(scale, paper));
+                byte[] whole = new byte[TilePlan.TileBytes], below = new byte[TilePlan.TileBytes], above = new byte[TilePlan.TileBytes];
+                Array.Fill(above, (byte)7); // what was in a buffer before
+                Assert.False(copy.Document.Draw(key, whole));
+                Assert.True(copy.Document.Draw(key, below, above));
+                var area = copy.Document.Pdf.Pages[0].Geometry.ToDisplay(made.Rects[0]);
+                uint tint = DarkHighlight.On(color.Color, paper), ink = Ink(paper);
+                var mark = MarkColors.On(paper).Selection;
+                int letters = 0;
+                for (int at = 0; at < whole.Length; at += 4)
+                {
+                    uint one = BitConverter.ToUInt32(whole, at), ground = BitConverter.ToUInt32(below, at), letter = BitConverter.ToUInt32(above, at);
+                    uint both = Laid(letter, ground);
+                    for (int shift = 0; shift < 24; shift += 8)
+                    {
+                        Assert.InRange((int)(both >> shift & 255) - (int)(one >> shift & 255), -1, 1);
+                        Assert.True((letter >> shift & 255) <= letter >> 24, $"{letter:X8} is not a premultiplied colour");
+                    }
+                    Assert.Equal(one >> 24, ground >> 24);
+                    if (letter == 0) continue;
+                    double x = at / 4 % TilePlan.TileSize / scale, y = at / 4 / TilePlan.TileSize / scale;
+                    double bulge = area.Height / 3 + 2 / scale;
+                    Assert.True(x > area.MinX - bulge && x < area.MaxX + bulge && y > area.MinY - bulge && y < area.MaxY + bulge, $"a letter at {x:0}, {y:0}");
+                    if ((one & 0xFF_FFFF) != ink) continue;
+                    letters++;
+                    uint marked = Laid(letter, Under(ground & 0xFF_FFFF, mark)), wanted = Under(tint, mark);
+                    Assert.True(Apart(ink, marked) < 2, $"{marked:X6}, not {ink:X6}");
+                    Assert.True(Apart(ground & 0xFF_FFFF, tint) < 2 && Contrast(marked, wanted) >= 4.5);
+                }
+                if (scale == 3) Assert.True(letters > 50, $"{letters} pixels of ink"); // smaller ones have none that is only ink
+            }
+            copy.Edits.Undo();
+        }
+
+        static uint Laid(uint letter, uint ground)
+        {
+            return Channel(16) | Channel(8) | Channel(0);
+            uint Channel(int shift) => (uint)Math.Min(255, (letter >> shift & 255) + Math.Round((ground >> shift & 255) * (255 - (letter >> 24)) / 255.0)) << shift;
+        }
+    }
+
+    /// <summary>Where nothing is tinted, tiles are in one piece, as they were.</summary>
+    [Fact]
+    public void OtherTilesAreInOnePiece()
+    {
+        using var copy = new Copy();
+        byte[] tile = new byte[TilePlan.TileBytes], letters = new byte[TilePlan.TileBytes];
+        Assert.False(copy.Document.Draw(new(0, 0, 0, new(1, DarkPaper.Gray)), tile, letters));
+        copy.Mark("harbour board");
+        Assert.False(copy.Document.Draw(new(0, 0, 0, new(1, null)), tile, letters));
+        Assert.All(letters, level => Assert.Equal(0, level));
+        Assert.Single(copy.Document.TintedOn(0));
+        copy.Edits.Undo();
+        copy.Edits.Add(copy.Selection("harbour board"), new(200, 200, 200), AnnotationAuthor.NoName);
+        Assert.Empty(copy.Document.TintedOn(0));
     }
 
     /// <summary>The page as it is drawn: the tint around the letters, the letters as light as elsewhere, and nothing changed beside them.</summary>

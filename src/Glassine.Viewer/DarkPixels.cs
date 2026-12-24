@@ -69,35 +69,50 @@ public sealed class DarkPixels
         var hue = new Vector3(r, g, b) - new Vector3(light);
         if (light == 0 || hue.LengthSquared() < 1e-4f) return null;
         var turned = new Vector3(lift) + span * (new Vector3(1 - 2 * light) + new Vector3(r, g, b));
-        return new(light, hue / hue.LengthSquared(), DarkHighlight.Tint(color, paper) - turned);
+        var tint = DarkHighlight.Tint(color, paper);
+        return new(light, hue / hue.LengthSquared(), tint - turned, Shown(tint.X) << 16 | Shown(tint.Y) << 8 | Shown(tint.Z));
     }
 
-    private uint Apply(uint color, DarkHighlight mark)
+    /// <param name="isLetter">It is darker on white paper than the highlight is, and so has something of a letter in it.</param>
+    private uint Apply(uint color, DarkHighlight mark, out bool isLetter)
     {
         float r = linear[color >> 16 & 0xFF], g = linear[color >> 8 & 0xFF], b = linear[color & 0xFF];
         float light = RedWeight * r + GreenWeight * g + BlueWeight * b;
+        isLetter = light < mark.Light;
         var seen = new Vector3(r, g, b);
         var tinted = new Vector3(lift) + span * (new Vector3(1 - 2 * light) + seen) + mark.Share(seen, light) * mark.Change;
         return Shown(tinted.X) << 16 | Shown(tinted.Y) << 8 | Shown(tinted.Z);
     }
 
     /// <summary>As <see cref="Apply(Span{byte})"/>, with highlights in their tints.</summary>
-    internal void Apply(Span<byte> pixels, HighlightMap marks)
+    /// <param name="letters">
+    /// Takes the letters on highlights, which are then not in <paramref name="pixels"/>. As large, and clear
+    /// to begin with; or empty, for all to be in one. See <see cref="TileLetters"/>.
+    /// </param>
+    internal void Apply(Span<byte> pixels, HighlightMap marks, Span<byte> letters = default)
     {
-        uint last = 0, lastResult = 0;
+        uint last = 0, lastResult = 0, lastLetter = 0, ink = grays[0] & 255;
         int lastMark = 0;
         var all = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(pixels);
+        var above = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(letters);
         for (int at = 0; at < all.Length; at++)
         {
             uint pixel = all[at];
             int mark = marks[at];
             if (pixel != last || mark != lastMark)
             {
-                (last, lastMark) = (pixel, mark);
-                lastResult = pixel < 0x0100_0000 ? pixel
-                    : (marks.Of(mark) is { } highlight ? Apply(pixel & 0xFF_FFFF, highlight) : Apply(pixel & 0xFF_FFFF)) | pixel & 0xFF00_0000;
+                (last, lastMark, lastLetter) = (pixel, mark, 0);
+                if (pixel < 0x0100_0000) lastResult = pixel;
+                else if (marks.Of(mark) is not { } highlight) lastResult = Apply(pixel & 0xFF_FFFF) | pixel & 0xFF00_0000;
+                else
+                {
+                    uint shown = Apply(pixel & 0xFF_FFFF, highlight, out bool isLetter);
+                    if (isLetter && !above.IsEmpty) (lastLetter, shown) = (TileLetters.Over(highlight.Ground, shown, ink), highlight.Ground);
+                    lastResult = shown | pixel & 0xFF00_0000;
+                }
             }
             all[at] = lastResult;
+            if (lastLetter != 0) above[at] = lastLetter;
         }
     }
 

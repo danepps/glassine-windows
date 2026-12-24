@@ -224,6 +224,38 @@ public class HighlightTests
         app.Quit();
     }
 
+    /// <summary>On dark paper the marks go under the letters of a highlight, which stay as light as they are elsewhere.</summary>
+    [Fact]
+    public void OnDarkPaperTheLettersOfAHighlightAreOverTheMarks()
+    {
+        const uint tint = 0x735E00, selected = 0x465C64, found = 0x0A5C2C, ink = 0xE6E6E6; // yellow, on gray paper
+        Settle("");
+        using var app = Open();
+        app.Choose("ViewMenu", "Gray Paper");
+        Highlight(app, 4);
+        Look("highlighted", tint);
+
+        var (x, y) = SamplePdf.LineStart(4);
+        app.ClickPage(x + 8, y, times: 2);
+        Look("selected", selected);
+        app.ClickPage(20, y); // in the margin
+        Look("no longer selected", tint);
+
+        app.Press(VirtualKeyShort.KEY_F, VirtualKeyShort.CONTROL);
+        app.Fill("FindField", Word(4));
+        app.WaitForText("FindCount", text => text.StartsWith("Match 1 of "), "the first match");
+        Look("found", found);
+        app.Quit();
+
+        void Look(string state, uint ground)
+        {
+            Assert.True(Marked(app, 4, ground) > 0.3, $"The word is not on {ground:X6} when {state}.");
+            using var picture = app.Capture();
+            double letters = Screen.Share(picture, app.InPicture(SamplePdf.LineStart(4).X + 1, SamplePdf.LineStart(4).Y - 4, 16, 8), ink, 16);
+            Assert.True(letters > 0.02, $"Only {letters:P1} is as light as letters are when {state}.");
+        }
+    }
+
     [Fact]
     public void RemovesAuthorNames()
     {

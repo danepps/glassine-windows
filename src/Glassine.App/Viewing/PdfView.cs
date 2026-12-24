@@ -64,8 +64,12 @@ internal sealed partial class PdfView : UserControl
     private long drawingTicks;
     private int tilesDrawn;
 
+    /// <param name="Letters">Those on highlights, when they are not in the bitmap: see <see cref="TileLetters"/>.</param>
     /// <param name="Revision">Of the page, when it was drawn.</param>
-    private sealed record DrawnTile(WriteableBitmap Bitmap, int Revision);
+    private sealed record DrawnTile(WriteableBitmap Bitmap, WriteableBitmap? Letters, int Revision)
+    {
+        public IEnumerable<WriteableBitmap> Bitmaps => Letters is null ? [Bitmap] : [Bitmap, Letters];
+    }
 
     public PdfView()
     {
@@ -74,10 +78,13 @@ internal sealed partial class PdfView : UserControl
         sheet.Children.Add(surface.Element);
         surface.Element.HorizontalAlignment = HorizontalAlignment.Left;
         surface.Element.VerticalAlignment = VerticalAlignment.Top;
-        surface.Element.Opacity = Probe.DocumentOpacity;
-        sheet.Children.Add(marks.Element);
-        marks.Element.HorizontalAlignment = HorizontalAlignment.Left;
-        marks.Element.VerticalAlignment = VerticalAlignment.Top;
+        surface.Element.Opacity = surface.Letters.Opacity = Probe.DocumentOpacity;
+        foreach (var above in (FrameworkElement[])[marks.Element, surface.Letters])
+        {
+            sheet.Children.Add(above);
+            above.HorizontalAlignment = HorizontalAlignment.Left;
+            above.VerticalAlignment = VerticalAlignment.Top;
+        }
         scroller.Content = sheet;
         scroller.Background = gutter;
         AutomationProperties.SetAccessibilityView(cover, AccessibilityView.Raw);
@@ -159,10 +166,11 @@ internal sealed partial class PdfView : UserControl
         document = shown;
         revisions = new(shown.PageSizes.Count);
         int revision = 0; // of the page being drawn; both of these run on the queue's thread
+        bool lettered = false; // the letters on its highlights are by themselves
         queue = new((key, pixels) =>
         {
             revision = revisions.Of(key.Page);
-            DrawTile(key, pixels);
+            lettered = DrawTile(key, pixels);
         }, (key, pixels, _) =>
         {
             var from = queue!;
@@ -174,8 +182,8 @@ internal sealed partial class PdfView : UserControl
                 });
                 return;
             }
-            int drawn = revision;
-            if (!DispatcherQueue.TryEnqueue(() => Accept(from, key, pixels, drawn))) from.Return(key, pixels);
+            var (drawn, apart) = (revision, lettered);
+            if (!DispatcherQueue.TryEnqueue(() => Accept(from, key, pixels, apart, drawn))) from.Return(key, pixels);
         });
         start = at?.Page < shown.PageSizes.Count ? at : null;
         fitsWidth = start?.Zoom is null;
@@ -209,9 +217,9 @@ internal sealed partial class PdfView : UserControl
         plan = TilePlan.Empty;
         onScreen = [];
         SetSelectable(null);
-        surface.Show(plan, _ => null, Density, default);
-        foreach (var tile in cache.Clear())
-            if (!covering.Contains(tile.Bitmap)) spare.Push(tile.Bitmap);
+        surface.Show(plan, _ => null, _ => null, Density, default);
+        foreach (var bitmap in cache.Clear().SelectMany(tile => tile.Bitmaps))
+            if (!covering.Contains(bitmap)) spare.Push(bitmap);
     }
 
     /// <summary>Lays over the view what is in it, as it is.</summary>
@@ -224,9 +232,11 @@ internal sealed partial class PdfView : UserControl
         foreach (var page in plan.Pages) Put(new Border { Background = new SolidColorBrush(ToColor(ViewerDocument.PaperColor(Paper))) }, page.Bounds);
         foreach (var tile in plan.StandIns.Concat(plan.Tiles))
         {
-            if (cache.Get(tile.Key) is not { Bitmap: var bitmap }) continue;
-            covering.Add(bitmap);
-            Put(new Image { Stretch = Stretch.Fill, Source = bitmap }, tile.Bounds);
+            foreach (var bitmap in cache.Get(tile.Key)?.Bitmaps ?? [])
+            {
+                covering.Add(bitmap);
+                Put(new Image { Stretch = Stretch.Fill, Source = bitmap }, tile.Bounds);
+            }
         }
         cover.Visibility = Visibility.Visible;
 
@@ -409,7 +419,7 @@ internal sealed partial class PdfView : UserControl
         var window = Window;
         plan = TilePlan.Make(layout, window, window.Height / 2, Paper, lastWhole, cache.Contains);
         onScreen = [.. plan.Tiles.Concat(plan.StandIns).Select(tile => tile.Key)];
-        surface.Show(plan, key => cache.Get(key)?.Bitmap, Density, ToColor(ViewerDocument.PaperColor(Paper)));
+        surface.Show(plan, key => cache.Get(key)?.Bitmap, key => cache.Get(key)?.Letters, Density, ToColor(ViewerDocument.PaperColor(Paper)));
         queue.Want(revisions.Wanted(plan, key => cache.Get(key)!.Revision));
         ShowMarks();
         if (plan.MissingInView == 0) lastWhole = new(layout.Scale, Paper);
@@ -437,21 +447,34 @@ internal sealed partial class PdfView : UserControl
     }
 
     /// <summary>On the queue's thread.</summary>
-    private void DrawTile(TileKey key, byte[] pixels)
+    private bool DrawTile(TileKey key, byte[] pixels)
     {
         long start = Stopwatch.GetTimestamp();
-        document!.Draw(key, pixels);
+        bool lettered = document!.Draw(key, pixels, pixels.AsSpan(TilePlan.TileBytes, TilePlan.TileBytes));
         Interlocked.Add(ref drawingTicks, Stopwatch.GetTimestamp() - start);
         Interlocked.Increment(ref tilesDrawn);
+        return lettered;
     }
 
-    private void Accept(TileQueue from, TileKey key, byte[] pixels, int revision)
+    private void Accept(TileQueue from, TileKey key, byte[] pixels, bool lettered, int revision)
     {
-        // Over the same tile from before a change, which may be on screen, or over one no longer needed.
-        if (from == queue) cache.Add(key, new(PageSurface.Upload(pixels, (cache.Get(key) ?? cache.Recycle(onScreen.Contains))?.Bitmap ?? (spare.TryPop(out var old) ? old : null)), revision));
+        if (from == queue)
+        {
+            // Over the same tile from before a change, which may be on screen, or over one no longer needed.
+            var same = cache.Get(key);
+            var old = same ?? cache.Recycle(onScreen.Contains);
+            var letters = lettered ? PageSurface.Upload(pixels, TilePlan.TileBytes, old?.Letters ?? Spare()) : null;
+            cache.Add(key, new(PageSurface.Upload(pixels, 0, old?.Bitmap ?? Spare()), letters, revision));
+            if (!lettered && same is null && old?.Letters is { } unused) spare.Push(unused); // of the same tile, it is still on screen
+            if (lettered || same?.Letters is not null) marked = null; // see ShowMarks
+            // A tile in sight has just lost letters that are not over it yet.
+            if (lettered && same is { Letters: null } && onScreen.Contains(key)) Refresh();
+        }
         from.Return(key, pixels);
         if (refreshQueued || from != queue) return;
         refreshQueued = DispatcherQueue.TryEnqueue(Refresh); // once for all the tiles that are waiting
+
+        WriteableBitmap? Spare() => spare.TryPop(out var bitmap) ? bitmap : null;
     }
 
     private void OnWheel(object sender, PointerRoutedEventArgs e)
