@@ -141,7 +141,6 @@ public class PrintTests
         using var app = Open(path);
         var dialog = Ask(app, path);
         dialog.Choose("com.microsoft.JobCustomPageRange_ItemList", "Custom");
-        Console.WriteLine(dialog.Tree());
         dialog.TypeRange("2-3,5");
         dialog.Print();
         using var printed = WaitForPrinted();
@@ -165,13 +164,14 @@ public class PrintTests
         var clock = Stopwatch.StartNew();
         using var printed = WaitForPrinted(240);
         app.Process.Refresh();
+        Assert.Contains("page 200, ", Trace());
         Console.WriteLine($"200 pages: {clock.Elapsed.TotalSeconds:F0} s, at most {app.Process.PeakWorkingSet64 >> 20} MB");
         Assert.Equal(200, printed.PageCount);
         Assert.InRange(app.Process.PeakWorkingSet64 >> 20, 0, 1500);
         Assert.Equal(0, app.Quit());
     }
 
-    /// <summary>The dialog is over the window, but Windows lets the taskbar and other programs ask it to close.</summary>
+    /// <summary>The dialog is over the window, but other programs, and the taskbar, can ask it to close.</summary>
     [Fact]
     public void TheWindowDoesNotCloseBeneathTheDialog()
     {
@@ -198,9 +198,17 @@ public class PrintTests
         using var app = Open(path);
         var dialog = Ask(app, path);
         dialog.WaitForPreview();
-        foreach (var process in Process.GetProcessesByName("PrintDialog")) process.Kill();
-        dialog.WaitUntilGone();
+        KillDialog(dialog);
+        dialog = Ask(app, path); // and printing works again
+        Assert.Equal(2, dialog.PageCount);
+        KillDialog(dialog);
         Assert.Equal(0, app.Quit());
+
+        static void KillDialog(PrintDialog dialog)
+        {
+            foreach (var process in Process.GetProcessesByName("PrintDialog")) process.Kill();
+            dialog.WaitUntilGone();
+        }
     }
 
     /// <summary>Windows says that it shows the dialog, and does not.</summary>

@@ -34,6 +34,8 @@ Nothing is installed. To remove Glassine, delete its folder and the one under
 - Highlights in several colours, with notes, saved in the PDF.
 - Links, the table of contents, back and forward, going to a page.
 - Password-protected PDFs, to read but not to highlight.
+- Exporting Markdown, or a PDF with its highlights, as a PDF.
+- Printing, with a preview, from Windows' print dialog.
 - Dark mode, dark paper, zoom, and the style and size of Markdown.
 - It opens a document where you left it.
 - When another program saves an open file, Glassine shows the new version.
@@ -43,7 +45,6 @@ Open files with Ctrl+O, or drop them on the list of recent documents. The
 
 ## What is missing
 
-- Printing, and exporting Markdown as a PDF.
 - Images from the web in Markdown. Glassine does not go online for a document.
 - Updates. Download a newer build instead.
 - Opening a file by double-clicking it in File Explorer.
@@ -54,6 +55,9 @@ Open files with Ctrl+O, or drop them on the list of recent documents. The
 - A long PDF, a scanned one, and one with a password.
 - Markdown with tables, and with images from its own folder.
 - Highlights and notes: save, then open the PDF in another reader.
+- Printing on a real printer, which has not been tried yet: a PDF, Markdown, a
+  range of pages, both sides, and a page larger than the paper.
+- Exporting Markdown as a PDF, then opening it in another reader.
 - Dark mode, with highlights in every colour.
 - A display with high scaling, or a second display.
 - Editing an open Markdown file in your usual editor and saving it.

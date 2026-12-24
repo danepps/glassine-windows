@@ -36,9 +36,6 @@ internal sealed partial class Printer(Window window)
 
     private readonly HashSet<PrintJob> jobs = [];
 
-    /// <summary>Windows' dialog is over the window, which must not close beneath it: the app would not end.</summary>
-    public bool IsAsking => jobs.Any(job => job.IsAsking);
-
     /// <summary>Pages are still to go to a printer, and will not if the app ends.</summary>
     public bool IsPrinting => jobs.Any(job => job.IsPrinting);
 
@@ -47,7 +44,7 @@ internal sealed partial class Printer(Window window)
     /// <returns>Why it could not be printed; null when all went well, or the reader thought better of it.</returns>
     public async Task<string?> PrintAsync(string name, Func<Task<PdfDocument>> open)
     {
-        if (busy || IsAsking) return null;
+        if (busy) return null;
         busy = true;
         PrintJob? job = null;
         try
@@ -62,6 +59,8 @@ internal sealed partial class Printer(Window window)
                 manager = PrintManagerInterop.GetForWindow(handle);
                 manager.PrintTaskRequested += (_, e) => Interlocked.Exchange(ref next, null)?.Begin(e.Request);
             }
+            // While the dialog is there the window takes no keys. Of one that broke down nothing more is heard.
+            foreach (var lost in jobs.Where(job => !job.IsPrinting).ToList()) lost.Abandon();
             jobs.Add(job = next = new PrintJob(pdf, name, window.DispatcherQueue));
             Probe.Printing("showing");
             try
@@ -145,6 +144,12 @@ internal sealed class PrintJob
     /// <summary>Dots to the inch of the pages in the dialog, which shows them smaller than paper.</summary>
     private const double PreviewDots = 120;
 
+    /// <summary>
+    /// How many pages may wait for Windows, which takes them more slowly than they are
+    /// drawn. Each is some 34 MB, and a long document would fill the memory.
+    /// </summary>
+    private const int MostWaiting = 6;
+
     /// <summary>Points to a device-independent pixel.</summary>
     private const double Point = 72.0 / 96;
 
@@ -156,8 +161,13 @@ internal sealed class PrintJob
     private readonly IPrintDocumentSource source;
     private readonly TaskCompletionSource<PrintTaskCompletion> ended = new();
     private PrintPaper? paper;
-    private bool fits, adding, failed;
-    private volatile bool isAsked, isSent;
+    private bool fits, adding, failed, isSent;
+
+    /// <summary>Set whenever Windows has taken more of the pages.</summary>
+    private readonly AutoResetEvent moved = new(false);
+
+    /// <summary>How many it has taken.</summary>
+    private volatile int taken;
 
     public PrintJob(PdfDocument pdf, string name, DispatcherQueue queue)
     {
@@ -172,9 +182,6 @@ internal sealed class PrintJob
 
     /// <summary>What became of it, once it is known.</summary>
     public Task<PrintTaskCompletion> Ended => ended.Task;
-
-    /// <summary>The dialog is there: it has asked for the pages, and nothing has been chosen in it yet.</summary>
-    public bool IsAsking => isAsked && !isSent && !ended.Task.IsCompleted;
 
     /// <summary>The reader has pressed Print, and not all has gone.</summary>
     public bool IsPrinting => isSent && !ended.Task.IsCompleted;
@@ -195,10 +202,14 @@ internal sealed class PrintJob
         task = asked.CreatePrintTask(name, request =>
         {
             Probe.Printing("source requested");
-            isAsked = true;
             Offer(task!.Options);
             request.SetSource(source);
         });
+        task.Progressing += (_, progress) =>
+        {
+            taken = (int)progress.DocumentPageCount;
+            moved.Set();
+        };
         // Before it asks for the pages, or a dialog closed at once would never be heard of again.
         task.Completed += (_, end) =>
         {
@@ -268,16 +279,13 @@ internal sealed class PrintJob
             var chosen = PrintRange.Pages(e.PrintTaskOptions.CustomPageRanges.Select(range => (range.FirstPageNumber, range.LastPageNumber)).ToList(), sizes.Count);
             foreach (var (count, page) in chosen.Index())
             {
-                string way = Environment.GetEnvironmentVariable("GLASSINE_PRINTWAY") ?? "";
+                // Should it say nothing for a while, go on all the same.
+                while (count - taken >= MostWaiting && await Task.Run(() => moved.WaitOne(5000))) { }
                 var sheet = await DrawAsync(page, paper!, PrintSheet.Finest);
                 pages.AddPage(sheet);
-                if (way != "") { foreach (var image in ((Canvas)sheet).Children.OfType<Image>()) image.Source = null; ((Canvas)sheet).Children.Clear(); }
-                sheet = null;
-                if (way == "slow") await Task.Delay(1000);
-                if (way == "" ? count % 4 == 3 : true) GC.Collect();
-                if (way != "") { await Task.Run(GC.WaitForPendingFinalizers); await Task.Yield(); }
-                using var self = System.Diagnostics.Process.GetCurrentProcess();
-                if (count % 5 == 4) Probe.Printing($"page {page + 1}: private {self.PrivateMemorySize64 >> 20} MB, working {self.WorkingSet64 >> 20} MB, managed {GC.GetTotalMemory(false) >> 20} MB");
+                sheet.Children.Clear();
+                if (count % 4 == 3) GC.Collect(); // .NET does not know how large the pictures it holds are
+                Probe.Printing($"page {page + 1}, {taken} taken");
             }
         }
         catch (Exception error)
@@ -292,7 +300,6 @@ internal sealed class PrintJob
             try
             {
                 pages.AddPagesComplete();
-                Probe.Printing("all added");
             }
             catch (COMException)
             {
@@ -303,7 +310,7 @@ internal sealed class PrintJob
     }
 
     /// <summary>A sheet with a page on it, for XAML to print. A page that cannot be drawn is left blank, as it is in the window.</summary>
-    private async Task<UIElement> DrawAsync(int page, PrintPaper on, double dots)
+    private async Task<Canvas> DrawAsync(int page, PrintPaper on, double dots)
     {
         var place = PrintSheet.Place(sizes[page], on, dots, fits);
         var sheet = new Canvas { Width = on.Width / Point, Height = on.Height / Point, Background = new SolidColorBrush(Colors.White), UseLayoutRounding = false };

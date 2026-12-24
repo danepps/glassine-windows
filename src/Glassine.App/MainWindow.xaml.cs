@@ -83,12 +83,6 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         AppWindow.Closing += (_, e) =>
         {
             Reader?.KeepPlace(); // by the time it has closed, the page is no longer anywhere
-            Probe.Printing($"closing: asking {Printer.IsAsking}, enabled {IsWindowEnabled(WinRT.Interop.WindowNative.GetWindowHandle(this))}");
-            if (Printer.IsAsking && Environment.GetEnvironmentVariable("GLASSINE_PRINTWAY") != "letgo")
-            {
-                e.Cancel = true;
-                return;
-            }
             mayClose |= !Printer.IsPrinting && !tabs.Any(tab => tab.Reader is { HasUnsaved: true });
             if (mayClose) return;
             e.Cancel = true;
@@ -96,15 +90,11 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         };
         Closed += (_, _) =>
         {
-            Probe.Printing("window closed");
             app.Settings.Changed -= ShowLook;
             foreach (var tab in tabs) tab.Reader?.Close();
             app.History.Save();
         };
     }
-
-    [System.Runtime.InteropServices.LibraryImport("user32")]
-    private static partial int IsWindowEnabled(nint window);
 
     public event PropertyChangedEventHandler? PropertyChanged;
 

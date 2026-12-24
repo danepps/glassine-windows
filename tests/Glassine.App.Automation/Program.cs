@@ -40,7 +40,6 @@ switch (command)
     case "colours": Colours(); break;
     case "about": About(); break;
     case "print": Print(); break;
-    case "printprobe": PrintProbe(); break;
     case "trial": Trial(); break;
     case "backdrops": Backdrops(); break;
     case "handovers": return HandOver(int.Parse(args[2])) ? 0 : 1;
@@ -637,42 +636,5 @@ void Print()
             using (var picture = dialog.CaptureWith(app)) picture.Save(Path.Combine(folder, name + ".png"));
             dialog.Escape();
             Console.WriteLine($"exit code {app.Quit()}");
-        });
-}
-
-void PrintProbe()
-{
-    string forty = Path.Combine(folder, "forty.pdf");
-    SamplePdf.Write(forty, 40);
-    foreach (string way in (string[])["", "clear", "slow", "killed", "letgo", "open"])
-        Try(way, () =>
-        {
-            string trace = Path.Combine(folder, $"trace-{way}.txt");
-            using var app = new AppSession(exe, forty, new Dictionary<string, string> { ["PRINT"] = trace, ["PRINTWAY"] = way }, asStandardUser: true);
-            app.WaitForText("PageReadout", text => text.StartsWith("Page 1 of"), "page 1");
-            app.Press(VirtualKeyShort.KEY_P, VirtualKeyShort.CONTROL);
-            var dialog = new PrintDialog(app, "forty.pdf");
-            dialog.WaitForPreview();
-            if (way is "killed" or "letgo")
-            {
-                foreach (var process in System.Diagnostics.Process.GetProcessesByName("PrintDialog")) process.Kill();
-                dialog.WaitUntilGone();
-                Thread.Sleep(3000);
-            }
-            else if (way != "open")
-            {
-                dialog.Print();
-                AppSession.WaitFor("it to be sent", () => File.ReadAllText(trace).Contains("completed") ? app : null, TimeSpan.FromSeconds(90));
-                for (int i = 0; i < 4; i++) { Thread.Sleep(1500); app.Process.Refresh(); Console.WriteLine($"{way} after: private {app.Process.PrivateMemorySize64 >> 20} MB, working {app.Process.WorkingSet64 >> 20} MB"); }
-            }
-            app.Window.Patterns.Window.Pattern.Close();
-            Console.WriteLine($"{way} ended: {app.Process.WaitForExit(10_000)}");
-            Console.WriteLine(File.ReadAllText(trace));
-            if (app.Process.HasExited) return;
-            string debugger = $@"C:\Program Files (x86)\Windows Kits\10\Debuggers\{System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant()}\cdb.exe";
-            Console.WriteLine($"debugger: {File.Exists(debugger)}");
-            if (!File.Exists(debugger)) return;
-            using var look = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(debugger, $"-pv -p {app.Process.Id} -y \"{Path.GetDirectoryName(exe)};srv*https://msdl.microsoft.com/download/symbols\" -c \"~*k 40;q\"") { RedirectStandardOutput = true })!;
-            File.WriteAllText(Path.Combine(folder, $"{way}-stacks.txt"), look.StandardOutput.ReadToEnd());
         });
 }

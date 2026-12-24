@@ -35,20 +35,6 @@ public sealed class PrintDialog
 
     public int PageCount => int.Parse(Wait("TotalPageNumber").Name);
 
-    /// <summary>What there is to choose, and what is chosen.</summary>
-    public string Tree()
-    {
-        var lines = new System.Text.StringBuilder();
-        Add(frame, 0);
-        return lines.ToString();
-
-        void Add(AutomationElement element, int depth)
-        {
-            lines.AppendLine($"{new string(' ', 2 * depth)}{element.Properties.ControlType.ValueOrDefault} '{element.Properties.Name.ValueOrDefault}' #{element.Properties.AutomationId.ValueOrDefault}");
-            foreach (var child in element.FindAllChildren()) Add(child, depth + 1);
-        }
-    }
-
     /// <summary>Picks from one of its lists.</summary>
     public void Choose(string list, string item)
     {
