@@ -41,11 +41,28 @@ public sealed class PrintDialog
         var box = Wait(list);
         box.Patterns.ScrollItem.PatternOrDefault?.ScrollIntoView();
         box.Patterns.ExpandCollapse.Pattern.Expand();
-        var found = AppSession.WaitFor($"{item} in {list}", () => automation.GetDesktop().FindAllDescendants(by => by.ByControlType(ControlType.ListItem))
-            .FirstOrDefault(entry => entry.Properties.Name.ValueOrDefault?.TrimStart().StartsWith(item, StringComparison.Ordinal) == true));
-        found.Patterns.SelectionItem.Pattern.Select();
+        string[] seen = [];
+        AutomationElement? found = null;
+        try
+        {
+            AppSession.WaitFor($"{item} in {list}", () =>
+            {
+                var items = automation.GetDesktop().FindAllDescendants(by => by.ByControlType(ControlType.ListItem));
+                seen = [.. items.Select(Words)];
+                return found = items.FirstOrDefault(entry => Words(entry).StartsWith(item, StringComparison.Ordinal));
+            });
+        }
+        catch (TimeoutException error)
+        {
+            throw new TimeoutException($"{error.Message}\nThere were: {string.Join(", ", seen)}.");
+        }
+        found!.Patterns.SelectionItem.Pattern.Select();
         if (box.Patterns.ExpandCollapse.Pattern.ExpandCollapseState.Value != ExpandCollapseState.Collapsed) box.Patterns.ExpandCollapse.Pattern.Collapse();
         FlaUI.Core.Input.Wait.UntilInputIsProcessed();
+
+        // Some versions of Windows name the item, and some only the text in it.
+        static string Words(AutomationElement entry) => entry.Properties.Name.ValueOrDefault?.Trim() is { Length: > 0 } name ? name
+            : entry.FindFirstDescendant(by => by.ByControlType(ControlType.Text))?.Properties.Name.ValueOrDefault?.Trim() ?? "";
     }
 
     /// <summary>Types which pages to print, once a range of them has been chosen.</summary>
