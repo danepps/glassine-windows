@@ -17,9 +17,11 @@ using Screen = Glassine.App.Automation.Screen;
 // about   <exe> <folder>           that of About
 // trial   <exe> <folder>           sees that the app opens a PDF and Markdown, and fails if it does not
 // handovers <exe> <times> <folder>  launches while another window closes or does not answer, and what became of each
+// standard <program> <arguments>  runs a program without administrator rights
 // backdrops <exe> <folder>         photographs of it over a patterned background
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 System.Windows.Forms.Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+if (args[0] == "standard") return StandardUser.Run(args[1], args[2..]);
 string command = args[0], exe = Path.GetFullPath(args[1]), folder = Path.GetFullPath(args[^1]);
 Directory.CreateDirectory(folder);
 string sample = Path.Combine(Path.GetTempPath(), "sample-200.pdf"), memo = Path.Combine(AppContext.BaseDirectory, "Fixtures", "harbour.md");
