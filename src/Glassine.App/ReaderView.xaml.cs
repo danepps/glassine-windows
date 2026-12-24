@@ -48,7 +48,7 @@ public sealed partial class ReaderView : UserControl
         Pages.ZoomChanged += Model.ZoomChanged;
         Pages.Find = Find;
         Pages.SelectionChanged += Offer;
-        Pages.CopyAsked += Copy;
+        Pages.CopyAsked += () => Copy(isRaw: false);
         Pages.PlaceChanged += () =>
         {
             if (!placing.IsEnabled) placing.Start();
@@ -258,12 +258,13 @@ public sealed partial class ReaderView : UserControl
         }
     }
 
-    internal async void Copy()
+    /// <param name="isRaw">As the text is on the page, line breaks, hyphens and all, and not as <see cref="CopyCleanup"/> makes it.</param>
+    internal async void Copy(bool isRaw)
     {
         if (Pages.Document is not { CanCopy: true } document || Pages.Selection is not { } selection) return;
         try
         {
-            string text = await Task.Run(() => document.CopyText(selection, WordList.Find()));
+            string text = await Task.Run(() => isRaw ? document.RawText(selection) : document.CopyText(selection, WordList.Find()));
             if (text.Length > 0 && !await TextClipboard.SetAsync(text)) Beep();
         }
         catch (ObjectDisposedException)
@@ -279,6 +280,31 @@ public sealed partial class ReaderView : UserControl
         if (!Model.HasDocument) return;
         Model.OpenFind();
         GiveKeys(FindField);
+    }
+
+    /// <summary>Searches for what is selected. As on the Mac, the keys stay with the page.</summary>
+    internal async void FindSelection()
+    {
+        if (Pages.Document is not { } document || Pages.Selection is not { } selection) return;
+        try
+        {
+            var (words, wereOnSeveralLines) = await Task.Run(() => document.WordsToFind(selection));
+            if (document != Pages.Document) return;
+            if (words.Length == 0)
+            {
+                Beep();
+                return;
+            }
+            Model.OpenFind();
+            FindField.Text = words;
+            typing.Stop();
+            Find.Search(words, acrossLines: wereOnSeveralLines);
+            Model.ShowPane(SidebarPane.Results);
+        }
+        catch (ObjectDisposedException)
+        {
+            // Closed meanwhile.
+        }
     }
 
     private void GiveKeys(Control field)

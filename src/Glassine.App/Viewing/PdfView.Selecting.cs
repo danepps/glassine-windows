@@ -37,6 +37,7 @@ internal sealed partial class PdfView
     private Windows.Foundation.Point pointer; // in the window, during a drag
     private PageLink? hinted; // the link the pointer is over
     private Windows.Foundation.Point? hovering; // in the window, when the mouse is over it and no button is down
+    private IReadOnlyList<PixelRect> selectedLines = []; // on the pages marked
     private (PageLayout Layout, int First, int End, DarkPaper? Paper)? marked; // what the marks were last placed for
 
     /// <summary>There is a selection, or another, or none.</summary>
@@ -119,10 +120,19 @@ internal sealed partial class PdfView
         {
             if (layout is null || texts is null) return;
             PagePoint? at = e.TryGetPosition(sheet, out var inSheet) ? PointAt(inSheet) : null;
-            if (!e.TryGetPosition(this, out var here)) here = new(ActualWidth / 2, ActualHeight / 3);
+            if (!e.TryGetPosition(this, out var here)) here = PlaceForMenu();
             MenuAsked?.Invoke(at, here);
             e.Handled = true;
         };
+    }
+
+    /// <summary>For a menu asked for with the keys: under the first line of the selection that is in sight, or in the middle.</summary>
+    private Windows.Foundation.Point PlaceForMenu()
+    {
+        var window = Window;
+        foreach (var line in selectedLines)
+            if (line.Intersect(window) is { IsEmpty: false } seen) return new((seen.X - window.X) / Density, (seen.Bottom - window.Y) / Density);
+        return new(ActualWidth / 2, ActualHeight / 3);
     }
 
     private void SetSelectable(ViewerDocument? shown)
@@ -342,6 +352,7 @@ internal sealed partial class PdfView
     {
         if (layout is null || texts is null || plan.Pages.Count == 0)
         {
+            selectedLines = [];
             marks.Show([], [], [], MarkColors.On(Paper), Density);
             return;
         }
@@ -369,6 +380,7 @@ internal sealed partial class PdfView
                 if (ReferenceEquals(match, find!.Current?.Match)) current.AddRange(rects);
             }
         }
+        selectedLines = selected;
         marks.Show(selected, found, current, MarkColors.On(Paper), Density);
     }
 

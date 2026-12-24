@@ -188,15 +188,19 @@ public sealed partial class ReaderView
             Add("Open Link", true, () => Follow(address));
             Add("Copy Link", true, () => CopyLink(address));
         }
-        Add("Copy", Model.CanCopy, Copy);
+        Add("Copy", Model.CanCopy, () => Copy(isRaw: false));
+        if (Model.HasSelection)
+        {
+            Add("Copy Without Cleanup", Model.CanCopy, () => Copy(isRaw: true));
+            Add("Use Selection for Find", true, FindSelection);
+        }
+        Add("Select All", true, Pages.SelectAll);
         menu.ShowAt(Pages, position);
 
-        void Add(string text, bool enabled, Action work)
+        void Add(string text, bool enabled, Action work) => menu.Add(text, enabled, () =>
         {
-            var item = new MenuFlyoutItem { Text = text, IsEnabled = enabled };
-            item.Click += (_, _) => { if (Still()) work(); };
-            menu.Items.Add(item);
-        }
+            if (Still()) work();
+        });
     }
 
     internal static MenuFlyoutItem ColorItem(HighlightColor color, Action work, bool? isChosen = null)

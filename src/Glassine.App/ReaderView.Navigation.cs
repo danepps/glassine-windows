@@ -53,7 +53,7 @@ public sealed partial class ReaderView
                 window.Open(decision.Target!);
                 break;
             case LinkAction.RevealInExplorer:
-                await RevealAsync(Path.GetFullPath(decision.Target!));
+                window.ShowInExplorer(Path.GetFullPath(decision.Target!));
                 break;
             case LinkAction.Refuse:
                 await Dialogs.RefuseAsync(address, decision.Refusal);
@@ -65,11 +65,6 @@ public sealed partial class ReaderView
     private async Task OpenAsync(Uri uri)
     {
         if (!await Succeeds(() => Handover.OpenAsync(uri))) await SayNotOpened("Windows has no app for this link.", LinkWords.Visible(uri.AbsoluteUri));
-    }
-
-    private async Task RevealAsync(string path)
-    {
-        if (!await Succeeds(() => Handover.ShowAsync(path))) await SayNotOpened($"\u201C{Path.GetFileName(path)}\u201D could not be shown.", "The file is not there, or Windows did not allow it.");
     }
 
     private async Task SayNotOpened(string heading, string text)

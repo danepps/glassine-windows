@@ -47,6 +47,25 @@ public class FindTests
         }
     }
 
+    /// <summary>As when a selection is searched for that a line ends in.</summary>
+    [Fact]
+    public void WordsOnTwoLinesAreFoundOnlyWhenAskedFor()
+    {
+        using var desk = new Desk("columns.pdf");
+        const string words = "the consti- tution of";
+        Assert.True(desk.Find.Search(words));
+        desk.Finish();
+        Assert.Empty(desk.Find.Hits);
+        Assert.True(desk.Find.Search(words, acrossLines: true));
+        desk.Finish();
+        Assert.Equal("the consti-\ntution of", Assert.Single(desk.Find.Hits).Match.Text);
+        Assert.False(desk.Find.Search(words)); // the find field telling that it has been given them
+        desk.Find.SetDocument(desk.Document, again: true);
+        desk.Finish();
+        Assert.Single(desk.Find.Hits);
+        Assert.True(desk.Find.Search("the consti-"));
+    }
+
     [Fact]
     public void FindsCountsAndSteps()
     {

@@ -37,14 +37,15 @@ internal sealed class Dialogs(FrameworkElement root)
         }
     }
 
-    public Task<ContentDialogResult> AskAsync(string heading, string text, string? primary, string? secondary, string close) => ShowAsync(new()
+    /// <param name="first">The button that Enter presses: the primary one if there is one, unless said otherwise.</param>
+    public Task<ContentDialogResult> AskAsync(string heading, string text, string? primary, string? secondary, string close, ContentDialogButton? first = null) => ShowAsync(new()
     {
         Title = heading,
         Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap },
         PrimaryButtonText = primary ?? "",
         SecondaryButtonText = secondary ?? "",
         CloseButtonText = close,
-        DefaultButton = primary is null ? ContentDialogButton.Close : ContentDialogButton.Primary,
+        DefaultButton = first ?? (primary is null ? ContentDialogButton.Close : ContentDialogButton.Primary),
     });
 
     /// <summary>Shows the whole of an address and asks whether to open it. Enter and Escape do not.</summary>
@@ -153,7 +154,8 @@ internal sealed class Dialogs(FrameworkElement root)
 
     /// <summary>The settings. Each is kept as it is chosen, and seen at once, so there is nothing to confirm.</summary>
     /// <param name="change">Is told only of what the reader does: opening the settings and closing them decides nothing.</param>
-    public Task ShowSettingsAsync(AppSettings settings, Action<Func<AppSettings, AppSettings>> change)
+    /// <returns>Whether the reader asked to clear the history. That has a question of its own, which has to wait for this to close.</returns>
+    public async Task<bool> ShowSettingsAsync(AppSettings settings, Action<Func<AppSettings, AppSettings>> change)
     {
         string last = AnnotationAuthor.FromStored(settings.AnnotationAuthor).Name ?? "";
         var name = new TextBox { Text = last, Header = "Author name:", PlaceholderText = "No name", IsSpellCheckEnabled = false };
@@ -176,6 +178,14 @@ internal sealed class Dialogs(FrameworkElement root)
             bool inverts = paper.IsEnabled = invert.IsChecked == true;
             Change(known => known with { InvertInDarkMode = inverts });
         };
+        bool clear = false;
+        var forget = new Button { Content = "Clear History\u2026" };
+        AutomationProperties.SetAutomationId(forget, "SettingsClearHistory");
+        forget.Click += (_, _) =>
+        {
+            clear = true;
+            dialog.Hide();
+        };
         var look = settings.Markdown;
         dialog.Content = new ScrollViewer
         {
@@ -196,10 +206,20 @@ internal sealed class Dialogs(FrameworkElement root)
                     Choice("SettingsMarkdownSize", "Markdown text size:", [.. MarkdownLook.Sizes.Select(size => $"{size} pt")], MarkdownLook.Sizes.Index().First(size => size.Item == look.Size).Index,
                         index => Typeset(known => known with { Size = MarkdownLook.Sizes[index] })),
                     Choice("SettingsMarkdownLayout", "Markdown layout:", ["Pages", "Continuous"], look.IsContinuous ? 1 : 0, index => Typeset(known => known with { IsContinuous = index == 1 })),
+                    new StackPanel
+                    {
+                        Spacing = 6,
+                        Children =
+                        {
+                            forget,
+                            new TextBlock { Text = "Forgets the recent documents and your place in each.", TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7 },
+                        },
+                    },
                 },
             },
         };
-        return ShowAsync(dialog);
+        await ShowAsync(dialog);
+        return clear;
 
         void Change(Func<AppSettings, AppSettings> how)
         {

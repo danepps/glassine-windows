@@ -1,11 +1,14 @@
 using Glassine.App.Services;
+using Glassine.App.Viewing;
 using Glassine.Core;
 using Glassine.Viewer;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.System;
+using DispatcherQueuePriority = Microsoft.UI.Dispatching.DispatcherQueuePriority;
 
 namespace Glassine.App;
 
@@ -101,12 +104,38 @@ public sealed partial class RecentsView : UserControl
         e.Handled = true;
     }
 
+    /// <summary>The menu of the row under the pointer, which it chooses, or of the row chosen already.</summary>
+    private void OnMenuAsked(UIElement sender, ContextRequestedEventArgs e)
+    {
+        bool byPointer = e.TryGetPosition(List, out var at);
+        if ((byPointer ? RowOf(e.OriginalSource) : Chosen) is not { } row) return;
+        List.SelectedItem = row;
+        var menu = new MenuFlyout();
+        menu.Add("Open", !row.IsMissing, Open);
+        menu.Add("Remove from List", true, Remove);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        menu.Add("Show in File Explorer", !row.IsMissing, () => window.ShowInExplorer(row.Path));
+        menu.Closed += (_, _) => DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, window.TakeKeys);
+        if (byPointer) menu.ShowAt(List, at);
+        else menu.ShowAt(List.ContainerFromItem(row) as FrameworkElement ?? List);
+        e.Handled = true;
+    }
+
+    private RecentRow? RowOf(object element)
+    {
+        for (var at = element as DependencyObject; at is not null && at != List; at = VisualTreeHelper.GetParent(at))
+            if (at is ListViewItem item) return List.ItemFromContainer(item) as RecentRow;
+        return null;
+    }
+
     private void Open()
     {
         if (Chosen is not { } row) return;
         if (row.IsMissing) ReaderView.Beep();
         else window.Open(row.Path);
     }
+
+    private void ClearHistory() => window.ClearHistory();
 
     private void OpenOther() => window.ChooseOther();
 

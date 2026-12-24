@@ -30,6 +30,7 @@ Nothing is installed. To remove Glassine, delete its folder and the one under
 
 - PDFs and Markdown in tabs, and a list of recent documents.
 - Selecting, copying and finding text.
+- Menus on the right button: on a page, a tab, a highlight and a recent document.
 - Highlights in several colours, with notes, saved in the PDF.
 - Links, the table of contents, back and forward, going to a page.
 - Password-protected PDFs, to read but not to highlight.
@@ -53,7 +54,7 @@ Open files with Ctrl+O, or drop them on the list of recent documents. The
 - A long PDF, a scanned one, and one with a password.
 - Markdown with tables, and with images from its own folder.
 - Highlights and notes: save, then open the PDF in another reader.
-- Dark mode.
+- Dark mode, with highlights in every colour.
 - A display with high scaling, or a second display.
 - Editing an open Markdown file in your usual editor and saving it.
 - Closing and opening it again quickly.
@@ -76,7 +77,7 @@ In `%LOCALAPPDATA%\Glassine` (paste that into File Explorer):
 
 - `settings.json`: your settings.
 - `settings.history.json`: the paths of files you opened lately, and your place
-  in each.
+  in each. File > Clear History empties it.
 - `errors.log`: errors that ended the app, if there were any.
 - `Typesetter`: files of the WebView2 runtime, which lays out Markdown. Your
   documents are not in it.

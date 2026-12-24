@@ -83,6 +83,7 @@ public sealed class FindSession(Action<Action> post) : INotifyPropertyChanged
 
     private PdfDocument? document;
     private CancellationTokenSource? running;
+    private bool acrossLines;
     private bool stays; // the first match is not to be gone to
     private readonly Dictionary<int, (int First, int Count)> byPage = [];
 
@@ -135,23 +136,25 @@ public sealed class FindSession(Action<Action> post) : INotifyPropertyChanged
     public void SetDocument(PdfDocument? searched, bool again = false)
     {
         document = searched;
-        Start(again ? Query : "");
+        Start(again ? Query : "", again && acrossLines);
         stays = again;
     }
 
     /// <summary>Searches for what the find field holds, unless that is what was last searched for.</summary>
+    /// <param name="acrossLines">Find it also where a line ends between its words. The reader's own typing does not ask for that.</param>
     /// <returns>Whether a search was started.</returns>
-    public bool Search(string query)
+    public bool Search(string query, bool acrossLines = false)
     {
         string wanted = query.Trim();
-        if (wanted == Query) return false;
-        Start(wanted);
+        if (wanted == Query && (this.acrossLines || !acrossLines)) return false;
+        Start(wanted, acrossLines);
         return true;
     }
 
     /// <summary>Searches from the beginning, in place of any search still running. An empty query ends the finding.</summary>
-    public void Start(string query)
+    public void Start(string query, bool acrossLines = false)
     {
+        this.acrossLines = acrossLines;
         running?.Cancel();
         running = null;
         stays = false;
@@ -166,7 +169,8 @@ public sealed class FindSession(Action<Action> post) : INotifyPropertyChanged
 
         running = new();
         var (searched, wanted, cancel) = (document!, Query, running.Token);
-        Task.Run(() => RunAsync(searched, wanted, cancel));
+        var options = PdfSearchOptions.Default with { AcrossLines = acrossLines };
+        Task.Run(() => RunAsync(searched, wanted, options, cancel));
     }
 
     /// <summary>
@@ -205,14 +209,14 @@ public sealed class FindSession(Action<Action> post) : INotifyPropertyChanged
         return byPage.TryGetValue(page, out var run) ? Enumerable.Range(run.First, run.Count).Select(index => Hits[index].Match) : [];
     }
 
-    private async Task RunAsync(PdfDocument searched, string query, CancellationToken cancel)
+    private async Task RunAsync(PdfDocument searched, string query, PdfSearchOptions options, CancellationToken cancel)
     {
         List<FindHit> news = [];
         int found = 0;
         long lastPost = 0;
         try
         {
-            await foreach (var (page, matches) in searched.SearchAsync(query, cancel: cancel).ConfigureAwait(false))
+            await foreach (var (page, matches) in searched.SearchAsync(query, options, cancel).ConfigureAwait(false))
             {
                 if (matches.Count > 0)
                 {

@@ -124,6 +124,7 @@ timing as a failure.
 | Undo | Ctrl+Z | ⌘Z |
 | Redo | Ctrl+Y, Ctrl+Shift+Z | ⇧⌘Z |
 | Copy | Ctrl+C | ⌘C |
+| Copy without cleanup | Ctrl+Shift+C | ⌥⌘C |
 | Select all | Ctrl+A | ⌘A |
 | Highlight the selection in yellow | Ctrl+Shift+H | ⇧⌘H |
 | Go to the highlight chosen in the sidebar | Click it, or move to it with the arrows | the same, or Return |
@@ -134,8 +135,10 @@ timing as a failure.
 | Find | Ctrl+F | ⌘F |
 | Next match | F3, or Enter in the find field | ⌘G, or Return in the search field |
 | Previous match | Shift+F3, or Shift+Enter in the find field | ⇧⌘G, or ⇧Return in the search field |
+| Find what is selected | Ctrl+E | ⌘E |
 | End finding | Esc in the find field or the results | Esc in the search field |
 | Extend the selection | Shift+click | Shift+click |
+| Open the menu of the selection or the chosen row | Shift+F10, or the menu key | |
 | Show or hide the sidebar | F4 | ⌃⌘S |
 | Zoom in | Ctrl+=, Ctrl+Shift+=, Ctrl+numpad +, Ctrl+wheel up | ⌘= |
 | Zoom out | Ctrl+-, Ctrl+numpad -, Ctrl+wheel down | ⌘- |
@@ -156,6 +159,14 @@ timing as a failure.
 With the mouse, drag to select, click twice for a word and three times for a
 line.
 
+Copy joins the lines of a paragraph and the words broken at their ends. Copy
+Without Cleanup gives the text line by line, as it is on the page.
+
+The right button opens a menu on the page, a tab, a recent document and a
+highlight in the sidebar. It leaves the selection as it is. Unlike the Mac's, the
+page's menu has nothing for looking words up or searching the web, because
+Glassine hands Windows only links and files.
+
 A click on a link follows it. Links within a document, and the headings in the
 sidebar, bring their place to the top of the window. What happens to a link that
 leads elsewhere depends on its address:
@@ -172,7 +183,9 @@ The rules are in `src/Glassine.Core/LinkPolicy.cs`.
 
 Highlights are written into the PDF itself a moment after each change, and on
 closing. The page's own menu (right button, or the menu key) has the other
-colours, notes and deleting.
+colours, notes and deleting. On dark paper a highlight is drawn in a darker tint of
+its colour, so that the light letters on it can be read; the PDF keeps the colour
+itself. The Mac app has no such tints.
 
 When another program writes an open file, Glassine reads it again by itself:
 Markdown is typeset anew and stays at the same heading, a PDF stays at the same
@@ -212,6 +225,11 @@ What Glassine keeps is in `%LOCALAPPDATA%\Glassine`:
 - `errors.log`: the errors that ended the app, if any did. They can name files.
 - `Typesetter`: the WebView2 runtime's own files. It runs in private mode, so
   no document is among them.
+
+Clear History, in the File menu, in Settings and on the list of recent documents,
+empties the second file. The documents are not touched. Those that are open stay
+open, and the place in them is kept again. (On the Mac, Clear Menu empties only the
+system's list of recent files.)
 
 The sidebar key is F4, since Ctrl+Win+S is not an app's to take. Arrows move
 by a page, as on the Mac.

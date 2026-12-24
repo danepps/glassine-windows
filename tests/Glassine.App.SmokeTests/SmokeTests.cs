@@ -1,3 +1,4 @@
+using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
 using Glassine.App.Automation;
 using Screen = Glassine.App.Automation.Screen;
@@ -64,6 +65,19 @@ public class SmokeTests
         Assert.True(app.Process.WaitForExit(20_000), "Ctrl+W did not close the app.");
         Assert.Equal(0, app.Process.ExitCode);
         Assert.Empty(app.NewBrowsers()); // a PDF needs none
+    }
+
+    // Of the harness, not the app: Windows 11 opens the Start menu by itself on a new desktop.
+    [Fact]
+    public void AnOpenStartMenuDoesNotKeepTheKeysFromTheApp()
+    {
+        using var app = new AppSession(exe, Sample(12));
+        Expect(app, "PageReadout", "Page 1 of 12");
+        using (Keyboard.Pressing(VirtualKeyShort.CONTROL)) Keyboard.Type(VirtualKeyShort.ESCAPE);
+        AppSession.WaitFor("the Start menu", () => Screen.StartIsInFront() ? app : null);
+        app.Press(VirtualKeyShort.DOWN);
+        Expect(app, "PageReadout", "Page 2 of 12");
+        app.Quit();
     }
 
     [Fact]
