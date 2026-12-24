@@ -7,8 +7,8 @@ namespace Glassine.Viewer;
 /// because PDFium does one thing at a time.
 /// </summary>
 /// <param name="draw">
-/// Fills a buffer of at least <see cref="TilePlan.TileBytes"/>, called on the
-/// queue's thread. What it throws is passed on, and the tile is not asked for again.
+/// Fills a buffer of at least twice <see cref="TilePlan.TileBytes"/>, the second
+/// half for <see cref="TileLetters"/>, called on the queue's thread. What it throws is passed on, and the tile is not asked for again.
 /// </param>
 /// <param name="drawn">
 /// Takes the finished tile, on the queue's thread. The buffer is lent: hand it
@@ -56,7 +56,7 @@ public sealed class TileQueue : IDisposable
             work.Wait();
             while (!stopping && Next() is { } key)
             {
-                byte[] buffer = ArrayPool<byte>.Shared.Rent(TilePlan.TileBytes);
+                byte[] buffer = ArrayPool<byte>.Shared.Rent(2 * TilePlan.TileBytes);
                 try
                 {
                     draw(key, buffer);

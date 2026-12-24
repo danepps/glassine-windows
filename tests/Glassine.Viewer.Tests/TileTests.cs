@@ -103,6 +103,19 @@ public class TileTests
     }
 
     [Fact]
+    public void TheTilesUnderAnAreaAreThoseItTouches()
+    {
+        var layout = new PageLayout([new(612, 792)], 2, 1500, 24);
+        var page = layout[0];
+        IEnumerable<(int, int)> Under(double x, double y, double width, double height) =>
+            TilePlan.Under(layout, 0, DarkPaper.Gray, new(page.X + x, page.Y + y, width, height)).Select(tile => (tile.Column, tile.Row));
+        Assert.Equal([(0, 0)], Under(0, 0, 512, 512));
+        Assert.Equal([(0, 0), (1, 0), (0, 1), (1, 1)], Under(511, 511, 2, 2));
+        Assert.Empty(Under(-20, 0, 10, 10));
+        Assert.Equal(new TileKey(0, 1, 2, new(2, DarkPaper.Gray)), Assert.Single(TilePlan.Under(layout, 0, DarkPaper.Gray, new(page.X + 600, page.Y + 1100, 9, 9))));
+    }
+
+    [Fact]
     public async Task TheQueueDrawsTheLatestWantsInOrder()
     {
         using var started = new ManualResetEventSlim();

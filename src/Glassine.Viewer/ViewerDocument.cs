@@ -129,7 +129,12 @@ public sealed class ViewerDocument : IDisposable
 
     /// <summary>Draws a tile, clear where it reaches past the page. Safe on any thread.</summary>
     /// <param name="pixels">Filled from the start; <see cref="TilePlan.TileBytes"/> of it.</param>
-    public void Draw(TileKey tile, byte[] pixels)
+    /// <param name="letters">
+    /// As many bytes for the letters on highlights, to be laid over <paramref name="pixels"/>, or empty for
+    /// those to be in the tile like the rest. See <see cref="TileLetters"/>.
+    /// </param>
+    /// <returns>Whether <paramref name="letters"/> was filled: there are highlights here, and the paper is dark.</returns>
+    public bool Draw(TileKey tile, byte[] pixels, Span<byte> letters = default)
     {
         const int size = TilePlan.TileSize, stride = 4 * size;
         var page = Pdf.Pages[tile.Page];
@@ -138,13 +143,24 @@ public sealed class ViewerDocument : IDisposable
         int width = Math.Min(size, pageWidth - left), height = Math.Min(size, pageHeight - top);
         var target = pixels.AsSpan(0, TilePlan.TileBytes);
         if (width < size || height < size) target.Clear();
-        if (width <= 0 || height <= 0) return;
+        if (width <= 0 || height <= 0) return false;
         page.Render(new(left, top, width, height), tile.Look.Scale, target, stride);
-        if (tile.Look.Paper is not { } paper) return;
-        if (HighlightMap.Make(Dark(paper), Highlights.DrawnOn(tile.Page), page, tile.Look.Scale, left, top) is not { } marks) Dark(paper).Apply(target);
-        else
-            using (marks) Dark(paper).Apply(target, marks);
+        if (tile.Look.Paper is not { } paper) return false;
+        using var marks = HighlightMap.Make(Dark(paper), Highlights.DrawnOn(tile.Page), page, tile.Look.Scale, left, top);
+        if (marks is null)
+        {
+            Dark(paper).Apply(target);
+            return false;
+        }
+        letters.Clear();
+        Dark(paper).Apply(target, marks, letters);
+        return !letters.IsEmpty;
     }
+
+    /// <summary>The parts of a page that are tinted on dark paper: its highlights, less any that are grey.</summary>
+    public IEnumerable<PdfRect> TintedOn(int page) => Highlights.DrawnOn(page)
+        .Where(highlight => highlight.Color is { } color && Dark(DarkPaper.Black).Highlight(HighlightMap.AsDrawn(color, highlight.Opacity)) is not null)
+        .SelectMany(highlight => highlight.Rects);
 
     private static readonly DarkPixels[] dark = [.. Enum.GetValues<DarkPaper>().Select(paper => new DarkPixels(paper))];
 

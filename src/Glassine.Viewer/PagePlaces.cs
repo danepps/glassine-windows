@@ -27,6 +27,10 @@ public static class PagePlaces
         return new(left, top, Math.Ceiling(sheet.X + shown.MaxX * across) - left, Math.Ceiling(sheet.Y + shown.MaxY * down) - top);
     }
 
+    /// <summary>What some rectangles have in common with others.</summary>
+    public static IEnumerable<PixelRect> Shared(IEnumerable<PixelRect> rects, IReadOnlyCollection<PixelRect> others) =>
+        rects.SelectMany(rect => others.Select(rect.Intersect)).Where(both => !both.IsEmpty);
+
     /// <summary>
     /// The rectangles of lines that follow one another, with what two of them
     /// share divided between them, so that a translucent colour is not laid

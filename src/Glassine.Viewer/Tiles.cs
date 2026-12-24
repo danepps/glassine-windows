@@ -35,6 +35,10 @@ public sealed record TilePlan(
 
     public const int TileBytes = 4 * TileSize * TileSize;
 
+    /// <summary>The tiles of a page that an area in the layout's pixels touches.</summary>
+    public static IEnumerable<TileKey> Under(PageLayout layout, int page, DarkPaper? paper, PixelRect area) =>
+        Covering(layout[page], area.Intersect(layout[page]), TileSize).Select(place => new TileKey(page, place.Column, place.Row, new(layout.Scale, paper)));
+
     public static TilePlan Empty { get; } = new([], [], [], [], 0, 0);
 
     /// <param name="window">What is on screen, in the layout's pixels.</param>
