@@ -375,7 +375,7 @@ public sealed partial class ReaderView
     {
         var picker = new FileSavePicker(window.AppWindow.Id) { SuggestedFileName = name, DefaultFileExtension = extension };
         picker.FileTypeChoices.Add(kind, [extension]);
-        if (Path.GetDirectoryName(document.File?.Path) is { } folder && Directory.Exists(folder)) picker.SuggestedFolder = folder;
+        if (Path.GetDirectoryName(document.Path) is { } folder && Directory.Exists(folder)) picker.SuggestedFolder = folder;
         return (await picker.PickSaveFileAsync())?.Path;
     }
 

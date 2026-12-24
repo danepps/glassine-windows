@@ -73,6 +73,9 @@ public sealed class ReaderModel : INotifyPropertyChanged
 
     public bool HasSelection { get; private set => Set(ref field, value); }
 
+    /// <summary>The document lets itself be printed.</summary>
+    public bool CanPrint { get; private set => Set(ref field, value); }
+
     /// <summary>There is a selection, and the document takes highlights.</summary>
     public bool CanHighlight { get; private set => Set(ref field, value); }
 
@@ -91,6 +94,7 @@ public sealed class ReaderModel : INotifyPropertyChanged
     {
         var edits = from?.Highlights;
         CanSave = canEdit;
+        CanPrint = from is { CanPrint: true };
         HasSelection = hasSelection;
         CanCopy = hasSelection && from is { CanCopy: true };
         CanHighlight = canEdit && hasSelection;

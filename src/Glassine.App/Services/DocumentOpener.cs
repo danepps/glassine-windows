@@ -82,21 +82,40 @@ internal sealed class DocumentOpener : IAsyncDisposable
     /// <returns>Null when the text gives the page there is already, pictures and all.</returns>
     private async Task<ViewerDocument?> TypesetAsync(string path, string name, MarkdownLook look, string text, FileStamp? stamp, bool again = false, string? known = null)
     {
-        var layout = look.IsContinuous ? MarkdownLayout.Continuous : MarkdownLayout.Pages;
-        string? folder = Path.GetDirectoryName(path);
-        var style = new MarkdownOptions
-        {
-            Title = Path.GetFileNameWithoutExtension(path), StyleId = look.Style, BodySize = look.Size, Layout = layout, BaseDirectory = folder, Output = MarkdownOutput.Reader,
-        };
+        var (style, options) = Setting(path, look, again ? path + "\nagain" : path);
         if (known is not null && MarkdownRenderer.Render(text, style).HashOfHtml() == known) return null;
         // By name, so that another look chosen meanwhile ends this one.
-        var set = await typesetter.Value.TypesetAsync(text, style,
-            new TypesetOptions { BaseDirectory = folder, Layout = layout, DocumentId = again ? path + "\nagain" : path }).ConfigureAwait(false);
+        var set = await typesetter.Value.TypesetAsync(text, style, options).ConfigureAwait(false);
         var pdf = PdfDocument.Open(set.Pdf);
         var sizes = pdf.ReadPageSizes();
         return new(pdf, name, set.Outline.Select(entry =>
-            new OutlineRow(entry.Level, entry.Text, entry.PageIndex, Math.Max(0, sizes[entry.PageIndex].Height - entry.Y))).ToList(), path: path, stamp: stamp, page: set.HashOfHtml);
+            new OutlineRow(entry.Level, entry.Text, entry.PageIndex, Math.Max(0, sizes[entry.PageIndex].Height - entry.Y))).ToList(), path: path, stamp: stamp, page: set.HashOfHtml,
+            source: new(text, look));
     }
+
+    private static (MarkdownOptions Style, TypesetOptions Options) Setting(string path, MarkdownLook look, string? id)
+    {
+        var layout = look.IsContinuous ? MarkdownLayout.Continuous : MarkdownLayout.Pages;
+        string? folder = Path.GetDirectoryName(path);
+        return (new()
+        {
+            Title = Path.GetFileNameWithoutExtension(path), StyleId = look.Style, BodySize = look.Size, Layout = layout, BaseDirectory = folder, Output = MarkdownOutput.Reader,
+        }, new() { BaseDirectory = folder, Layout = layout, DocumentId = id });
+    }
+
+    /// <summary>
+    /// What is to leave the app, for a file or a printer: the PDF that is shown, always in pages. As on
+    /// the Mac it is made from what is on screen, and the file is not read again.
+    /// </summary>
+    /// <exception cref="PdfException"/>
+    /// <exception cref="TypesetException"/>
+    public Task<byte[]> ForOutputAsync(ViewerDocument shown) => Task.Run(async () =>
+    {
+        if (!shown.NeedsPages) return shown.Highlights.Current();
+        // With no name, so that it neither ends other typesetting nor is ended by it.
+        var (style, options) = Setting(shown.Path!, shown.Source!.Look with { IsContinuous = false }, id: null);
+        return (await typesetter.Value.TypesetAsync(shown.Source.Text, style, options).ConfigureAwait(false)).Pdf;
+    });
 
     /// <summary>What goes wrong with files and PDFs, and not with this program.</summary>
     public static bool IsExpected(Exception error) => error is PdfException or IOException or UnauthorizedAccessException;

@@ -29,6 +29,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         this.app = app;
         InitializeComponent();
         Dialogs = new(Root);
+        Printer = new(this);
         Dialogs.Closed += () =>
         {
             foreach (var tab in tabs) tab.Reader?.LookAtFile(); // none was read again meanwhile
@@ -98,6 +99,8 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     internal Dialogs Dialogs { get; }
+
+    internal Printer Printer { get; }
 
     private ReaderView? Reader => current?.Reader;
 
@@ -239,6 +242,8 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
 
     private void Save() => Reader?.Save();
     private void SaveAs() => Reader?.SaveAs();
+    private void Print() => Reader?.Print();
+    private void ExportAsPdf() => Reader?.ExportAsPdf();
     private void ExportHighlights() => Reader?.ExportHighlights();
     private void Undo() => Reader?.Undo();
     private void Redo() => Reader?.Redo();

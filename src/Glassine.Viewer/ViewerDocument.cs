@@ -10,6 +10,9 @@ namespace Glassine.Viewer;
 /// <param name="Left">Points from the left of the page; null to leave the window's place across it alone.</param>
 public sealed record OutlineRow(int Level, string Title, int? Page, double? Top, double? Left = null);
 
+/// <summary>Markdown as it was when it was typeset, and how that was done. The file, and the settings, can have changed since.</summary>
+public sealed record MarkdownSource(string Text, MarkdownLook Look);
+
 /// <summary>A document ready to be shown: the PDF, and what the window needs to know about it.</summary>
 public sealed class ViewerDocument : IDisposable
 {
@@ -18,14 +21,16 @@ public sealed class ViewerDocument : IDisposable
     /// <param name="path">The full path of what was opened, when that is not <paramref name="file"/>.</param>
     /// <param name="stamp">Of the file at <paramref name="path"/>, taken before it was read.</param>
     /// <param name="page">A hash of the page it was typeset from, with its pictures.</param>
+    /// <param name="source">The Markdown it was typeset from.</param>
     public ViewerDocument(PdfDocument pdf, string name, IReadOnlyList<OutlineRow>? outline = null, PdfFile? file = null, string? path = null,
-        FileStamp? stamp = null, string? page = null)
+        FileStamp? stamp = null, string? page = null, MarkdownSource? source = null)
     {
         Pdf = pdf;
         this.name = name;
         this.path = path;
         this.stamp = stamp;
         TypesetFrom = page;
+        Source = source;
         File = file;
         Highlights = new(this);
         PageSizes = pdf.ReadPageSizes();
@@ -54,6 +59,15 @@ public sealed class ViewerDocument : IDisposable
     /// <summary>For typeset Markdown, a hash of the page it was made from: another version of the file that gives the same looks the same.</summary>
     public string? TypesetFrom { get; }
 
+    /// <summary>Null for a PDF.</summary>
+    public MarkdownSource? Source { get; }
+
+    /// <summary>
+    /// It is one long page, which is a way to read and not a thing to hand someone or feed a
+    /// printer. For that it is typeset once more, in pages.
+    /// </summary>
+    public bool NeedsPages => Source is { Look.IsContinuous: true };
+
     /// <summary>The file has been written again, and says what it did.</summary>
     public void Accept(FileStamp now)
     {
@@ -70,6 +84,9 @@ public sealed class ViewerDocument : IDisposable
     public IReadOnlyList<OutlineRow> Outline => outline.Value;
 
     public string Readout(int page) => PageReadout.Text(page, Pdf.PageCount, Pdf.PageLabels[page]).String;
+
+    /// <summary>Whether the file lets itself be printed.</summary>
+    public bool CanPrint => PageSizes.Count > 0 && Pdf.Permissions.HasFlag(PdfPermissions.Print);
 
     /// <summary>Whether the file lets its text be copied.</summary>
     public bool CanCopy => Pdf.Permissions.HasFlag(PdfPermissions.Copy);

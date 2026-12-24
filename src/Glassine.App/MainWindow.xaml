@@ -55,6 +55,17 @@
                     </MenuFlyoutItem.KeyboardAccelerators>
                 </MenuFlyoutItem>
                 <MenuFlyoutSeparator />
+                <MenuFlyoutItem Text="Print…" IsEnabled="{x:Bind Model.CanPrint, Mode=OneWay}" Click="{x:Bind Print}">
+                    <MenuFlyoutItem.KeyboardAccelerators>
+                        <KeyboardAccelerator Modifiers="Control" Key="P" />
+                    </MenuFlyoutItem.KeyboardAccelerators>
+                </MenuFlyoutItem>
+                <MenuFlyoutSeparator />
+                <MenuFlyoutItem Text="Export as PDF…" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" Click="{x:Bind ExportAsPdf}">
+                    <MenuFlyoutItem.KeyboardAccelerators>
+                        <KeyboardAccelerator Modifiers="Control,Shift" Key="E" />
+                    </MenuFlyoutItem.KeyboardAccelerators>
+                </MenuFlyoutItem>
                 <MenuFlyoutItem Text="Export Highlights as Markdown…" Loaded="OnWholeItemLoaded" IsEnabled="{x:Bind Model.CanExportHighlights, Mode=OneWay}" Click="{x:Bind ExportHighlights}" />
                 <MenuFlyoutSeparator />
                 <MenuFlyoutItem Text="Settings…" Click="{x:Bind ShowSettings}" KeyboardAcceleratorTextOverride="Ctrl+," />
