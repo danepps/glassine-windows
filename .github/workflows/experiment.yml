@@ -1,8 +1,6 @@
 name: Typeset probe
 
 on:
-  push:
-    branches: [experiment/typeset-probe]
   workflow_dispatch:
 
 permissions:
@@ -10,47 +8,54 @@ permissions:
 
 jobs:
   probe:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: windows-latest }
+          - { arch: arm64, runner: windows-11-arm }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    env:
+      GlassineNativeDir: ${{ github.workspace }}\artifacts\native
     steps:
-      - uses: compnerd/gha-setup-swift@v0.5.1
-        with:
-          swift-version: swift-6.4.4-release
-          swift-build: 6.4.4-RELEASE
       - uses: actions/checkout@v6
         with:
           submodules: true
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 11.0.x
-
-      - name: Build the Swift library
+      - id: version
+        shell: bash
+        run: echo "package=$(git rev-parse HEAD:external/glassine)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v5
+        with:
+          path: artifacts/native
+          key: native-${{ matrix.arch }}-6.4.4-${{ steps.version.outputs.package }}-${{ hashFiles('tools/Copy-NativeDependencies.ps1', 'tools/Test-Architecture.ps1') }}
+          fail-on-cache-miss: true
+      - name: Set up the desktop
         run: |
-          $build = '-c', 'release', '--package-path', 'external/glassine/Core', '--product', 'GlassineMarkdownC', '--scratch-path', '.build/swift'
-          swift build @build
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          "GlassineNativeDir=$(swift build @build --show-bin-path)" >> $env:GITHUB_ENV
-
-      - name: Check the WebView2 runtime
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "$_" }
+          Get-Printer | Format-Table Name, DriverName, PortName
+          Get-PrinterDriver | Format-Table Name
+          Get-AppxPackage *Print* | Format-Table Name, Version
+          dotnet build tests/Glassine.App.SmokeTests -c Release
+      - if: matrix.arch == 'arm64'
+        run: ./tools/Clear-RunnerDesktop.ps1
+      - run: ./tools/Publish-App.ps1 -Variants aot -Runtime win-${{ matrix.arch }} -Destination artifacts/app
+      - name: Add a printer that prints to a file
         run: |
-          $id = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
-          $version = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\$id", "HKCU:\Software\Microsoft\EdgeUpdate\Clients\$id" |
-            Where-Object { Test-Path $_ } | ForEach-Object { (Get-ItemProperty $_).pv } | Select-Object -First 1
-          if ($version) { "Already installed: $version"; exit 0 }
-          'Not installed; fetching the Evergreen bootstrapper.'
-          Invoke-WebRequest https://go.microsoft.com/fwlink/p/?LinkId=2124703 -OutFile "$env:RUNNER_TEMP\webview2.exe"
-          Start-Process "$env:RUNNER_TEMP\webview2.exe" '/silent /install' -Wait
-
-      - name: Build the probe
-        run: dotnet build experiments/TypesetProbe -c Release
-
-      - name: Run the probe
-        timeout-minutes: 25
-        run: dotnet run --project experiments/TypesetProbe -c Release --no-build -- run artifacts/probe/out
-
+          Add-PrinterPort -Name "$env:RUNNER_TEMP\printed.pdf"
+          Add-Printer -Name 'Glassine Test' -DriverName 'Microsoft Print To PDF' -PortName "$env:RUNNER_TEMP\printed.pdf"
+          Get-Printer | Format-Table Name, DriverName, PortName
+          (New-Object -ComObject WScript.Network).SetDefaultPrinter('Glassine Test')
+      - name: Probe
+        if: always()
+        timeout-minutes: 10
+        run: tests/Glassine.App.Automation/bin/Release/net11.0-windows/Glassine.App.Automation.exe printprobe artifacts/app/aot/Glassine.exe artifacts/probe
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: probe
-          path: artifacts/probe/out
+          name: probe-${{ matrix.arch }}
+          path: artifacts/probe
           retention-days: 5

@@ -37,6 +37,7 @@ switch (command)
     case "tabs": Tabs(); break;
     case "colours": Colours(); break;
     case "about": About(); break;
+    case "printprobe": PrintProbe(); break;
     case "trial": Trial(); break;
     case "backdrops": Backdrops(); break;
     case "handovers": return HandOver(int.Parse(args[2])) ? 0 : 1;
@@ -611,4 +612,42 @@ void Backdrops()
                 Console.WriteLine(AppSession.Errors());
                 app.Quit();
             });
+}
+
+void PrintProbe()
+{
+    foreach (var (label, document) in ((string, string)[])[("pdf", sample), ("memo", memo)])
+        Try(label, () =>
+        {
+            using var app = new AppSession(exe, document);
+            app.WaitForText("PageReadout", text => text.StartsWith("Page 1 of"), "page 1");
+            app.OpenMenu("FileMenu");
+            Save(app, $"{label}-menu");
+            app.DismissMenu();
+            app.Press(VirtualKeyShort.KEY_P, VirtualKeyShort.CONTROL);
+            for (int look = 0; look < 4; look++)
+            {
+                Thread.Sleep(3000);
+                Console.WriteLine($"in front: {Screen.InFront()}");
+                using (var all = Screen.Capture(System.Windows.Forms.Screen.PrimaryScreen!.Bounds)) all.Save(Path.Combine(folder, $"{label}-print-{look}.png"));
+            }
+            using var automation = new FlaUI.UIA3.UIA3Automation();
+            foreach (var window in automation.GetDesktop().FindAllChildren())
+            {
+                Console.WriteLine($"== {window.Properties.Name.ValueOrDefault} | {window.Properties.ClassName.ValueOrDefault} | {window.Properties.ProcessId.ValueOrDefault}");
+                if (window.Properties.Name.ValueOrDefault?.Contains("Print") == true) Dump(window, 1);
+            }
+            foreach (var part in app.Window.FindAllDescendants()) if (part.Properties.ProcessId.ValueOrDefault != app.Process.Id) Line(part, 1);
+            app.Press(VirtualKeyShort.ESCAPE);
+            Thread.Sleep(3000);
+            Console.WriteLine(AppSession.Errors());
+            Save(app, $"{label}-after");
+            Console.WriteLine($"exit code {app.Quit()}");
+        });
+    void Line(FlaUI.Core.AutomationElements.AutomationElement e, int depth) => Console.WriteLine($"{new string(' ', 2 * depth)}{e.Properties.ControlType.ValueOrDefault} '{e.Properties.Name.ValueOrDefault}' #{e.Properties.AutomationId.ValueOrDefault} .{e.Properties.ClassName.ValueOrDefault} {e.Patterns.Value.PatternOrDefault?.Value.ValueOrDefault} {e.Properties.BoundingRectangle.ValueOrDefault}");
+    void Dump(FlaUI.Core.AutomationElements.AutomationElement e, int depth)
+    {
+        Line(e, depth);
+        foreach (var child in e.FindAllChildren()) Dump(child, depth + 1);
+    }
 }
