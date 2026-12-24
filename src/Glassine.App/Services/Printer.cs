@@ -52,13 +52,13 @@ internal sealed partial class Printer(Window window)
             if (IsElevated()) return Elevated; // it would say that it is shown, and not be
             Probe.Printing($"asked; supported: {PrintManager.IsSupported()}");
             if (!PrintManager.IsSupported()) return NotStarted;
-            var pdf = await open();
             nint handle = WinRT.Interop.WindowNative.GetWindowHandle(window);
             if (manager is null)
             {
                 manager = PrintManagerInterop.GetForWindow(handle);
                 manager.PrintTaskRequested += (_, e) => Interlocked.Exchange(ref next, null)?.Begin(e.Request);
             }
+            var pdf = await open();
             // While the dialog is there the window takes no keys. Of one that broke down nothing more is heard.
             foreach (var lost in jobs.Where(job => !job.IsPrinting).ToList()) lost.Abandon();
             jobs.Add(job = next = new PrintJob(pdf, name, window.DispatcherQueue));

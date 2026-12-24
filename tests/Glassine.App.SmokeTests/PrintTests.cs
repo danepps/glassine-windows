@@ -150,6 +150,32 @@ public class PrintTests
         Assert.Equal(0, app.Quit());
     }
 
+    /// <summary>Pages larger than Letter paper, made to fit on it, and in the middle.</summary>
+    [PrinterFact]
+    public void ALargePageCanBeFittedToThePaper()
+    {
+        EmptyPrinter();
+        string path = In("chart.pdf");
+        SamplePdf.Write(path, 1);
+        string file = File.ReadAllText(path, System.Text.Encoding.Latin1);
+        Assert.Contains("[0 0 612 792]", file);
+        File.WriteAllText(path, file.Replace("[0 0 612 792]", "[0 0 918 990]"), System.Text.Encoding.Latin1);
+        using var app = Open(path);
+        var dialog = Ask(app, path);
+        dialog.Choose("GlassinePageScaling_ItemList", "Fit to paper");
+        dialog.WaitForPreview();
+        dialog.Print();
+        using var printed = WaitForPrinted();
+        using var source = PdfDocument.Open(path);
+        Assert.Equal(1, printed.PageCount);
+        // Two thirds of 918 by 990 points is 612 by 660, which leaves 66 above.
+        byte[] fitted = source.Pages[0].Render(new(0, 0, 612, 660), 2.0 / 3, new PdfRenderOptions { ForPrinting = true });
+        byte[] sheet = Draw(printed, 0);
+        Assert.InRange(Difference(fitted, sheet[(4 * 612 * 66)..(4 * 612 * 726)]), 0, 4);
+        Assert.True(Difference(fitted, sheet[..(4 * 612 * 660)]) > 6, "This test cannot tell where the page is.");
+        Assert.Equal(0, app.Quit());
+    }
+
     [PrinterFact]
     public void ClosingWhileItPrintsAsksFirst()
     {
