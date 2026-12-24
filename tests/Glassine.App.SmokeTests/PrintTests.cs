@@ -3,6 +3,7 @@ using FlaUI.Core.WindowsAPI;
 using Glassine.App.Automation;
 using Glassine.Core;
 using Glassine.Pdf;
+using PrintDialog = Glassine.App.Automation.PrintDialog;
 
 namespace Glassine.App.SmokeTests;
 
