@@ -47,7 +47,9 @@ Open files with Ctrl+O, or drop them on the list of recent documents. The
 
 - Images from the web in Markdown. Glassine does not go online for a document.
 - Updates. Download a newer build instead.
-- Opening a file by double-clicking it in File Explorer.
+- Opening a file by double-clicking it in File Explorer. For now, right-click
+  the file, choose Open with, then Choose another app, and find `Glassine.exe`
+  in its folder. This has not been tried on a real PC yet.
 - Dragging a tab out to make a window.
 
 ## Worth trying
