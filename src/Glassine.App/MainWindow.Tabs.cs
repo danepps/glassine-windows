@@ -62,7 +62,7 @@ public sealed partial class MainWindow
     internal void ReceiveFiles()
     {
         if (closing || mayClose || SingleInstance.Take() is not { Count: > 0 } launches) return;
-        if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter) presenter.Restore();
+        if (presenter.State == OverlappedPresenterState.Minimized) presenter.Restore();
         Activate();
         SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
         foreach (string file in launches.SelectMany(files => files))

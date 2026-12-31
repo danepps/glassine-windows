@@ -9,6 +9,12 @@ namespace Glassine.App;
 /// <summary>The window's size and place, which are as they were when it last closed.</summary>
 public sealed partial class MainWindow
 {
+    /// <summary>
+    /// Made here and held on to. In the app compiled ahead of time AppWindow.Presenter is not known to be an
+    /// OverlappedPresenter, so that asking whether it is one says no.
+    /// </summary>
+    private readonly OverlappedPresenter presenter = OverlappedPresenter.Create();
+
     private WindowPlacement place = WindowPlacement.First(0, 0);
     private bool isMoved; // by the reader, or by Windows
     private double leastFor; // the display scale that the least size was given for
@@ -16,6 +22,7 @@ public sealed partial class MainWindow
     /// <summary>AppWindow counts in pixels, whatever the display's scale is.</summary>
     private void PlaceWindow()
     {
+        AppWindow.SetPresenter(presenter);
         var kept = app.History.Window;
         var area = kept is null ? DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest)
             : DisplayArea.GetFromRect(new((int)kept.X, (int)kept.Y, (int)WindowPlacement.LeastWidth, (int)WindowPlacement.LeastHeight), DisplayAreaFallback.Nearest);
@@ -32,13 +39,13 @@ public sealed partial class MainWindow
     /// <summary>Shows the window for the first time.</summary>
     internal void Appear()
     {
-        if (place.IsMaximized && AppWindow.Presenter is OverlappedPresenter presenter) presenter.Maximize();
+        if (place.IsMaximized) presenter.Maximize();
         Activate();
     }
 
     private void OnWindowChanged(AppWindow sender, AppWindowChangedEventArgs e)
     {
-        if (!e.DidPositionChange && !e.DidSizeChange && !e.DidPresenterChange || sender.Presenter is not OverlappedPresenter presenter) return;
+        if (!e.DidPositionChange && !e.DidSizeChange && !e.DidPresenterChange) return;
         if (presenter.State == OverlappedPresenterState.Minimized) return; // it comes back as it was
         isMoved = true;
         if (presenter.State == OverlappedPresenterState.Maximized)
@@ -61,8 +68,7 @@ public sealed partial class MainWindow
     private void LimitSize(DisplayArea area, double scale)
     {
         leastFor = scale;
-        if (AppWindow.Presenter is OverlappedPresenter presenter)
-            (presenter.PreferredMinimumWidth, presenter.PreferredMinimumHeight) = WindowPlacement.Least(Usable(area), scale);
+        (presenter.PreferredMinimumWidth, presenter.PreferredMinimumHeight) = WindowPlacement.Least(Usable(area), scale);
     }
 
     private static PixelRect Usable(DisplayArea area) => new(area.WorkArea.X, area.WorkArea.Y, area.WorkArea.Width, area.WorkArea.Height);

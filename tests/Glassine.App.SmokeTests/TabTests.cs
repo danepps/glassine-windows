@@ -277,6 +277,20 @@ public class TabTests
     }
 
     [Fact]
+    public void AnotherLaunchBringsBackAMinimizedWindow()
+    {
+        using var app = new AppSession(exe, Sample("first.pdf", 3), settings);
+        Expect(app, "Page 1 of 3");
+        var state = app.Window.Patterns.Window.Pattern;
+        state.SetWindowVisualState(WindowVisualState.Minimized);
+        AppSession.WaitFor("the window to go", () => state.WindowVisualState.Value == WindowVisualState.Minimized ? app : null);
+        LaunchAgain(Sample("second.pdf", 7));
+        AppSession.WaitFor("the window to come back", () => state.WindowVisualState.Value == WindowVisualState.Normal ? app : null);
+        Expect(app, "Page 1 of 7");
+        Assert.Equal(0, app.Quit());
+    }
+
+    [Fact]
     public void TheWindowOpensAsItWasLeft()
     {
         string first = Sample("first.pdf", 3);
