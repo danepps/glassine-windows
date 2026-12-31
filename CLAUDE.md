@@ -20,3 +20,7 @@ possible, say so before relying on memory of it.
 
 The Mac and iOS apps and the shared Swift package are in `danepps/glassine`
 (public). The Mac app is the specification for behaviour here.
+
+## Putting decisions to Dan
+
+Put decisions to Dan one at a time (set 2026-12-31). When several wait for him, ask about one, wait for the answer, then ask the next: what the choice is in plain terms, the options, what you recommend and why, then the question on its own line, marked 'Decision N of M'. A report may say how many decisions are waiting; it does not list them for answering at once. Log each answer in `../glassine-notes/HANDOFF.md` with the date.
