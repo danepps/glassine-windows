@@ -250,13 +250,14 @@ What Glassine keeps is in `%LOCALAPPDATA%\Glassine`:
 - `settings.json`: the settings.
 - `settings.history.json`: the paths of the last 30 documents opened, when, and
   how many pages they had; and for the last 500 read, the path, page, place on
-  it, zoom, whether the sidebar was open, and when.
-- `errors.log`: the errors that ended the app, if any did. They can name files.
+  it, zoom, whether the sidebar was open, and when. Also where the window was.
+- `errors.log`: the errors that ended the app, if any did, and a few that it got
+  over. They can name files.
 - `Typesetter`: the WebView2 runtime's own files. It runs in private mode, so
   no document is among them.
 
 Clear History, in the File menu, in Settings and on the list of recent documents,
-empties the second file. The documents are not touched. Those that are open stay
+takes all but the window out of the second file. The documents are not touched. Those that are open stay
 open, and the place in them is kept again. (On the Mac, Clear Menu empties only the
 system's list of recent files.)
 

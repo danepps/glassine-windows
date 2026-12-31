@@ -37,7 +37,7 @@ Nothing is installed. To remove Glassine, delete its folder and the one under
 - Exporting Markdown, or a PDF with its highlights, as a PDF.
 - Printing, with a preview, from Windows' print dialog.
 - Dark mode, dark paper, zoom, and the style and size of Markdown.
-- It opens a document where you left it.
+- It opens a document where you left it, and the window as large and where it was.
 - When another program saves an open file, Glassine shows the new version.
 
 Open files with Ctrl+O, or drop them on the list of recent documents. The
@@ -83,8 +83,8 @@ In `%LOCALAPPDATA%\Glassine` (paste that into File Explorer):
 
 - `settings.json`: your settings.
 - `settings.history.json`: the paths of files you opened lately, and your place
-  in each. File > Clear History empties it.
-- `errors.log`: errors that ended the app, if there were any.
+  in each, and where the window was. File > Clear History takes the files out.
+- `errors.log`: errors that ended the app, or that it got over, if there were any.
 - `Typesetter`: files of the WebView2 runtime, which lays out Markdown. Your
   documents are not in it.
 

@@ -1,3 +1,4 @@
+using Glassine.App.Diagnostics;
 using Glassine.Core;
 using Glassine.Pdf;
 using Glassine.Viewer;
@@ -47,6 +48,26 @@ internal sealed class Dialogs(FrameworkElement root)
         CloseButtonText = close,
         DefaultButton = first ?? (primary is null ? ContentDialogButton.Close : ContentDialogButton.Primary),
     });
+
+    /// <summary>
+    /// Gets files from Windows, by its dialog or by a drop. Should that fail, for whatever reason, the reader is
+    /// told: nothing awaits the command that asked, so the error would end the app.
+    /// </summary>
+    /// <param name="problem">What to say then.</param>
+    /// <returns>Null also when it failed.</returns>
+    public async Task<T?> PickAsync<T>(Func<Task<T?>> pick, string problem = "Windows could not show its file dialog.") where T : class
+    {
+        try
+        {
+            return await pick();
+        }
+        catch (Exception error)
+        {
+            ErrorLog.Caught("getting files from Windows", error);
+            await AskAsync(problem, error.Message, null, null, "OK");
+            return null;
+        }
+    }
 
     /// <summary>Shows the whole of an address and asks whether to open it. Enter and Escape do not.</summary>
     public async Task<bool> AskToOpenAsync(string address) => await ShowAsync(new()

@@ -18,6 +18,22 @@ public static partial class Screen
         return Rectangle.FromLTRB(frame.Left, frame.Top, frame.Right, frame.Bottom);
     }
 
+    [LibraryImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool GetWindowRect(nint window, out NativeRect value);
+
+    [LibraryImport("user32", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
+
+    /// <summary>Moves and sizes a window, as Windows does for a reader who drags it.</summary>
+    /// <param name="to">All of it, with that border.</param>
+    public static void Place(nint window, Rectangle to)
+    {
+        const uint keepOrder = 0x4, activateNothing = 0x10;
+        if (!SetWindowPos(window, 0, to.X, to.Y, to.Width, to.Height, keepOrder | activateNothing)) throw new System.ComponentModel.Win32Exception();
+    }
+
+    /// <summary>All of the window, with that border.</summary>
+    public static Rectangle WholeOf(nint window) =>
+        GetWindowRect(window, out var whole) ? Rectangle.FromLTRB(whole.Left, whole.Top, whole.Right, whole.Bottom) : Rectangle.Empty;
+
     public static Bitmap Capture(Rectangle area)
     {
         var picture = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppRgb);

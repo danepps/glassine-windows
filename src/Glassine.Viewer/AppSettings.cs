@@ -50,6 +50,8 @@ public sealed class SettingsStore(string path)
 {
     private AppSettings current = new();
     private FileStamp? read;
+    private bool isUnread; // there is a file, and it cannot be read now
+    private readonly List<Func<AppSettings, AppSettings>> owed = []; // changes that are not in the file yet
 
     /// <summary>A setting has been changed here, and holds from now on.</summary>
     public event Action? Changed;
@@ -62,13 +64,19 @@ public sealed class SettingsStore(string path)
             {
                 if (FileStamp.Of(path) is { } now && now != read)
                 {
-                    current = JsonSerializer.Deserialize(File.ReadAllBytes(path), SettingsJson.Default.AppSettings) ?? new();
+                    var kept = JsonSerializer.Deserialize(File.ReadAllBytes(path), SettingsJson.Default.AppSettings) ?? new();
+                    current = owed.Aggregate(kept, (settings, change) => change(settings));
                     read = now;
                 }
+                isUnread = false;
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+            catch (JsonException)
             {
-                // Unreadable: go on with what is known.
+                isUnread = false; // damaged: go on with what is known, and write over it
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                isUnread = true; // go on with what is known, and leave it alone
             }
             return current;
         }
@@ -79,8 +87,9 @@ public sealed class SettingsStore(string path)
     public bool Update(Func<AppSettings, AppSettings> change)
     {
         var changed = change(Current);
-        if (changed == current) return true;
+        if (changed == current && owed.Count == 0) return true;
         current = changed;
+        owed.Add(change);
         bool isKept = Write();
         Changed?.Invoke();
         return isKept;
@@ -88,11 +97,13 @@ public sealed class SettingsStore(string path)
 
     private bool Write()
     {
+        if (isUnread) return false; // it would be lost
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             AtomicFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(current, SettingsJson.Default.AppSettings));
             read = FileStamp.Of(path);
+            owed.Clear();
             return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)

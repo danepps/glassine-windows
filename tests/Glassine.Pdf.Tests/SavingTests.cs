@@ -152,6 +152,42 @@ public class SavingTests
     }
 
     [Fact]
+    public void AFileWrittenMeanwhileIsNotReplaced()
+    {
+        using var scratch = new ScratchFolder();
+        string path = scratch.File("memo");
+        File.WriteAllText(path, "old");
+        var date = AtomicFile.Write(path, "new"u8, found => Demand("old", found));
+        Assert.Equal(("new", date), (File.ReadAllText(path), File.GetLastWriteTimeUtc(path)));
+
+        // Written before the last look, and after it.
+        Assert.Throws<InvalidOperationException>(() => AtomicFile.Write(path, "newer"u8, found => Demand("old", found)));
+        Assert.Equal("new", File.ReadAllText(path));
+        int looks = 0;
+        Assert.Throws<InvalidOperationException>(() => AtomicFile.Write(path, "newer"u8, found =>
+        {
+            Demand("new", found);
+            if (looks++ == 0) File.WriteAllText(path, "theirs");
+        }));
+        Assert.Equal("theirs", File.ReadAllText(path));
+
+        // And written yet again before that one could be put back: the last stays.
+        looks = 0;
+        Assert.Throws<InvalidOperationException>(() => AtomicFile.Write(path, "newer"u8, found =>
+        {
+            File.WriteAllText(path, looks++ == 0 ? "second" : "third");
+            if (looks == 2) throw new InvalidOperationException();
+        }));
+        Assert.Equal("third", File.ReadAllText(path));
+        Assert.Equal([path], Directory.GetFiles(scratch.Path));
+
+        static void Demand(string known, string found)
+        {
+            if (File.ReadAllText(found) != known) throw new InvalidOperationException();
+        }
+    }
+
+    [Fact]
     public void ALinkIsFollowedAndPermissionsAreKept()
     {
         if (OperatingSystem.IsWindows()) return; // making a link there needs a privilege

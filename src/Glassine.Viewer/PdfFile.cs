@@ -57,6 +57,7 @@ public sealed class FileChangedException() : IOException("The file was changed b
 public sealed class PdfFile(string path, FileStamp? stamp)
 {
     private Task saving = Task.CompletedTask;
+    private bool isElsewhere; // what is being saved is another file
     private byte[]? saved; // the hash of what was last written, once something has been
 
     public string Path { get; private set; } = path;
@@ -78,6 +79,8 @@ public sealed class PdfFile(string path, FileStamp? stamp)
     /// <summary>
     /// Writes what has changed, if anything has, and what changes during the
     /// writing. When it fails the file is as it was, and the changes still count as unsaved.
+    /// Asked for while the document is being saved as another file, it follows that, and goes
+    /// to whichever file is then the document's.
     /// </summary>
     /// <exception cref="FileChangedException"/>
     /// <exception cref="IOException"/>
@@ -86,7 +89,15 @@ public sealed class PdfFile(string path, FileStamp? stamp)
     public Task SaveAsync(ViewerDocument document)
     {
         if (saving.IsCompleted) saving = Save();
+        else if (isElsewhere) saving = After(saving);
+        isElsewhere = false;
         return saving;
+
+        async Task After(Task other)
+        {
+            await Settle(other);
+            await Save();
+        }
 
         async Task Save()
         {
@@ -98,21 +109,27 @@ public sealed class PdfFile(string path, FileStamp? stamp)
     /// <inheritdoc cref="SaveAsync"/>
     public async Task SaveAsAsync(ViewerDocument document, string newPath)
     {
-        try
-        {
-            await saving;
-        }
-        catch (Exception)
-        {
-            // Told to whoever asked for that save. This one may well go better.
-        }
-        saving = Save();
-        await saving;
+        while (IsSaving) await Settle(saving);
+        var mine = saving = Save();
+        isElsewhere = true;
+        await mine;
 
         async Task Save()
         {
             await Task.Run(() => Write(document, newPath, onlyOverKnown: false));
             Path = newPath;
+        }
+    }
+
+    /// <summary>Waits for a save to end, well or not. What went wrong is told to whoever asked for it, and the next may go better.</summary>
+    private static async Task Settle(Task other)
+    {
+        try
+        {
+            await other;
+        }
+        catch (Exception)
+        {
         }
     }
 
@@ -122,15 +139,32 @@ public sealed class PdfFile(string path, FileStamp? stamp)
         var (bytes, point) = document.Highlights.ToBytes();
         document.Pdf.Check(bytes);
         Demand(); // again, since a large file takes a while
-        AtomicFile.Write(target, bytes);
-        stamp = FileStamp.Of(target);
+        FileStamp mine = new(bytes.LongLength, AtomicFile.Write(target, bytes, onlyOverKnown ? DemandKnown : null));
         saved = SHA256.HashData(bytes);
+        // Not simply the date there is now: another program can have written the file since, and that has to show.
+        stamp = FileStamp.Of(target) is { } now && now != mine && IsKnown(target) ? now : mine;
         document.Highlights.Saved(point);
 
         // A file that has gone is made anew.
         void Demand()
         {
             if (onlyOverKnown && FileStamp.Of(target) is { } now && now != stamp) throw new FileChangedException();
+        }
+
+        // Size and date can be the same and the contents not.
+        void DemandKnown(string found)
+        {
+            if (IsKnown(found)) return;
+            stamp = null; // whatever date it has, it is not the version that is open
+            throw new FileChangedException();
+        }
+
+        bool IsKnown(string found)
+        {
+            using var stream = new FileStream(found, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            byte[] there = new byte[stream.Length];
+            stream.ReadExactly(there);
+            return Holds(document, there);
         }
     }
 }

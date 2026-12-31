@@ -6,7 +6,8 @@ namespace Glassine.App.Diagnostics;
 
 /// <summary>
 /// Writes the error that ends the app to a file, since Windows shows neither it
-/// nor any message. When the harness asks, writes every exception.
+/// nor any message, and the few it gets over that should not have come about.
+/// When the harness asks, writes every exception.
 /// </summary>
 internal static class ErrorLog
 {
@@ -26,6 +27,9 @@ internal static class ErrorLog
     }
 
     public static void Watch(Application app) => app.UnhandledException += (_, e) => Write("UNHANDLED IN XAML", $"{e.Message}\n{e.Exception}");
+
+    /// <summary>An error that did not end the app, and should not have come about.</summary>
+    public static void Caught(string where, Exception error) => Write($"caught in {where}", error);
 
     public static void Note(string text)
     {

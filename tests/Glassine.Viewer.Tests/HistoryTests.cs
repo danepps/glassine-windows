@@ -148,6 +148,54 @@ public sealed class HistoryTests : IDisposable
         Assert.True(File.Exists(Path.Combine(blocked, "history.json")));
     }
 
+    /// <summary>As a virus scanner can hold it for a moment.</summary>
+    [Fact]
+    public void AFileThatCannotBeReadNowLosesNothing()
+    {
+        var before = Open();
+        before.Opened("/a.pdf", 1);
+        before.Opened("/b.pdf", 2);
+        before.Remember("/a.pdf", new(7));
+        before.Remember("/b.pdf", new(3));
+        before.Window = new(10, 20, 700, 500, true);
+        before.Save();
+
+        var history = Open();
+        using (new FileStream(File_, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.Empty(history.Recents);
+            history.Opened("/c.pdf", 3);
+            history.Remember("/b.pdf", new(4));
+            history.Forget("/a.pdf");
+            Assert.False(history.Save());
+        }
+        Assert.True(history.Save());
+        foreach (var known in (ReadingHistory[])[history, Open()])
+        {
+            Assert.Equal(["/c.pdf", "/b.pdf"], known.Recents.Select(entry => entry.Path));
+            Assert.Equal(7, known.PositionIn("/a.pdf")!.Page);
+            Assert.Equal(4, known.PositionIn("/b.pdf")!.Page);
+            Assert.Equal(new(10, 20, 700, 500, true), known.Window);
+        }
+    }
+
+    [Fact]
+    public void ClearingKeepsTheWindow()
+    {
+        var history = Open();
+        history.Opened("/a.pdf", 1);
+        history.Window = new(10, 20, 700, 500);
+        history.Save();
+        history = Open();
+        history.Clear();
+        history.Save();
+        Assert.Empty(Open().Recents);
+        Assert.Equal(new(10, 20, 700, 500), Open().Window);
+        File.WriteAllText(File_, """{ "recents": [ { "path": "/b.pdf", "opened": "2026-03-01T10:00:00+00:00" } ], "window": "no" }""");
+        Assert.Null(Open().Window);
+        Assert.Single(Open().Recents);
+    }
+
     [Fact]
     public void TheListSaysWhereAndHowFar()
     {

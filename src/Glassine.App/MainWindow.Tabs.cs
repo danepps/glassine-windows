@@ -20,7 +20,7 @@ public sealed partial class MainWindow
     private sealed class Tab(TabViewItem item, Tab? from)
     {
         public TabViewItem Item { get; } = item;
-        public Tab? From { get; } = from;
+        public Tab? From { get; set; } = from;
 
         /// <summary>It showed the list of recent documents, and is to do so again if what was chosen cannot be opened.</summary>
         public bool BeganAsRecents { get; set; }
@@ -62,7 +62,7 @@ public sealed partial class MainWindow
     internal void ReceiveFiles()
     {
         if (closing || mayClose || SingleInstance.Take() is not { Count: > 0 } launches) return;
-        if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter) presenter.Restore();
+        if (presenter.State == OverlappedPresenterState.Minimized) presenter.Restore();
         Activate();
         SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
         foreach (string file in launches.SelectMany(files => files))
@@ -129,7 +129,7 @@ public sealed partial class MainWindow
 
     private void Put(Tab tab, UserControl view, string title)
     {
-        tab.Reader?.Close();
+        tab.Reader?.LetGo();
         if (tab.View is { } old) Views.Children.Remove(old);
         tab.View = view;
         tab.Item.Header = title;
@@ -259,7 +259,7 @@ public sealed partial class MainWindow
     {
         if (tab.Reader is { } reader)
         {
-            if (reader.HasUnsaved) BringForward(tab); // there may be something to ask
+            if (reader.HoldsUpClosing) BringForward(tab); // there may be something to ask
             if (!await reader.LeaveAsync()) return false;
         }
         if (!tabs.Contains(tab)) return true; // closed meanwhile
@@ -269,10 +269,7 @@ public sealed partial class MainWindow
             app.SaveHistory();
             return true;
         }
-        Reader?.KeepPlace();
-        mayClose = true;
-        Close();
-        return true;
+        return await CloseWindowAsync(); // which may have pages to print yet
     }
 
     private void Remove(Tab tab)
@@ -285,38 +282,55 @@ public sealed partial class MainWindow
             BringForward(tabs.First(other => ReferenceEquals(other.Item, next)));
         }
         tabs.Remove(tab);
+        // Or it, and its document, would be kept for as long as they are.
+        foreach (var other in tabs.Where(other => other.From == tab)) other.From = tab.From;
         Strip.TabItems.Remove(tab.Item);
-        tab.Reader?.Close();
+        tab.Reader?.LetGo();
         Views.Children.Remove(tab.View);
     }
 
-    /// <summary>Closes every tab, unless the reader would rather keep one with something unsaved.</summary>
-    private async void CloseWindow()
+    private async void CloseWindow() => await CloseWindowAsync();
+
+    /// <summary>Closes every tab, unless the reader would rather keep one with something unsaved, or wait for the printer.</summary>
+    /// <returns>False when it stays open.</returns>
+    private async Task<bool> CloseWindowAsync()
     {
-        if (closing) return;
+        if (closing) return false;
         closing = true;
+        bool closes = false;
         try
         {
-            foreach (var tab in tabs.Where(tab => tab.Reader is { HasUnsaved: true }).ToList())
+            bool asked = false;
+            while (true)
             {
-                BringForward(tab);
-                if (await tab.Reader!.LeaveAsync()) continue;
-                DispatcherQueue.TryEnqueue(ReceiveFiles); // it stays open after all
-                return;
+                // Looked for anew each time: the others can change while one is asked about.
+                if (tabs.FirstOrDefault(tab => tab.Reader is { HoldsUpClosing: true }) is { } tab)
+                {
+                    BringForward(tab);
+                    if (!await tab.Reader!.LeaveAsync()) return false;
+                }
+                else if (Printer.IsPrinting && !asked)
+                {
+                    asked = true;
+                    if (await Dialogs.AskAsync("Glassine is still printing.", "The pages that have not gone to the printer will not be printed if it closes now.",
+                        "Close Anyway", null, "Keep Open", ContentDialogButton.Close) != ContentDialogResult.Primary) return false;
+                }
+                else break;
             }
-            if (Printer.IsPrinting && await Dialogs.AskAsync("Glassine is still printing.", "The pages that have not gone to the printer will not be printed if it closes now.",
-                "Close Anyway", null, "Keep Open", ContentDialogButton.Close) != ContentDialogResult.Primary)
-            {
-                DispatcherQueue.TryEnqueue(ReceiveFiles);
-                return;
-            }
+            closes = true;
         }
         finally
         {
             closing = false;
+            if (!closes)
+            {
+                foreach (var tab in tabs) tab.Reader?.Stay();
+                DispatcherQueue.TryEnqueue(ReceiveFiles); // it stays open after all
+            }
         }
         Reader?.KeepPlace();
         mayClose = true;
         Close();
+        return true;
     }
 }

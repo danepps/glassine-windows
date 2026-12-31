@@ -20,11 +20,12 @@ public sealed class AppSession : IDisposable
     public Window Window { get; }
 
     /// <param name="asStandardUser">Without the administrator rights of the test: see <see cref="StandardUser"/>.</param>
-    public AppSession(string exe, string? document = null, IReadOnlyDictionary<string, string>? settings = null, bool asStandardUser = false)
+    /// <param name="moves">Puts the window where all of it is sure to be on the screen.</param>
+    public AppSession(string exe, string? document = null, IReadOnlyDictionary<string, string>? settings = null, bool asStandardUser = false, bool moves = true)
     {
         Process = Start(exe, document, settings, asStandardUser: asStandardUser);
         Window = WaitFor("the window", () => FindWindow());
-        Window.Move(40, 20); // so that all of it is on the screen
+        if (moves) Window.Move(40, 20); // so that all of it is on the screen
         ToFront();
     }
 
@@ -469,6 +470,14 @@ public sealed class AppSession : IDisposable
             OnClipboard(() => text = System.Windows.Forms.Clipboard.GetText());
         }
         return text;
+    }
+
+    /// <summary>Does something while no program can use the clipboard.</summary>
+    public static void WithoutClipboard(Action work)
+    {
+        if (!Handovers.OpenClipboard(0)) throw new InvalidOperationException("Another program has the clipboard.");
+        try { work(); }
+        finally { Handovers.CloseClipboard(); }
     }
 
     /// <summary>The clipboard answers only to a thread of the old kind.</summary>

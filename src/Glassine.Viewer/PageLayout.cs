@@ -22,10 +22,13 @@ public sealed class PageLayout
     /// <param name="scale">Device pixels to the point.</param>
     /// <param name="viewportWidth">In device pixels. The column is centred in it when it is narrower.</param>
     /// <param name="gap">Device pixels around and between pages.</param>
-    public PageLayout(IReadOnlyList<(double Width, double Height)> sizes, double scale, double viewportWidth, int gap)
+    /// <param name="density">The display scale this is for: device pixels to the device-independent one.</param>
+    public PageLayout(IReadOnlyList<(double Width, double Height)> sizes, double scale, double viewportWidth, int gap, double density = 1)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(scale);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(density);
         Scale = scale;
+        Density = density;
         Gap = gap;
         pages = new PixelRect[sizes.Count];
         double widest = 0;
@@ -41,11 +44,25 @@ public sealed class PageLayout
         Height = pages.Length == 0 ? 0 : y;
     }
 
+    /// <summary>The layout for a window on a display.</summary>
+    /// <param name="zoom">As in <see cref="ZoomLevels"/>.</param>
+    /// <param name="density">The display scale.</param>
+    /// <param name="viewportWidth">Device-independent pixels; and so <paramref name="gap"/>.</param>
+    public static PageLayout For(IReadOnlyList<(double Width, double Height)> sizes, double zoom, double density, double viewportWidth, double gap) =>
+        new(sizes, zoom * ZoomLevels.ActualSize * density, viewportWidth * density, (int)Math.Round(gap * density), density);
+
     /// <summary>The size of the page's image. The same rounding as <c>PdfPage.PixelSize</c>, which the tiles are cut by.</summary>
     public static (int Width, int Height) PageSize((double Width, double Height) points, double scale) =>
         (Math.Max(1, (int)Math.Round(points.Width * scale)), Math.Max(1, (int)Math.Round(points.Height * scale)));
 
     public double Scale { get; }
+
+    /// <summary>
+    /// The display scale it was made for. The window's own offsets are to be converted by this and not
+    /// by the display's scale now, which can have changed since.
+    /// </summary>
+    public double Density { get; }
+
     public int Gap { get; }
     public double Width { get; }
     public double Height { get; }
@@ -114,6 +131,9 @@ public sealed class PageLayout
     /// <summary>Where to scroll to for a place that <see cref="SpotAt"/> gave.</summary>
     public (double X, double Y) PointAt(int page, double? top, double? left) =>
         (left is { } across ? pages[page].X + across * Scale : 0, top is { } down ? pages[page].Y + down * Scale : Scrolling.PageTop(this, page));
+
+    /// <summary>What is at an offset of the window's, in device-independent pixels.</summary>
+    public PageAnchor AnchorAtOffset(double x, double y) => AnchorAt(x * Density, y * Density);
 
     public PageAnchor AnchorAt(double x, double y)
     {

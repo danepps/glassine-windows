@@ -103,6 +103,7 @@ internal sealed partial class PdfView : UserControl
         {
             display = XamlRoot;
             display.Changed += OnDisplayChanged;
+            FollowDisplay(); // it can have changed while the view was out of the window
         };
         Unloaded += (_, _) => display?.Changed -= OnDisplayChanged; // the window outlives its tabs
     }
@@ -120,9 +121,13 @@ internal sealed partial class PdfView : UserControl
     /// <summary>Every tile in the window has been drawn, for the first time since the document was shown.</summary>
     public event Action? FirstDrawn;
 
-    private double Density => XamlRoot?.RasterizationScale ?? 1;
+    /// <summary>
+    /// The display scale the pages are laid out for. Everything that has to do with the layout goes by this: the
+    /// display's own can be another already, until <see cref="Arrange"/> has laid them out for that.
+    /// </summary>
+    private double Density => layout?.Density ?? DisplayDensity;
 
-    private double PixelsPerPoint => zoom * ZoomLevels.ActualSize * Density;
+    private double DisplayDensity => XamlRoot?.RasterizationScale ?? layout?.Density ?? 1;
 
     private (double X, double Y) Offset => pending ?? (scroller.HorizontalOffset, scroller.VerticalOffset);
 
@@ -148,9 +153,12 @@ internal sealed partial class PdfView : UserControl
         }
     }
 
-    private void OnDisplayChanged(XamlRoot sender, XamlRootChangedEventArgs e)
+    private void OnDisplayChanged(XamlRoot sender, XamlRootChangedEventArgs e) => FollowDisplay();
+
+    /// <summary>Lays the pages out for the display's scale if that has changed. Out of sight that waits for <see cref="Wake"/>.</summary>
+    private void FollowDisplay()
     {
-        if (layout is not null && layout.Scale != PixelsPerPoint) Arrange(Anchor(0, 0), 0, 0);
+        if (layout is not null && !isAsleep && layout.Density != DisplayDensity) Arrange(Anchor(0, 0), 0, 0);
     }
 
     /// <summary>
@@ -344,7 +352,11 @@ internal sealed partial class PdfView : UserControl
     {
         isAsleep = false;
         if (layout is null) Arrange(default, 0, 0); // shown while out of sight
-        else Refresh();
+        else
+        {
+            FollowDisplay();
+            Refresh();
+        }
     }
 
     /// <summary>In device-independent pixels from the top of the document.</summary>
@@ -379,7 +391,7 @@ internal sealed partial class PdfView : UserControl
 
     /// <summary>What is at a point of the window.</summary>
     private PageAnchor Anchor(double x, double y) =>
-        layout?.AnchorAt((Offset.X + x) * Density, (Offset.Y + y) * Density) ?? default;
+        layout?.AnchorAtOffset(Offset.X + x, Offset.Y + y) ?? default;
 
     /// <summary>Lays the pages out again, and scrolls so that a place on a page is at a point of the window.</summary>
     private void Arrange(PageAnchor keep, double x, double y)
@@ -388,7 +400,7 @@ internal sealed partial class PdfView : UserControl
         // Out of sight, the scroller goes nowhere, and the place would be lost.
         if (document is null || scroller.ViewportWidth <= 0 || first && isAsleep) return;
         if (fitsWidth) zoom = ZoomLevels.FitWidth(document.PageSizes, scroller.ViewportWidth, Gap);
-        layout = new(document.PageSizes, PixelsPerPoint, scroller.ViewportWidth * Density, (int)Math.Round(Gap * Density));
+        layout = PageLayout.For(document.PageSizes, zoom, DisplayDensity, scroller.ViewportWidth, Gap);
 
         double across = scroller.ViewportWidth * Density / TilePlan.TileSize, down = scroller.ViewportHeight * Density / TilePlan.TileSize;
         // The window and half as much again above and below, for the look being

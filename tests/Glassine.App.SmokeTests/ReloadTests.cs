@@ -305,6 +305,33 @@ public class ReloadTests
     }
 
     [Fact]
+    public void AFileSavedAsAnotherAndThenProtectedHidesItsHighlightsAndStaysThatFile()
+    {
+        string plan = Sample("wharf.pdf", 3), other = In("other.pdf");
+        using var app = Open(plan, "Page 1 of 3");
+        app.Settle();
+        Highlight(app, 4);
+        WaitForSaved(plan, 1);
+        app.ShowHighlights();
+        app.WaitForHighlightRows($"Page 1|{Word(4)}");
+        app.Choose("FileMenu", "Save As\u2026");
+        app.SaveInPicker(other);
+        WaitForSaved(other, 1);
+        app.WaitForTabs("other.pdf");
+        app.Settle();
+
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "locked.pdf"), other, overwrite: true);
+        app.WaitForText("PasswordPrompt", text => text.Length > 0, "the question");
+        Assert.Empty(app.HighlightRows());
+        Assert.False(app.Has(Word(4)), "The highlight is still to be read.");
+        app.Settle();
+        app.Type("reader\n");
+        app.WaitForText("PageReadout", text => text.Contains("of 7"), "the first of seven pages");
+        app.WaitForTabs("other.pdf");
+        Assert.Equal(0, app.Quit());
+    }
+
+    [Fact]
     public void AHighlightNotYetSavedIsOfferedWhenTheFileIsReplaced()
     {
         string plan = Sample("wharf.pdf", 3);
@@ -319,6 +346,11 @@ public class ReloadTests
             Highlight(app, 4);
         }
         app.Named("\u201Cwharf.pdf\u201D was changed by another program.");
+        AppSession.WithoutClipboard(() =>
+        {
+            app.ClickOn("Copy as Markdown");
+            app.Named("They could not be copied, because another program is using the clipboard.\n\nA highlight or note you had just made was not yet saved and is not in the new version.");
+        });
         Assert.Contains($"> {Word(4)}", AppSession.Copied(() => app.Answer("Copy as Markdown")));
         Expect(app, "Page 1 of 5");
         Assert.Equal(theirs, File.ReadAllBytes(plan));

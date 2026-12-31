@@ -7,7 +7,7 @@ namespace Glassine.App;
 public partial class App : Application
 {
     private readonly AppServices services;
-    private readonly Opening? first;
+    private Opening? first;
     private readonly string[] files;
     private Window? window;
 
@@ -34,9 +34,10 @@ public partial class App : Application
         window = main;
         LaunchTimeline.Mark("window");
         LaunchTimeline.MarkFirstFrame(thenWrite: first is null);
-        main.Activate();
+        main.Appear();
         LaunchTimeline.Mark("activated");
         foreach (string file in files) main.Open(file, file == files[0] ? first : null);
+        first = null; // the document is its tab's now, to be let go with it
         if (files.Length == 0) main.AddTab();
         main.Closed += (_, _) => SingleInstance.Leave();
         SingleInstance.Listen(() => main.DispatcherQueue.TryEnqueue(main.ReceiveFiles));

@@ -210,6 +210,16 @@ public sealed partial class ReaderView : UserControl
         Pages.Close();
     }
 
+    /// <summary>Closes and keeps nothing of the document, for the window goes on and XAML can keep a view for a while after it has gone.</summary>
+    internal void LetGo()
+    {
+        Close();
+        ForgetHighlights();
+        Model.Release();
+        pageField = null;
+        PasswordField.Password = "";
+    }
+
     // The password. It is handed to the document's opening and kept nowhere here.
 
     private void AskPassword(bool wasWrong)

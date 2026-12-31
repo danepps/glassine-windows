@@ -255,6 +255,97 @@ public class HighlightTests
     }
 
     [Fact]
+    public async Task ADifferentFileOfTheSameSizeAndDateIsNotWrittenOver()
+    {
+        using var copy = new Copy();
+        copy.Mark(Words);
+        var date = File.GetLastWriteTimeUtc(copy.Path);
+        byte[] theirs = File.ReadAllBytes(copy.Path);
+        "village"u8.CopyTo(theirs.AsSpan(theirs.AsSpan().IndexOf("harbour"u8)));
+        File.WriteAllBytes(copy.Path, theirs);
+        File.SetLastWriteTimeUtc(copy.Path, date);
+        Assert.Equal(copy.Document.Stamp, FileStamp.Of(copy.Path));
+        await Assert.ThrowsAsync<FileChangedException>(copy.Save);
+        Assert.Equal(theirs, File.ReadAllBytes(copy.Path));
+        Assert.True(copy.Edits.IsEdited);
+        Assert.NotEqual(FileStamp.Of(copy.Path), copy.Document.Stamp); // so that it is read again
+        Assert.Single(Directory.GetFiles(Path.GetDirectoryName(copy.Path)!));
+    }
+
+    /// <summary>Holds back what follows a save, as a busy interface does, until it is let go on.</summary>
+    private sealed class Interface : SynchronizationContext
+    {
+        private readonly System.Collections.Concurrent.BlockingCollection<Action> waiting = [];
+
+        public override void Post(SendOrPostCallback work, object? state) => waiting.Add(() => work(state));
+
+        public static void Run(Action<Interface> test)
+        {
+            var before = Current;
+            var mine = new Interface();
+            SetSynchronizationContext(mine);
+            try { test(mine); }
+            finally { SetSynchronizationContext(before); }
+        }
+
+        /// <summary>Waits until a save has written, and leaves what follows it.</summary>
+        public void WaitForWork() => Assert.True(SpinWait.SpinUntil(() => waiting.Count > 0, 30_000));
+
+        public void Finish(Task task)
+        {
+            while (!task.IsCompleted)
+            {
+                Assert.True(waiting.TryTake(out var work, 30_000));
+                work();
+            }
+        }
+    }
+
+    [Fact]
+    public void WhatIsMadeDuringASaveAsGoesToTheNewFile() => Interface.Run(ui =>
+    {
+        using var copy = new Copy();
+        byte[] original = File.ReadAllBytes(copy.Path);
+        string elsewhere = copy.In("elsewhere.pdf");
+        copy.Mark(Words);
+        var saving = copy.Document.File!.SaveAsAsync(copy.Document, elsewhere);
+        ui.WaitForWork();
+        copy.Mark("ferry company");
+        var closing = copy.Save();
+        ui.Finish(saving);
+        Assert.True(copy.Document.File.IsSaving);
+        ui.Finish(closing);
+        Assert.Equal((false, false), (copy.Edits.IsEdited, copy.Document.File.IsSaving));
+        Assert.Equal(2, copy.Saved(elsewhere).Count);
+        Assert.Equal(original, File.ReadAllBytes(copy.Path));
+    });
+
+    [Fact]
+    public void WhatIsMadeDuringASaveAsThatFailsGoesToTheOldFile() => Interface.Run(ui =>
+    {
+        using var copy = new Copy();
+        copy.Mark(Words);
+        var saving = copy.Document.File!.SaveAsAsync(copy.Document, copy.In(Path.Combine("nowhere", "copy.pdf")));
+        var closing = copy.Save();
+        ui.Finish(closing);
+        Assert.True(saving.IsFaulted);
+        Assert.Single(copy.Saved());
+    });
+
+    [Fact]
+    public void WhatIsUndoneDuringASaveIsTakenOutAgain() => Interface.Run(ui =>
+    {
+        using var copy = new Copy();
+        copy.Mark(Words);
+        var saving = copy.Save();
+        copy.Edits.Undo();
+        Assert.True(copy.Document.File!.IsSaving); // which is what holds up the closing
+        ui.Finish(saving);
+        Assert.False(copy.Edits.IsEdited);
+        Assert.Empty(copy.Saved());
+    });
+
+    [Fact]
     public async Task ASaveThatFailsLosesNothing()
     {
         using var copy = new Copy();
@@ -408,6 +499,15 @@ public class HighlightTests
         model.Offer(copy.Document, canEdit: false, hasSelection: true);
         model.OfferWhole(copy.Document, true, true);
         Assert.True(model is { CanRemoveAuthors: false, CanHighlight: false, CanSave: false });
+
+        // Another program protects the file: nothing of it is to be seen or done until it is unlocked.
+        model.Offer(copy.Document, canEdit: true, hasSelection: true);
+        model.OfferWhole(copy.Document, true, true);
+        model.ShowPane(SidebarPane.Highlights);
+        model.AskPassword(wasWrong: false);
+        Assert.True(model is { IsSidebarOpen: false, ShowsHighlights: false, CanSave: false, CanHighlight: false, CanCopy: false, CanRedo: false, CanRemoveAuthors: false, CanExportHighlights: false });
+        model.Offer(null, canEdit: true, hasSelection: false);
+        Assert.False(model.CanSave);
     }
 }
 
@@ -437,6 +537,31 @@ public class SettingsTests
 
             File.WriteAllText(path, "{ damaged");
             Assert.Equal(AnnotationAuthor.NotAsked, new SettingsStore(path).Author);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void AFileThatCannotBeReadNowIsNotWrittenOver()
+    {
+        var folder = Directory.CreateTempSubdirectory("glassine-settings-");
+        try
+        {
+            string path = Path.Combine(folder.FullName, "settings.json");
+            File.WriteAllText(path, """{ "annotationAuthor": "Test Reader", "darkPaper": "gray" }""");
+            var store = new SettingsStore(path);
+            using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                Assert.False(store.Update(settings => settings with { Appearance = "dark" }));
+                Assert.Equal("dark", store.Current.Appearance); // it holds all the same
+            }
+            Assert.Equal(("dark", "gray", "Test Reader"), (store.Current.Appearance, store.Current.DarkPaper, store.Author.Name));
+            Assert.True(store.Update(settings => settings with { MarkdownFontSize = 14 }));
+            var again = new SettingsStore(path).Current;
+            Assert.Equal(("dark", "gray", 14), (again.Appearance, again.DarkPaper, again.MarkdownFontSize));
         }
         finally
         {

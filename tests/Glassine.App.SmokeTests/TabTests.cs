@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using FlaUI.Core.Definitions;
 using FlaUI.Core.WindowsAPI;
 using Glassine.App.Automation;
 using Glassine.Pdf;
@@ -273,6 +274,59 @@ public class TabTests
             Assert.True(different < looked / 200, $"The page is not where it was: {different} of {looked} points differ.");
         }
         again.Quit();
+    }
+
+    [Fact]
+    public void AnotherLaunchBringsBackAMinimizedWindow()
+    {
+        using var app = new AppSession(exe, Sample("first.pdf", 3), settings);
+        Expect(app, "Page 1 of 3");
+        var state = app.Window.Patterns.Window.Pattern;
+        state.SetWindowVisualState(WindowVisualState.Minimized);
+        AppSession.WaitFor("the window to go", () => state.WindowVisualState.Value == WindowVisualState.Minimized ? app : null);
+        LaunchAgain(Sample("second.pdf", 7));
+        AppSession.WaitFor("the window to come back", () => state.WindowVisualState.Value == WindowVisualState.Normal ? app : null);
+        Expect(app, "Page 1 of 7");
+        Assert.Equal(0, app.Quit());
+    }
+
+    [Fact]
+    public void TheWindowOpensAsItWasLeft()
+    {
+        string first = Sample("first.pdf", 3);
+        var wanted = new Rectangle(130, 90, 903, 704);
+        Rectangle least, set;
+        using (var app = new AppSession(exe, first, settings))
+        {
+            Expect(app, "Page 1 of 3");
+            Screen.Place(Handle(app), new(130, 90, 200, 200));
+            app.Settle();
+            least = Screen.WholeOf(Handle(app));
+            Screen.Place(Handle(app), wanted);
+            app.Settle();
+            set = Screen.WholeOf(Handle(app));
+            Assert.Equal(0, app.Quit());
+        }
+        string kept = File.ReadAllText(Path.Combine(folder, "Kept", "settings.history.json"));
+        Assert.True(least == new Rectangle(130, 90, 480, 360) && set == wanted && kept.Contains("903"), $"At its least it was {least}, and then {set}. Kept was: {kept}");
+
+        using (var app = new AppSession(exe, first, settings, moves: false))
+        {
+            Expect(app, "Page 1 of 3");
+            Assert.Equal(wanted, Screen.WholeOf(Handle(app)));
+            app.Window.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Maximized);
+            app.Settle();
+            Assert.Equal(0, app.Quit());
+        }
+        using var last = new AppSession(exe, first, settings, moves: false);
+        Expect(last, "Page 1 of 3");
+        Assert.Equal(WindowVisualState.Maximized, last.Window.Patterns.Window.Pattern.WindowVisualState.Value);
+        last.Window.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Normal);
+        last.Settle();
+        Assert.Equal(wanted, Screen.WholeOf(Handle(last)));
+        Assert.Equal(0, last.Quit());
+
+        static nint Handle(AppSession app) => app.Window.Properties.NativeWindowHandle.Value;
     }
 
     [Fact]

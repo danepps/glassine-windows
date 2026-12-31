@@ -77,6 +77,15 @@ public sealed partial class ReaderView
         }
     }
 
+    /// <summary>Empties the list: the document is no longer to be seen.</summary>
+    private void ForgetHighlights()
+    {
+        listings++; // whatever is being read for it comes too late
+        (listed, canEdit, looked) = (null, false, false);
+        HighlightList.Show([], "", canCopy: false, []);
+        Offer();
+    }
+
     private void Offer() => Model.Offer(Pages.Document, canEdit, Pages.Selection is not null);
 
     /// <summary>A menu has opened with an item that depends on every page. It takes a moment in a long document, and then the item wakes.</summary>
@@ -239,15 +248,24 @@ public sealed partial class ReaderView
         }
     }
 
+    private static string HighlightsName(ViewerDocument document) => Path.GetFileNameWithoutExtension(document.Name) + " \u2014 Highlights";
+
     internal async void ExportHighlights()
     {
         if (Pages.Document is not { CanCopy: true } document) return;
         using var hold = Hold();
-        var highlights = await Task.Run(document.Highlights.ReadAll);
-        if (highlights.Count == 0) return;
-        string markdown = document.Highlights.Markdown(highlights); // before the picker, so that it is of one moment
-        string name = Path.GetFileNameWithoutExtension(document.Name) + " \u2014 Highlights";
-        if (await PickNewFileAsync(document, name, "Markdown", ".md") is not { } path) return;
+        string markdown;
+        try
+        {
+            var highlights = await Task.Run(document.Highlights.ReadAll);
+            if (highlights.Count == 0) return;
+            markdown = document.Highlights.Markdown(highlights); // before the picker, so that it is of one moment
+        }
+        catch (ObjectDisposedException)
+        {
+            return; // its tab was closed meanwhile
+        }
+        if (await PickNewFileAsync(document, HighlightsName(document), "Markdown", ".md") is not { } path) return;
         try
         {
             await File.WriteAllTextAsync(path, markdown);
@@ -289,7 +307,18 @@ public sealed partial class ReaderView
 
     // Saving
 
-    internal bool HasUnsaved => Pages.Document is { Highlights.IsEdited: true };
+    private HighlightEditor.SavePoint? letGo; // what the reader would not have saved
+
+    private bool HasUnsaved => Pages.Document is { Highlights.IsEdited: true };
+
+    /// <summary>
+    /// The document cannot be closed yet: it has something unsaved, or is being saved. In the second case
+    /// what is written can have been undone since, and then has to be written once more.
+    /// </summary>
+    internal bool HoldsUpClosing => Pages.Document is { File: { } file, Highlights: var edits } && (file.IsSaving || edits.IsEdited && edits.Point != letGo);
+
+    /// <summary>It stays open after all, so what the reader would not have saved is asked about again.</summary>
+    internal void Stay() => letGo = null;
 
     internal async void Save()
     {
@@ -355,6 +384,7 @@ public sealed partial class ReaderView
             await document.File!.SaveAsAsync(document, path);
             if (document == Pages.Document)
             {
+                if (latest is { } opening) latest = opening with { Path = path }; // or a password would open the old file
                 Model.Renamed();
                 FollowFile(document);
             }
@@ -373,10 +403,14 @@ public sealed partial class ReaderView
     /// <summary>Asks where to put a new file, beginning beside the document.</summary>
     private async Task<string?> PickNewFileAsync(ViewerDocument document, string name, string kind, string extension)
     {
-        var picker = new FileSavePicker(window.AppWindow.Id) { SuggestedFileName = name, DefaultFileExtension = extension };
-        picker.FileTypeChoices.Add(kind, [extension]);
-        if (Path.GetDirectoryName(document.Path) is { } folder && Directory.Exists(folder)) picker.SuggestedFolder = folder;
-        return (await picker.PickSaveFileAsync())?.Path;
+        var file = await Dialogs.PickAsync(async () =>
+        {
+            var picker = new FileSavePicker(window.AppWindow.Id) { SuggestedFileName = name, DefaultFileExtension = extension };
+            picker.FileTypeChoices.Add(kind, [extension]);
+            if (Path.GetDirectoryName(document.Path) is { } folder && Directory.Exists(folder)) picker.SuggestedFolder = folder;
+            return await picker.PickSaveFileAsync();
+        });
+        return file?.Path;
     }
 
     /// <summary>Saves what is unsaved, so that the document can go; if that fails, the reader decides.</summary>
@@ -387,8 +421,9 @@ public sealed partial class ReaderView
         leaving = true;
         try
         {
-            while (Pages.Document is { Highlights.IsEdited: true } document && await TrySaveAsync(document) is { } error)
+            while (HoldsUpClosing && Pages.Document is { } document)
             {
+                if (await TrySaveAsync(document) is not { } error) continue; // and look again: it can have changed since
                 var (heading, text) = Explain(document, error);
                 switch (await Dialogs.AskAsync(heading, text, "Save As\u2026", "Don\u2019t Save", "Cancel"))
                 {
@@ -396,6 +431,7 @@ public sealed partial class ReaderView
                         await SaveAsAsync(document);
                         break; // and look again
                     case ContentDialogResult.Secondary:
+                        letGo = document.Highlights.Point;
                         return true;
                     default:
                         return false;

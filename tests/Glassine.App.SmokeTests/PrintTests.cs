@@ -204,6 +204,9 @@ public class PrintTests
         SamplePdf.Write(path, 200);
         using var app = Open(path);
         Ask(app, path).Print();
+        app.Press(VirtualKeyShort.KEY_W, VirtualKeyShort.CONTROL); // the only tab, and the window with it
+        app.Named("Glassine is still printing.");
+        app.Answer("Keep Open");
         app.Window.Patterns.Window.Pattern.Close();
         app.Named("Glassine is still printing.");
         app.Answer("Keep Open");

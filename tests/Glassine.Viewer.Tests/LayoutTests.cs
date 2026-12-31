@@ -80,6 +80,25 @@ public class LayoutTests
         Assert.Equal(after[2].X + after[2].Width / 2, x, 0);
     }
 
+    /// <summary>The scroller's offset is as it was when the display's scale changes: it is to be read by the scale the layout was made for.</summary>
+    [Theory]
+    [InlineData(1, 1.5)]
+    [InlineData(1.5, 1)]
+    [InlineData(1.25, 2)]
+    public void AnotherDisplayScaleKeepsThePlace(double from, double to)
+    {
+        (double, double)[] pages = [.. Enumerable.Repeat((612.0, 792.0), 100)];
+        double zoom = ZoomLevels.FitWidth(pages, 1000, 12);
+        PageLayout before = PageLayout.For(pages, zoom, from, 1000, 12), after = PageLayout.For(pages, zoom, to, 1000, 12);
+        double offset = (before[39].Y + before[39].Height / 4) / from;
+        var anchor = before.AnchorAtOffset(0, offset);
+        Assert.Equal(39, anchor.Page);
+        Assert.Equal(0.25, anchor.Y, 6);
+        double again = after.PointAt(anchor).Y / after.Density;
+        Assert.Equal(anchor with { X = 0 }, after.AnchorAtOffset(0, again) with { X = 0, Y = anchor.Y });
+        Assert.InRange(again, offset - 40, offset + 40); // each page is rounded to whole pixels
+    }
+
     [Fact]
     public void AnEmptyDocumentHasNoPlaces()
     {

@@ -36,6 +36,7 @@ public static partial class Program
         {
             SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
             new App(app, first, files);
+            first = null;
         });
 
         // The last window has closed. Leave no browser behind.
