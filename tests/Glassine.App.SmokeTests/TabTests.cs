@@ -280,22 +280,26 @@ public class TabTests
     public void TheWindowOpensAsItWasLeft()
     {
         string first = Sample("first.pdf", 3);
-        (int, int, int, int) least;
+        var wanted = new Rectangle(130, 90, 903, 704);
+        Rectangle least, set;
         using (var app = new AppSession(exe, first, settings))
         {
             Expect(app, "Page 1 of 3");
-            app.Window.Move(130, 90);
-            app.Window.Patterns.Transform.Pattern.Resize(200, 200);
+            Screen.Place(Handle(app), new(130, 90, 200, 200));
             app.Settle();
-            least = Bounds(app);
-            app.Window.Patterns.Transform.Pattern.Resize(903, 704);
+            least = Screen.WholeOf(Handle(app));
+            Screen.Place(Handle(app), wanted);
             app.Settle();
+            set = Screen.WholeOf(Handle(app));
             Assert.Equal(0, app.Quit());
         }
+        string kept = File.ReadAllText(Path.Combine(folder, "Kept", "settings.history.json"));
+        Assert.True(least == new Rectangle(130, 90, 480, 360) && set == wanted && kept.Contains("903"), $"At its least it was {least}, and then {set}. Kept was: {kept}");
+
         using (var app = new AppSession(exe, first, settings, moves: false))
         {
             Expect(app, "Page 1 of 3");
-            Assert.Equal((130, 90, 903, 704), Bounds(app));
+            Assert.Equal(wanted, Screen.WholeOf(Handle(app)));
             app.Window.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Maximized);
             app.Settle();
             Assert.Equal(0, app.Quit());
@@ -305,11 +309,10 @@ public class TabTests
         Assert.Equal(WindowVisualState.Maximized, last.Window.Patterns.Window.Pattern.WindowVisualState.Value);
         last.Window.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Normal);
         last.Settle();
-        Assert.Equal((130, 90, 903, 704), Bounds(last));
+        Assert.Equal(wanted, Screen.WholeOf(Handle(last)));
         Assert.Equal(0, last.Quit());
-        Assert.Equal((130, 90, 480, 360), least);
 
-        static (int, int, int, int) Bounds(AppSession app) => Screen.WholeOf(app.Window.Properties.NativeWindowHandle.Value) is var all ? (all.X, all.Y, all.Width, all.Height) : default;
+        static nint Handle(AppSession app) => app.Window.Properties.NativeWindowHandle.Value;
     }
 
     [Fact]
