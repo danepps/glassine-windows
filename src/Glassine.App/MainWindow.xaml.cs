@@ -83,10 +83,10 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         AppWindow.Closing += (_, e) =>
         {
             Reader?.KeepPlace(); // by the time it has closed, the page is no longer anywhere
-            mayClose |= !Printer.IsPrinting && !tabs.Any(tab => tab.Reader is { HasUnsaved: true });
+            mayClose |= !Printer.IsPrinting && !tabs.Any(tab => tab.Reader is { HoldsUpClosing: true });
             if (mayClose) return;
             e.Cancel = true;
-            CloseWindow();
+            _ = CloseWindowAsync();
         };
         Closed += (_, _) =>
         {

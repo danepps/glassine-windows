@@ -23,6 +23,8 @@ public enum Outcome
 public static partial class Handovers
 {
     [LibraryImport("ntdll")] private static partial int NtSuspendProcess(nint process);
+    [LibraryImport("user32")][return: MarshalAs(UnmanagedType.Bool)] internal static partial bool OpenClipboard(nint window);
+    [LibraryImport("user32")][return: MarshalAs(UnmanagedType.Bool)] internal static partial bool CloseClipboard();
     [LibraryImport("user32", EntryPoint = "PostMessageW")] private static partial int PostMessage(nint window, uint message, nint first, nint second);
 
     private static readonly TimeSpan limit = TimeSpan.FromSeconds(25);

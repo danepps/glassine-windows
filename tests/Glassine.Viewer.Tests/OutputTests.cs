@@ -26,6 +26,15 @@ public class OutputTests
             Assert.True(PdfExport.IsDocument(Path.Combine(folder.FullName, "sub", "..", "MEMO.pdf"), path));
             Assert.False(PdfExport.IsDocument(Path.Combine(folder.FullName, "memo copy.pdf"), path));
             Assert.False(PdfExport.IsDocument(path, null));
+            string real = Path.Combine(folder.FullName, "real"), alias = Path.Combine(folder.FullName, "alias");
+            Directory.CreateDirectory(real);
+            File.WriteAllText(Path.Combine(real, "memo.pdf"), "x");
+            LinkFolder(alias, real);
+            Assert.True(PdfExport.IsDocument(Path.Combine(alias, "memo.pdf"), Path.Combine(real, "memo.pdf")));
+            Assert.True(PdfExport.IsDocument(Path.Combine(real, "memo.pdf"), Path.Combine(alias, "memo.pdf")));
+            Assert.False(PdfExport.IsDocument(Path.Combine(alias, "memo.pdf"), path));
+            Assert.False(PdfExport.IsDocument(Path.Combine(alias, "new.pdf"), Path.Combine(real, "memo.pdf")));
+            Directory.Delete(alias);
             if (OperatingSystem.IsWindows()) return; // where making a link takes a right that tests may not have
             File.CreateSymbolicLink(link, path);
             Assert.True(PdfExport.IsDocument(link, path));
@@ -34,6 +43,19 @@ public class OutputTests
         {
             folder.Delete(recursive: true);
         }
+    }
+
+    /// <summary>On Windows by a junction, which anyone may make.</summary>
+    private static void LinkFolder(string link, string target)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Directory.CreateSymbolicLink(link, target);
+            return;
+        }
+        using var made = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", ["/c", "mklink", "/J", link, target]) { CreateNoWindow = true })!;
+        made.WaitForExit();
+        Assert.Equal(0, made.ExitCode);
     }
 
     [Fact]

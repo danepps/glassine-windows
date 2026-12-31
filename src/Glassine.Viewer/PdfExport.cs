@@ -18,5 +18,5 @@ public static class PdfExport
     /// <summary>Whether a path leads to the document itself, which an export must never write over.</summary>
     /// <param name="document">Null when it is not known.</param>
     public static bool IsDocument(string path, string? document) => document is not null
-        && string.Equals(FileStamp.Follow(path).FullName, FileStamp.Follow(document).FullName, StringComparison.OrdinalIgnoreCase);
+        && FileIdentity.AreSame(path, document);
 }

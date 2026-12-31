@@ -93,6 +93,7 @@ public sealed class ReaderModel : INotifyPropertyChanged
     public void Offer(ViewerDocument? from, bool canEdit, bool hasSelection)
     {
         var edits = from?.Highlights;
+        canEdit &= from is not null;
         CanSave = canEdit;
         CanPrint = from is { CanPrint: true };
         HasSelection = hasSelection;
@@ -129,15 +130,24 @@ public sealed class ReaderModel : INotifyPropertyChanged
     {
         if (document is not null)
         {
-            // The file has been read again, and is protected now.
-            document = null;
-            Outline = new([]);
-            IsChoosingPage = false;
+            // The file has been read again, and is protected now. Nothing of what it said is to be seen meanwhile.
+            Release();
+            IsChoosingPage = IsFinding = IsSidebarOpen = false;
+            Pane = SidebarPane.Contents;
             foreach (string name in (string[])[nameof(HasDocument), nameof(WindowTitle), nameof(Readout), nameof(ZoomText)]) Changed(name);
         }
         Message = "";
         PasswordPrompt = wasWrong ? "Invalid Password" : "Please enter the password below.";
         IsLocked = true;
+    }
+
+    /// <summary>Lets go of the document, which has been closed. The window can outlast it.</summary>
+    public void Release()
+    {
+        document = null;
+        Outline = new([]);
+        CanRemoveAuthors = CanExportHighlights = false;
+        Offer(null, canEdit: false, hasSelection: false);
     }
 
     public void Opening(string name)

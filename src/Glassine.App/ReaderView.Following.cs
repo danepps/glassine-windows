@@ -85,9 +85,10 @@ public sealed partial class ReaderView : IFollowed
 
     async Task<FollowResult> IFollowed.ReloadAsync(bool mayBeEmpty)
     {
-        if (Pages.Document is not { } shown || latest is not { } opening) return FollowResult.Later;
-        // Neither replaced meanwhile nor busy, so that this can take its place.
-        bool CanGo() => shown == Pages.Document && !IsBusy;
+        if (Pages.Document is not { } shown || latest is not { } opening || IsBusy) return FollowResult.Later;
+        var (path, stamp) = (shown.Path, shown.Stamp);
+        // Neither replaced nor saved meanwhile, here or elsewhere, nor busy, so that this can take its place.
+        bool CanGo() => shown == Pages.Document && !IsBusy && shown.Path == path && shown.Stamp == stamp;
 
         Reopened read;
         try
@@ -136,7 +137,7 @@ public sealed partial class ReaderView : IFollowed
         string markdown = lost.Count == 0 ? "" : shown.Highlights.Markdown(lost);
         Put(next);
         FollowLog.Note($"reloaded {next.Name}");
-        if (lost.Count > 0) OfferLost(next.Name, markdown, lost.Count);
+        if (lost.Count > 0) OfferLost(next, markdown, lost.Count);
         return FollowResult.Done;
     }
 
@@ -153,21 +154,51 @@ public sealed partial class ReaderView : IFollowed
         string markdown = lost.Count == 0 ? "" : shown.Highlights.Markdown(lost);
         KeepPlace();
         savingSoon.Stop();
+        FindField.Text = "";
+        typing.Stop();
         Find.SetDocument(null);
         Pages.Close();
-        Offer();
+        ForgetHighlights();
         AskPassword(wasWrong);
         FollowLog.Note($"locked {shown.Name}");
-        if (lost.Count > 0) OfferLost(shown.Name, markdown, lost.Count);
+        if (lost.Count > 0) OfferLost(shown, markdown, lost.Count);
     }
 
-    /// <summary>Tells of highlights just made that are not in the new version of the file. The words are the Mac's.</summary>
-    private async void OfferLost(string name, string markdown, int count)
+    /// <summary>
+    /// Tells of highlights just made that are not in the new version of the file. The words are the Mac's. This
+    /// is the last there is of them, so it asks until they are somewhere else or the reader lets them go.
+    /// </summary>
+    /// <param name="document">Only its name and folder are used, for it can have been closed.</param>
+    private async void OfferLost(ViewerDocument document, string markdown, int count)
     {
-        var answer = await Dialogs.AskAsync($"\u201C{name}\u201D was changed by another program.",
-            count == 1 ? "A highlight or note you had just made was not yet saved and is not in the new version."
-                : $"{count} highlights or notes you had just made were not yet saved and are not in the new version.",
-            "Copy as Markdown", null, "Discard");
-        if (answer == ContentDialogResult.Primary && !await TextClipboard.SetAsync(markdown)) Beep();
+        string name = document.Name;
+        string text = count == 1 ? "A highlight or note you had just made was not yet saved and is not in the new version."
+            : $"{count} highlights or notes you had just made were not yet saved and are not in the new version.";
+        string problem = "";
+        while (true)
+        {
+            switch (await Dialogs.AskAsync($"\u201C{name}\u201D was changed by another program.", problem + text, "Copy as Markdown", "Save to File\u2026", "Discard"))
+            {
+                case ContentDialogResult.Primary:
+                    if (await TextClipboard.SetAsync(markdown)) return;
+                    problem = "They could not be copied, because another program is using the clipboard.\n\n";
+                    break;
+                case ContentDialogResult.Secondary:
+                    problem = "";
+                    if (await PickNewFileAsync(document, HighlightsName(document), "Markdown", ".md") is not { } path) break;
+                    try
+                    {
+                        await File.WriteAllTextAsync(path, markdown);
+                        return;
+                    }
+                    catch (Exception error) when (DocumentOpener.IsExpected(error))
+                    {
+                        problem = $"They could not be saved. {DocumentOpener.SaveReason(error)}\n\n";
+                    }
+                    break;
+                default:
+                    return;
+            }
+        }
     }
 }

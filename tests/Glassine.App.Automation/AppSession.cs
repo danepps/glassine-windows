@@ -472,6 +472,14 @@ public sealed class AppSession : IDisposable
         return text;
     }
 
+    /// <summary>Does something while no program can use the clipboard.</summary>
+    public static void WithoutClipboard(Action work)
+    {
+        if (!Handovers.OpenClipboard(0)) throw new InvalidOperationException("Another program has the clipboard.");
+        try { work(); }
+        finally { Handovers.CloseClipboard(); }
+    }
+
     /// <summary>The clipboard answers only to a thread of the old kind.</summary>
     private static void OnClipboard(Action work)
     {
