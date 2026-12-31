@@ -4,7 +4,7 @@
 //   swift tools/make-icon.swift src/Glassine.App/Assets
 //
 // It writes Glassine.ico, for the exe and its window, and the PNGs the package
-// manifest names, replacing those there. To see one size alone:
+// manifest names, replacing those there. To see one size of the app's icon alone:
 //   swift tools/make-icon.swift --size 24 icon-24.png
 //
 // The artwork is the Mac app's, from scripts/make-icon.swift in
@@ -14,6 +14,9 @@
 //   - There is no plate behind the sheets. They are opaque, so that they look
 //     the same on a light taskbar and a dark one, and they fill the canvas.
 //   - Up to 40 pixels it is a simpler drawing, laid out by the pixel: see `Small`.
+//
+// The icons for PDF and Markdown files are the Mac app's too, from
+// scripts/make-doc-icon.swift there: see `drawDocument`.
 //
 // Only CoreGraphics and ImageIO, so it runs as a plain script.
 
@@ -279,12 +282,171 @@ func draw(_ side: Int) -> CGImage {
     small(side).map { drawSmall($0, side: side) } ?? drawFull(side: side)
 }
 
-/// The icon in the middle of a larger square, as tiles have it.
-func drawTile(_ side: Int, icon: Int) -> CGImage {
-    let ctx = context(width: side, height: side)
-    let edge = (side - icon) / 2
-    ctx.draw(draw(icon), in: CGRect(x: edge, y: edge, width: icon, height: icon))
+/// The icon in the middle of a larger picture, as tiles have it.
+func drawTile(width: Int, height: Int, icon: Int) -> CGImage {
+    let ctx = context(width: width, height: height)
+    ctx.draw(draw(icon), in: CGRect(x: (width - icon) / 2, y: (height - icon) / 2, width: icon, height: icon))
     return ctx.makeImage()!
+}
+
+// MARK: - Documents, in the 1024 units of the Mac's document icons
+
+enum DocumentKind: String, CaseIterable {
+    case pdf = "PdfDocument"
+    case markdown = "MarkdownDocument"
+}
+
+let documentPage = CGRect(x: 200, y: 112, width: 624, height: 800)
+let documentRuleWidths: [CGFloat] = [350, 446, 388, 446]    // top rule first
+let documentInk = rgb(50, 61, 75)       // these two also as the Mac's are rendered
+let documentFlap = rgb(220, 226, 234)
+
+/// What cannot simply be scaled at one size; heights and widths are in pixels.
+struct DocumentTuning {
+    var zoom: CGFloat = 1.2             // the Mac leaves more space around the sheet than Windows does
+    var letter: CGSize?                 // one bold letter in the middle of the sheet, and no rules
+    var stroke: CGFloat?
+    var pdfHeight: CGFloat?
+    var markdownHeight: CGFloat?
+    var rulePitch: CGFloat?
+    var ruleHeight: CGFloat?
+}
+
+func documentTuning(_ side: Int) -> DocumentTuning {
+    switch side {
+    case 16: return DocumentTuning(letter: CGSize(width: 8, height: 9), stroke: 2)
+    case 20: return DocumentTuning(letter: CGSize(width: 9, height: 11), stroke: 2)
+    case 24: return DocumentTuning(letter: CGSize(width: 11, height: 13), stroke: 3)
+    case 30: return DocumentTuning(stroke: 2, pdfHeight: 8, markdownHeight: 10, rulePitch: 3, ruleHeight: 2)
+    case 32: return DocumentTuning(stroke: 2, pdfHeight: 9, markdownHeight: 10, rulePitch: 3, ruleHeight: 2)
+    case 36: return DocumentTuning(stroke: 2, pdfHeight: 9, markdownHeight: 11)
+    default: return DocumentTuning()
+    }
+}
+
+/// One sheet with the app icon's rim and rules, and a mark that says what kind of file it is.
+/// Edges are on whole pixels, so that small ones are sharp.
+func drawDocument(_ kind: DocumentKind, side: Int) -> CGImage {
+    let t = documentTuning(side)
+    let s = CGFloat(side)
+    let unit = s / 1024 * t.zoom
+    let ctx = context(width: side, height: side)
+    func at(_ v: CGFloat) -> CGFloat { ((v - 512) * unit + s / 2).rounded() }
+    func size(_ v: CGFloat) -> CGFloat { max(1, (v * unit).rounded()) }
+
+    let sheet = CGRect(x: at(documentPage.minX), y: at(documentPage.minY),
+                       width: at(documentPage.maxX) - at(documentPage.minX), height: at(documentPage.maxY) - at(documentPage.minY))
+    let fold = size(150)
+    let page = pagePath(sheet, fold: fold, radius: (24 * unit).rounded())
+
+    ctx.saveGState()
+    if side >= 40 { ctx.setShadow(offset: CGSize(width: 0, height: -12 * unit), blur: 30 * unit, color: rgb(0, 0, 0, 0.22)) }
+    fill(page, white, in: ctx)
+    ctx.restoreGState()
+
+    let flap = CGMutablePath()
+    flap.addLines(between: [CGPoint(x: sheet.maxX - fold, y: sheet.maxY), CGPoint(x: sheet.maxX, y: sheet.maxY - fold),
+                            CGPoint(x: sheet.maxX - fold, y: sheet.maxY - fold)])
+    flap.closeSubpath()
+    fill(flap, documentFlap, in: ctx)
+
+    // The rim is inside the sheet's edge: half of a stroke twice as wide.
+    ctx.saveGState()
+    ctx.addPath(page)
+    ctx.clip()
+    ctx.addPath(page)
+    ctx.setStrokeColor(accents[0])
+    ctx.setLineWidth(size(18) * 2)
+    ctx.strokePath()
+    ctx.restoreGState()
+
+    if t.letter == nil {
+        let height = t.ruleHeight ?? size(38)
+        let pitch = t.rulePitch ?? size(88)
+        let top = (at(339) + (pitch * 3 + height) / 2 - height).rounded()
+        for (index, width) in documentRuleWidths.enumerated() {
+            let rule = CGRect(x: at(289), y: top - CGFloat(index) * pitch, width: size(width), height: height)
+            let radius = height <= 2 ? 0 : height / 2
+            fill(CGPath(roundedRect: rule, cornerWidth: radius, cornerHeight: radius, transform: nil), accents[index], in: ctx)
+        }
+    }
+    switch kind {
+    case .pdf: drawPdfMark(t, sheet: sheet, centre: t.letter == nil ? at(664) : sheet.midY, height: t.letter?.height ?? t.pdfHeight ?? size(192), in: ctx)
+    case .markdown: drawMarkdownMark(t, sheet: sheet, centre: t.letter == nil ? at(700) : sheet.midY, height: t.letter?.height ?? t.markdownHeight ?? size(224), in: ctx)
+    }
+    return ctx.makeImage()!
+}
+
+/// 'PDF', or a P alone.
+func drawPdfMark(_ t: DocumentTuning, sheet: CGRect, centre: CGFloat, height h: CGFloat, in ctx: CGContext) {
+    let stroke = t.stroke ?? max(1, (h * 0.22).rounded())
+    let p = t.letter?.width ?? (h * 0.60).rounded()
+    let d = (h * 0.68).rounded()
+    let f = (h * 0.55).rounded()
+    let gap = max(1, (h * 0.15).rounded())
+    let x = (sheet.midX - (t.letter == nil ? p + d + f + 2 * gap : p) / 2).rounded()
+    let y = (centre - h / 2).rounded()
+    let bowlBottom = max(stroke, (h * 0.38).rounded())
+
+    func bowl(_ rect: CGRect) -> CGPath {
+        let path = CGMutablePath()
+        let shoulder = rect.minX + rect.width * 0.48
+        path.move(to: rect.origin)
+        path.addLine(to: CGPoint(x: shoulder, y: rect.minY))
+        path.addCurve(to: CGPoint(x: rect.maxX, y: rect.midY), control1: CGPoint(x: rect.maxX, y: rect.minY),
+                      control2: CGPoint(x: rect.maxX, y: rect.minY + rect.height * 0.20))
+        path.addCurve(to: CGPoint(x: shoulder, y: rect.maxY), control1: CGPoint(x: rect.maxX, y: rect.maxY - rect.height * 0.20),
+                      control2: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.closeSubpath()
+        return path
+    }
+    func ring(_ rect: CGRect) {
+        ctx.addPath(bowl(rect))
+        ctx.addPath(bowl(rect.insetBy(dx: stroke, dy: stroke)))
+        ctx.fillPath(using: .evenOdd)
+    }
+
+    ctx.setFillColor(documentInk)
+    ring(CGRect(x: x, y: y + bowlBottom, width: p, height: h - bowlBottom))
+    ctx.fill(CGRect(x: x, y: y, width: stroke, height: h))
+    guard t.letter == nil else { return }
+    ring(CGRect(x: x + p + gap, y: y, width: d, height: h))
+    let left = x + p + d + 2 * gap
+    ctx.fill(CGRect(x: left, y: y, width: stroke, height: h))
+    ctx.fill(CGRect(x: left, y: y + h - stroke, width: f, height: stroke))
+    ctx.fill(CGRect(x: left, y: y + bowlBottom, width: max(stroke, (f * 0.82).rounded()), height: stroke))
+}
+
+/// An M and a down arrow, or an M alone.
+func drawMarkdownMark(_ t: DocumentTuning, sheet: CGRect, centre: CGFloat, height h: CGFloat, in ctx: CGContext) {
+    let stroke = t.stroke ?? max(1, (h * 0.25).rounded())
+    let width = t.letter?.width ?? (h * 1.02).rounded()
+    let gap = max(1, (h * 0.19).rounded())
+    let arrow = max(3, (h * 0.62).rounded())
+    let head = max(2, (h * 0.46).rounded())
+    let x = (sheet.midX - (t.letter == nil ? width + gap + arrow : width) / 2).rounded()
+    let y = (centre - h / 2).rounded()
+
+    // A stroke clipped to the letter's box, which keeps its feet flat and its corners square.
+    ctx.saveGState()
+    ctx.clip(to: CGRect(x: x, y: y, width: width, height: h))
+    ctx.addLines(between: [CGPoint(x: x + stroke / 2, y: y - stroke), CGPoint(x: x + stroke / 2, y: y + h),
+                           CGPoint(x: x + width / 2, y: (y + h * 0.40).rounded()),
+                           CGPoint(x: x + width - stroke / 2, y: y + h), CGPoint(x: x + width - stroke / 2, y: y - stroke)])
+    ctx.setStrokeColor(documentInk)
+    ctx.setLineWidth(stroke)
+    ctx.setMiterLimit(24)
+    ctx.strokePath()
+    ctx.restoreGState()
+    guard t.letter == nil else { return }
+
+    let left = x + width + gap
+    let stem = (y + head * 0.76).rounded()
+    ctx.setFillColor(documentInk)
+    ctx.fill(CGRect(x: (left + arrow / 2 - stroke / 2).rounded(), y: stem, width: stroke, height: y + h - stem))
+    ctx.addLines(between: [CGPoint(x: left + arrow / 2, y: y), CGPoint(x: left + arrow, y: y + head), CGPoint(x: left, y: y + head)])
+    ctx.fillPath()
 }
 
 // MARK: - Files
@@ -349,24 +511,36 @@ func writeAssets(to folder: URL) throws {
         try data.write(to: folder.appendingPathComponent(name))
         print("\(name)  \(data.count)")
     }
-    try write(ico([16, 20, 24, 32, 40, 48, 64, 256]), "Glassine.ico")
+    // The sizes Windows asks for at its scales from 100% to 400%.
+    let sides = [16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256]
+    try write(ico(sides), "Glassine.ico")
 
     // Taskbar, Start, search and File Explorer. Windows puts a plate behind the
     // icon unless there is one for dark themes (unplated) and one for light
     // (lightunplated), though here they are the same picture.
-    for side in [16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256] {
-        let picture = png(draw(side))
-        for form in ["", "_altform-unplated", "_altform-lightunplated"] {
-            try write(picture, "Square44x44Logo.targetsize-\(side)\(form).png")
+    let pictures: [(name: String, draw: (Int) -> CGImage)] = [("Square44x44Logo", draw)]
+        + DocumentKind.allCases.map { kind in (kind.rawValue, { drawDocument(kind, side: $0) }) }
+    for (name, draw) in pictures {
+        for side in sides {
+            let picture = png(draw(side))
+            for form in ["", "_altform-unplated", "_altform-lightunplated"] {
+                try write(picture, "\(name).targetsize-\(side)\(form).png")
+            }
         }
     }
     for scale in [100, 125, 150, 200, 400] {
         func scaled(_ base: Int) -> Int { (base * scale + 50) / 100 }
         try write(png(draw(scaled(44))), "Square44x44Logo.scale-\(scale).png")
         try write(png(draw(scaled(50))), "StoreLogo.scale-\(scale).png")
-        // A tile has its icon in the middle, and room for the app's name.
-        let tile = scaled(150)
-        try write(png(drawTile(tile, icon: tile / 2 + tile / 2 % 2)), "Square150x150Logo.scale-\(scale).png")
+        // A tile has its icon in the middle, and room for the app's name. The
+        // smallest has no name. Windows 11 has no tiles; Windows 10 does.
+        for (width, height) in [(150, 150), (310, 150), (310, 310)] {
+            let half = scaled(height) / 2
+            try write(png(drawTile(width: scaled(width), height: scaled(height), icon: half + half % 2)),
+                      "\(width == height ? "Square" : "Wide")\(width)x\(height)Logo.scale-\(scale).png")
+        }
+        let side = scaled(71), icon = side * 2 / 3
+        try write(png(drawTile(width: side, height: side, icon: icon + (side - icon) % 2)), "Square71x71Logo.scale-\(scale).png")
     }
 }
 
