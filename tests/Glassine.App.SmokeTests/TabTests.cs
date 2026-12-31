@@ -280,12 +280,14 @@ public class TabTests
     public void TheWindowOpensAsItWasLeft()
     {
         string first = Sample("first.pdf", 3);
+        (int, int, int, int) least;
         using (var app = new AppSession(exe, first, settings))
         {
             Expect(app, "Page 1 of 3");
             app.Window.Move(130, 90);
             app.Window.Patterns.Transform.Pattern.Resize(200, 200);
-            AppSession.WaitFor("the least size", () => app.Window.BoundingRectangle is { Width: >= 470 and < 600, Height: >= 350 and < 460 } ? app : null);
+            app.Settle();
+            least = Bounds(app);
             app.Window.Patterns.Transform.Pattern.Resize(903, 704);
             app.Settle();
             Assert.Equal(0, app.Quit());
@@ -305,6 +307,7 @@ public class TabTests
         last.Settle();
         Assert.Equal((130, 90, 903, 704), Bounds(last));
         Assert.Equal(0, last.Quit());
+        Assert.Equal((130, 90, 480, 360), least);
 
         static (int, int, int, int) Bounds(AppSession app) => Screen.WholeOf(app.Window.Properties.NativeWindowHandle.Value) is var all ? (all.X, all.Y, all.Width, all.Height) : default;
     }
