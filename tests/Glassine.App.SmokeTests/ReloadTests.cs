@@ -326,8 +326,7 @@ public class ReloadTests
         Assert.False(app.Has(Word(4)), "The highlight is still to be read.");
         app.Settle();
         app.Type("reader\n");
-        Expect(app, "Page ");
-        Assert.Contains("of 7", app.Text("PageReadout"));
+        app.WaitForText("PageReadout", text => text.Contains("of 7"), "the first of seven pages");
         app.WaitForTabs("other.pdf");
         Assert.Equal(0, app.Quit());
     }
