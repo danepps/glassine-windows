@@ -289,6 +289,8 @@ public sealed partial class MainWindow
         Views.Children.Remove(tab.View);
     }
 
+    private async void CloseWindow() => await CloseWindowAsync();
+
     /// <summary>Closes every tab, unless the reader would rather keep one with something unsaved, or wait for the printer.</summary>
     /// <returns>False when it stays open.</returns>
     private async Task<bool> CloseWindowAsync()

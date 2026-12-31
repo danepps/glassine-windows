@@ -86,7 +86,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
             mayClose |= !Printer.IsPrinting && !tabs.Any(tab => tab.Reader is { HoldsUpClosing: true });
             if (mayClose) return;
             e.Cancel = true;
-            _ = CloseWindowAsync();
+            CloseWindow();
         };
         Closed += (_, _) =>
         {
