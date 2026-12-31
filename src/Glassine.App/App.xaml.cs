@@ -34,7 +34,7 @@ public partial class App : Application
         window = main;
         LaunchTimeline.Mark("window");
         LaunchTimeline.MarkFirstFrame(thenWrite: first is null);
-        main.Activate();
+        main.Appear();
         LaunchTimeline.Mark("activated");
         foreach (string file in files) main.Open(file, file == files[0] ? first : null);
         if (files.Length == 0) main.AddTab();

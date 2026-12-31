@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using FlaUI.Core.Definitions;
 using FlaUI.Core.WindowsAPI;
 using Glassine.App.Automation;
 using Glassine.Pdf;
@@ -273,6 +274,39 @@ public class TabTests
             Assert.True(different < looked / 200, $"The page is not where it was: {different} of {looked} points differ.");
         }
         again.Quit();
+    }
+
+    [Fact]
+    public void TheWindowOpensAsItWasLeft()
+    {
+        string first = Sample("first.pdf", 3);
+        using (var app = new AppSession(exe, first, settings))
+        {
+            Expect(app, "Page 1 of 3");
+            app.Window.Move(130, 90);
+            app.Window.Patterns.Transform.Pattern.Resize(200, 200);
+            AppSession.WaitFor("the least size", () => app.Window.BoundingRectangle is { Width: >= 470 and < 600, Height: >= 350 and < 460 } ? app : null);
+            app.Window.Patterns.Transform.Pattern.Resize(903, 704);
+            app.Settle();
+            Assert.Equal(0, app.Quit());
+        }
+        using (var app = new AppSession(exe, first, settings, moves: false))
+        {
+            Expect(app, "Page 1 of 3");
+            Assert.Equal((130, 90, 903, 704), Bounds(app));
+            app.Window.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Maximized);
+            app.Settle();
+            Assert.Equal(0, app.Quit());
+        }
+        using var last = new AppSession(exe, first, settings, moves: false);
+        Expect(last, "Page 1 of 3");
+        Assert.Equal(WindowVisualState.Maximized, last.Window.Patterns.Window.Pattern.WindowVisualState.Value);
+        last.Window.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Normal);
+        last.Settle();
+        Assert.Equal((130, 90, 903, 704), Bounds(last));
+        Assert.Equal(0, last.Quit());
+
+        static (int, int, int, int) Bounds(AppSession app) => Screen.WholeOf(app.Window.Properties.NativeWindowHandle.Value) is var all ? (all.X, all.Y, all.Width, all.Height) : default;
     }
 
     [Fact]

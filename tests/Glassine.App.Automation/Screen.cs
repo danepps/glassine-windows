@@ -18,6 +18,12 @@ public static partial class Screen
         return Rectangle.FromLTRB(frame.Left, frame.Top, frame.Right, frame.Bottom);
     }
 
+    [LibraryImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool GetWindowRect(nint window, out NativeRect value);
+
+    /// <summary>All of the window, with that border.</summary>
+    public static Rectangle WholeOf(nint window) =>
+        GetWindowRect(window, out var whole) ? Rectangle.FromLTRB(whole.Left, whole.Top, whole.Right, whole.Bottom) : Rectangle.Empty;
+
     public static Bitmap Capture(Rectangle area)
     {
         var picture = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppRgb);

@@ -443,4 +443,29 @@ public class SettingsTests
             folder.Delete(recursive: true);
         }
     }
+
+    [Fact]
+    public void AFileThatCannotBeReadNowIsNotWrittenOver()
+    {
+        var folder = Directory.CreateTempSubdirectory("glassine-settings-");
+        try
+        {
+            string path = Path.Combine(folder.FullName, "settings.json");
+            File.WriteAllText(path, """{ "annotationAuthor": "Test Reader", "darkPaper": "gray" }""");
+            var store = new SettingsStore(path);
+            using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                Assert.False(store.Update(settings => settings with { Appearance = "dark" }));
+                Assert.Equal("dark", store.Current.Appearance); // it holds all the same
+            }
+            Assert.Equal(("dark", "gray", "Test Reader"), (store.Current.Appearance, store.Current.DarkPaper, store.Author.Name));
+            Assert.True(store.Update(settings => settings with { MarkdownFontSize = 14 }));
+            var again = new SettingsStore(path).Current;
+            Assert.Equal(("dark", "gray", 14), (again.Appearance, again.DarkPaper, again.MarkdownFontSize));
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
 }

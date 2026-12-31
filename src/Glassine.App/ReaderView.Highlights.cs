@@ -243,9 +243,17 @@ public sealed partial class ReaderView
     {
         if (Pages.Document is not { CanCopy: true } document) return;
         using var hold = Hold();
-        var highlights = await Task.Run(document.Highlights.ReadAll);
-        if (highlights.Count == 0) return;
-        string markdown = document.Highlights.Markdown(highlights); // before the picker, so that it is of one moment
+        string markdown;
+        try
+        {
+            var highlights = await Task.Run(document.Highlights.ReadAll);
+            if (highlights.Count == 0) return;
+            markdown = document.Highlights.Markdown(highlights); // before the picker, so that it is of one moment
+        }
+        catch (ObjectDisposedException)
+        {
+            return; // its tab was closed meanwhile
+        }
         string name = Path.GetFileNameWithoutExtension(document.Name) + " \u2014 Highlights";
         if (await PickNewFileAsync(document, name, "Markdown", ".md") is not { } path) return;
         try
@@ -373,10 +381,14 @@ public sealed partial class ReaderView
     /// <summary>Asks where to put a new file, beginning beside the document.</summary>
     private async Task<string?> PickNewFileAsync(ViewerDocument document, string name, string kind, string extension)
     {
-        var picker = new FileSavePicker(window.AppWindow.Id) { SuggestedFileName = name, DefaultFileExtension = extension };
-        picker.FileTypeChoices.Add(kind, [extension]);
-        if (Path.GetDirectoryName(document.Path) is { } folder && Directory.Exists(folder)) picker.SuggestedFolder = folder;
-        return (await picker.PickSaveFileAsync())?.Path;
+        var file = await Dialogs.PickAsync(async () =>
+        {
+            var picker = new FileSavePicker(window.AppWindow.Id) { SuggestedFileName = name, DefaultFileExtension = extension };
+            picker.FileTypeChoices.Add(kind, [extension]);
+            if (Path.GetDirectoryName(document.Path) is { } folder && Directory.Exists(folder)) picker.SuggestedFolder = folder;
+            return await picker.PickSaveFileAsync();
+        });
+        return file?.Path;
     }
 
     /// <summary>Saves what is unsaved, so that the document can go; if that fails, the reader decides.</summary>

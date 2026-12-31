@@ -159,7 +159,7 @@ public sealed partial class RecentsView : UserControl
     private async void OnDrop(object sender, DragEventArgs e)
     {
         if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
-        foreach (var item in await e.DataView.GetStorageItemsAsync())
+        foreach (var item in await window.Dialogs.PickAsync(async () => await e.DataView.GetStorageItemsAsync(), "What was dropped could not be opened.") ?? [])
             if (LinkPolicy.CanOpen(item.Path)) window.Open(item.Path);
     }
 }
