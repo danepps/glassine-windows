@@ -6,6 +6,7 @@ using Glassine.Core;
 using Glassine.Viewer;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using DispatcherQueuePriority = Microsoft.UI.Dispatching.DispatcherQueuePriority;
@@ -160,6 +161,8 @@ public sealed partial class MainWindow
     {
         tab.Reader?.LetGo();
         if (tab.View is { } old) Views.Children.Remove(old);
+        tab.Item.IconSource = null;
+        AutomationProperties.SetItemStatus(tab.Item, "");
         tab.View = view;
         tab.Item.Header = title;
         view.Visibility = tab == current ? Visibility.Visible : Visibility.Collapsed;
@@ -174,6 +177,15 @@ public sealed partial class MainWindow
         renamed.Item.Header = Path.GetFileName(reader.FilePath);
         ToolTipService.SetToolTip(renamed.Item, reader.FilePath);
         if (renamed == current) Title = Model.WindowTitle;
+    }
+
+    /// <summary>Keep the file name and the tab's accessible name stable while an edit is pending.</summary>
+    internal void MarkUnsaved(ReaderView reader, bool pending)
+    {
+        if (tabs.FirstOrDefault(tab => tab.Reader == reader) is not { } tab || (tab.Item.IconSource is not null) == pending) return;
+        tab.Item.IconSource = pending ? new FontIconSource { Glyph = "\u2022" } : null;
+        AutomationProperties.SetItemStatus(tab.Item, pending ? "Unsaved changes" : "");
+        ToolTipService.SetToolTip(tab.Item, pending ? reader.FilePath + "\nUnsaved changes" : reader.FilePath);
     }
 
     // Choosing
@@ -242,9 +254,11 @@ public sealed partial class MainWindow
         e.Handled = true;
     }
 
-    private static async void CopyPath(string path)
+    private async void CopyPath(string path)
     {
-        if (!await TextClipboard.SetAsync(path)) ReaderView.Beep();
+        if (await TextClipboard.SetAsync(path)) return;
+        await Dialogs.AskAsync("Couldn’t copy the path.", "The clipboard is busy. Please try again.", null, null, "OK");
+        TakeKeys();
     }
 
     /// <summary>Selects a file in File Explorer, or says that it cannot be shown.</summary>

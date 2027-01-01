@@ -53,9 +53,11 @@ public sealed partial class ReaderView
         canEdit = looked = false;
         listed = null;
         toSelect = again ? [] : null; // what was selected is not in this version by the same number
+        window.MarkUnsaved(this, false);
         document.Highlights.Changed += pages =>
         {
             if (document != Pages.Document) return;
+            window.MarkUnsaved(this, HasUnsaved);
             Pages.Redraw(pages);
             Offer();
             ListHighlights();
@@ -81,6 +83,7 @@ public sealed partial class ReaderView
     /// <summary>Empties the list: the document is no longer to be seen.</summary>
     private void ForgetHighlights()
     {
+        window.MarkUnsaved(this, false);
         listings++; // whatever is being read for it comes too late
         (listed, canEdit, looked) = (null, false, false);
         HighlightList.Show([], "", canCopy: false, []);
@@ -377,6 +380,7 @@ public sealed partial class ReaderView
         }
         finally
         {
+            if (document == Pages.Document) window.MarkUnsaved(this, HasUnsaved);
             LookAtFile();
         }
     }
@@ -397,6 +401,7 @@ public sealed partial class ReaderView
             {
                 if (latest is { } opening) latest = (path, opening.Look); // or a password would open the old file
                 Model.Renamed();
+                window.MarkUnsaved(this, HasUnsaved);
                 FollowFile(document);
             }
             app.History.Opened(path, document.Pdf.PageCount);

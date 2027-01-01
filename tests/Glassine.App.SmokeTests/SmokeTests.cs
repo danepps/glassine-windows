@@ -221,6 +221,33 @@ public class SmokeTests
     }
 
     [Fact]
+    public void FindAndPageNavigationFitAtTheMinimumWindowWidth()
+    {
+        using var app = new AppSession(exe, Sample(12));
+        Expect(app, "PageReadout", "Page 1 of 12");
+        var handle = app.Window.Properties.NativeWindowHandle.Value;
+        Screen.Place(handle, new(40, 20, 480, 680));
+        app.Settle();
+        app.Press(VirtualKeyShort.KEY_F, VirtualKeyShort.CONTROL);
+        app.Type("lantern");
+        Expect(app, "FindCount", $"Match 1 of {SamplePdf.Count(12, "lantern")}");
+        app.Settle();
+        var frame = Screen.WholeOf(handle);
+        var field = app.Find("FindField")!.BoundingRectangle;
+        var close = app.Named("Close Find").BoundingRectangle;
+        var zoom = app.Find("ZoomReadout")!.BoundingRectangle;
+        var page = app.Find("PageReadout")!.BoundingRectangle;
+        Assert.True(field.Width >= 100 && field.Left >= frame.Left && close.Right <= frame.Right);
+        Assert.True(page.Right <= zoom.Left && zoom.Right <= frame.Right && zoom.Bottom <= field.Top);
+        app.Press(VirtualKeyShort.ESCAPE);
+        app.Press(VirtualKeyShort.KEY_G, VirtualKeyShort.CONTROL);
+        AppSession.WaitFor("the page field", () => app.Value("PageField") == "1" ? app : null);
+        app.Type("3\n");
+        Expect(app, "PageReadout", "Page 3 of 12");
+        Assert.Equal(0, app.Quit());
+    }
+
+    [Fact]
     public void KeyboardUsersCanReachTheToolbarAndReadThePageText()
     {
         using var app = new AppSession(exe, Sample(12));
