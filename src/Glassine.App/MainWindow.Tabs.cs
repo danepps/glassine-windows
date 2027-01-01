@@ -6,6 +6,7 @@ using Glassine.Core;
 using Glassine.Viewer;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using DispatcherQueuePriority = Microsoft.UI.Dispatching.DispatcherQueuePriority;
@@ -48,14 +49,44 @@ public sealed partial class MainWindow
             if (spare is not null) Remove(spare);
             return;
         }
+        if (tabs.Any(tab => tab.Reader?.OutputPath is { } target && PdfExport.IsDocument(path, target)))
+        {
+            _ = Dialogs.AskAsync($"\u201C{Path.GetFileName(path)}\u201D is being saved.", "Try opening it again when saving finishes.", null, null, "OK");
+            return;
+        }
         var tab = spare ?? Add();
         tab.BeganAsRecents = tab.Recents is not null;
-        var reader = new ReaderView(this, app) { RoomForMenus = Menus.ActualWidth };
+        var reader = new ReaderView(this, app);
+        reader.Pages.SetContrast(theme.HighContrast);
         reader.Pages.Paper = app.Settings.Current.PaperInUse(SystemIsDark);
         Put(tab, reader, Path.GetFileName(path));
         ToolTipService.SetToolTip(tab.Item, path);
         BringForward(tab);
         reader.Show(started ?? app.Opener.Start(path, app.Settings.Current.Markdown));
+    }
+
+    internal enum Destination { Available, Retry, Cancel }
+
+    /// <summary>A picker can replace a file that another tab is opening, editing or writing.</summary>
+    internal async Task<Destination> CheckDestinationAsync(ReaderView writer, string path)
+    {
+        // Take names on the UI thread. Following links and checking file identities may involve a network drive.
+        var paths = new List<(Tab Tab, string Path)>();
+        foreach (var tab in tabs)
+        {
+            if (tab.Reader is not { } reader || reader == writer) continue;
+            if (!reader.HasFailed && reader.FilePath.Length > 0) paths.Add((tab, reader.FilePath));
+            if (reader.OutputPath is { } target) paths.Add((tab, target));
+        }
+        if (paths.Count == 0) return Destination.Available;
+        var owner = await Task.Run(() => paths.FirstOrDefault(entry => PdfExport.IsDocument(path, entry.Path)).Tab);
+        if (owner is null || !tabs.Contains(owner)) return Destination.Available;
+
+        var answer = await Dialogs.AskAsync($"\u201C{Path.GetFileName(path)}\u201D is in use by another tab.",
+            "Choose a different name or folder to avoid replacing that file.", "Choose Another Name\u2026", "Switch to Tab", "Cancel");
+        if (answer == ContentDialogResult.Primary) return Destination.Retry;
+        if (answer == ContentDialogResult.Secondary && tabs.Contains(owner)) BringForward(owner);
+        return Destination.Cancel;
     }
 
     /// <summary>Opens what other launches were given, and comes to the front. Not while closing: what is left then goes to a new app.</summary>
@@ -131,6 +162,8 @@ public sealed partial class MainWindow
     {
         tab.Reader?.LetGo();
         if (tab.View is { } old) Views.Children.Remove(old);
+        tab.Item.IconSource = null;
+        AutomationProperties.SetItemStatus(tab.Item, "");
         tab.View = view;
         tab.Item.Header = title;
         view.Visibility = tab == current ? Visibility.Visible : Visibility.Collapsed;
@@ -145,6 +178,15 @@ public sealed partial class MainWindow
         renamed.Item.Header = Path.GetFileName(reader.FilePath);
         ToolTipService.SetToolTip(renamed.Item, reader.FilePath);
         if (renamed == current) Title = Model.WindowTitle;
+    }
+
+    /// <summary>Keep the file name and the tab's accessible name stable while an edit is pending.</summary>
+    internal void MarkUnsaved(ReaderView reader, bool pending)
+    {
+        if (tabs.FirstOrDefault(tab => tab.Reader == reader) is not { } tab || (tab.Item.IconSource is not null) == pending) return;
+        tab.Item.IconSource = pending ? new FontIconSource { Glyph = "\u2022" } : null;
+        AutomationProperties.SetItemStatus(tab.Item, pending ? "Unsaved changes" : "");
+        ToolTipService.SetToolTip(tab.Item, pending ? reader.FilePath + "\nUnsaved changes" : reader.FilePath);
     }
 
     // Choosing
@@ -213,9 +255,11 @@ public sealed partial class MainWindow
         e.Handled = true;
     }
 
-    private static async void CopyPath(string path)
+    private async void CopyPath(string path)
     {
-        if (!await TextClipboard.SetAsync(path)) ReaderView.Beep();
+        if (await TextClipboard.SetAsync(path)) return;
+        await Dialogs.AskAsync("Couldn’t copy the path.", "The clipboard is busy. Please try again.", null, null, "OK");
+        TakeKeys();
     }
 
     /// <summary>Selects a file in File Explorer, or says that it cannot be shown.</summary>

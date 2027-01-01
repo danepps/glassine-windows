@@ -88,6 +88,9 @@ public static class LinkPolicy
 {
     private static readonly HashSet<string> MarkdownExtensions = ["md", "markdown", "mdown", "mkdn", "mkd", "mdwn"];
 
+    /// <summary>The file picker's dotted extensions, kept in step with links and dropped files.</summary>
+    public static IReadOnlyList<string> DocumentExtensions { get; } = [".pdf", .. MarkdownExtensions.Select(extension => "." + extension)];
+
     /// <summary>Files that stand for a program, an address or a search. A folder's window draws some with a picture fetched from wherever they say.</summary>
     private static readonly HashSet<string> ShortcutExtensions =
     [

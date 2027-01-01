@@ -29,6 +29,18 @@ public static class GlassineUrl
     /// </summary>
     public static string? FilePath(string raw) => Named(raw) is { } path ? LocalPath.Standardize(path) : null;
 
+    /// <summary>
+    /// What Windows can ask Glassine to open by protocol. There is no document
+    /// to supply a drive or a trusted share, and no other action is allowed.
+    /// </summary>
+    public static string? DocumentToOpen(string raw)
+    {
+        if (!raw.StartsWith(Scheme + ":", StringComparison.OrdinalIgnoreCase)) return null;
+        var decision = LinkPolicy.Decide(raw, document: null);
+        return decision.Action == LinkAction.OpenInGlassine && decision.Target is [var drive, ':', '/', ..] && char.IsAsciiLetter(drive)
+            ? decision.Target : null;
+    }
+
     /// <summary>The path as the link gives it, which can be a server's.</summary>
     internal static string? Named(string raw)
     {

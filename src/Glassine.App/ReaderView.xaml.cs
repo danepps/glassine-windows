@@ -47,6 +47,8 @@ public sealed partial class ReaderView : UserControl
         Find = new(work => DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => work()));
         InitializeComponent();
         Model.PropertyChanged += OnModelChanged;
+        SizeChanged += (_, _) => ArrangeTools();
+        Pages.DrawingProblem += ReportDrawingProblem;
         Pages.PageChanged += Model.PageChanged;
         Pages.ZoomChanged += Model.ZoomChanged;
         Pages.Find = Find;
@@ -55,6 +57,7 @@ public sealed partial class ReaderView : UserControl
         Pages.CopyAsked += () => Copy(isRaw: false);
         Pages.PlaceChanged += () =>
         {
+            if (Pages.Document is { NeedsPages: true }) Model.ProgressChanged(Pages.Progress);
             if (!placing.IsEnabled) placing.Start();
         };
         ResultsList.ItemsSource = Find.Hits;
@@ -83,8 +86,6 @@ public sealed partial class ReaderView : UserControl
 
     /// <summary>What was to be opened could not be, and the reason is all there is to see.</summary>
     internal bool HasFailed { get; private set; }
-
-    internal double RoomForMenus { set => MenuRoom.Width = new(value); }
 
     /// <summary>Shows a document once it is open, unless another has been asked for by then.</summary>
     internal async void Show(Opening opening)
@@ -161,6 +162,7 @@ public sealed partial class ReaderView : UserControl
             var outline = await Task.Run(() => document.Outline);
             if (document != Pages.Document) return;
             Model.ShowOutline(document, outline);
+            if (!Model.IsFinding && Model.ShowsContents) CloseOverlay();
         }
         catch (ObjectDisposedException)
         {
@@ -299,7 +301,7 @@ public sealed partial class ReaderView : UserControl
         try
         {
             string text = await Task.Run(() => isRaw ? document.RawText(selection) : document.CopyText(selection, WordList.Find()));
-            if (text.Length > 0 && !await TextClipboard.SetAsync(text)) Beep();
+            if (text.Length > 0 && !await TextClipboard.SetAsync(text)) ShowNotice("Couldn’t copy the selection. Please try again.");
         }
         catch (ObjectDisposedException)
         {
@@ -312,7 +314,7 @@ public sealed partial class ReaderView : UserControl
     internal void OpenFind()
     {
         if (!Model.HasDocument) return;
-        Model.OpenFind();
+        Model.OpenFind(openResults: !Narrow);
         GiveKeys(FindField);
     }
 
@@ -322,18 +324,18 @@ public sealed partial class ReaderView : UserControl
         if (Pages.Document is not { } document || Pages.Selection is not { } selection) return;
         try
         {
-            var (words, wereOnSeveralLines) = await Task.Run(() => document.WordsToFind(selection));
+            var (words, _) = await Task.Run(() => document.WordsToFind(selection));
             if (document != Pages.Document) return;
             if (words.Length == 0)
             {
                 Beep();
                 return;
             }
-            Model.OpenFind();
+            Model.OpenFind(openResults: !Narrow);
             FindField.Text = words;
             typing.Stop();
-            Find.Search(words, acrossLines: wereOnSeveralLines);
-            Model.ShowPane(SidebarPane.Results);
+            Find.Search(words, acrossLines: true);
+            Model.ShowPane(SidebarPane.Results, open: !Narrow);
         }
         catch (ObjectDisposedException)
         {
@@ -374,8 +376,8 @@ public sealed partial class ReaderView : UserControl
     private void FindTyped()
     {
         typing.Stop();
-        if (!Find.Search(FindField.Text)) return;
-        if (Find.Query.Length > 0) Model.ShowPane(SidebarPane.Results);
+        if (!Find.Search(FindField.Text, acrossLines: true)) return;
+        if (Find.Query.Length > 0) Model.ShowPane(SidebarPane.Results, open: !Narrow);
         else Model.DismissResults();
     }
 
@@ -411,7 +413,11 @@ public sealed partial class ReaderView : UserControl
     private void OnPaneChosen(object sender, RoutedEventArgs e)
     {
         if (ReferenceEquals(sender, ContentsPane) && !Model.ShowsContents) Model.ShowPane(SidebarPane.Contents);
-        else if (ReferenceEquals(sender, ResultsPane) && !Model.ShowsResults) OpenFind();
+        else if (ReferenceEquals(sender, ResultsPane) && !Model.ShowsResults)
+        {
+            Model.OpenFind();
+            GiveKeys(FindField);
+        }
         else if (ReferenceEquals(sender, HighlightsPane) && !Model.ShowsHighlights) ShowHighlights();
     }
 
@@ -431,7 +437,9 @@ public sealed partial class ReaderView : UserControl
     /// <summary>Also for the row that is selected already.</summary>
     private void OnResultClick(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is FindHit hit) Find.Show(hit.Index);
+        if (e.ClickedItem is not FindHit hit) return;
+        Find.Show(hit.Index);
+        CloseOverlay();
     }
 
     internal static void Beep() => MessageBeep(0);

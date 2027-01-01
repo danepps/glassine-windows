@@ -235,8 +235,28 @@ public class LinkTests
         using var document = Fixture.Open("almanac.pdf");
         var field = new PageField(document, 1);
         Assert.Equal(("2", $"1\u2013{document.PageSizes.Count}"), (field.Text, field.Placeholder));
-        Assert.Equal([0, null, 2, document.PageSizes.Count - 1, 0, null, null, null, document.PageSizes.Count - 1],
-            ((string[])["1", "2", " 3 ", "99", "-4", "", "x", "2.5", "99999999999"]).Select(field.Target));
+        Assert.True(field.TryTarget("1", out var first));
+        Assert.Equal(0, first);
+        Assert.True(field.TryTarget("2", out var unchanged));
+        Assert.Null(unchanged);
+        Assert.True(field.TryTarget(" 3 ", out var third));
+        Assert.Equal(2, third);
+        foreach (string invalid in (string[])["99", "-4", "", "x", "2.5", "99999999999"])
+            Assert.False(field.TryTarget(invalid, out _));
+    }
+
+    [Theory]
+    [InlineData("60%", 60)]
+    [InlineData(" 100 % ", 100)]
+    [InlineData("0", 0)]
+    [InlineData("-1", null)]
+    [InlineData("101", null)]
+    [InlineData("60%%", null)]
+    [InlineData("x", null)]
+    public void ContinuousJumpValidatesPercentages(string input, int? wanted)
+    {
+        Assert.Equal(wanted.HasValue, PageField.TryPercent(input, out int percent));
+        if (wanted is not null) Assert.Equal(wanted, percent);
     }
 
     [Fact]
@@ -246,8 +266,10 @@ public class LinkTests
         var labels = document.Pdf.PageLabels;
         var field = new PageField(document, 0);
         Assert.Equal(("i", $"label or 1\u2013{labels.Count}"), (field.Text, field.Placeholder));
-        Assert.Null(field.Target("i"));
-        Assert.Equal(labels.Index().First(page => page.Item == "1").Index, field.Target("1"));
+        Assert.True(field.TryTarget("i", out var same));
+        Assert.Null(same);
+        Assert.True(field.TryTarget("1", out var labelled));
+        Assert.Equal(labels.Index().First(page => page.Item == "1").Index, labelled);
         Assert.Equal("1", labels[3]);
     }
 

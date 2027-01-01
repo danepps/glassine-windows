@@ -298,7 +298,10 @@ public sealed class AppSession : IDisposable
     /// <summary>Chooses from a list that drops down.</summary>
     public void Select(string automationId, string item)
     {
-        Click(WaitFor(automationId, () => Find(automationId)));
+        var choice = WaitFor(automationId, () => Find(automationId));
+        choice.Focus(); // scroll settings below the fold into view before opening the popup
+        WaitFor("the setting to be visible", () => choice.IsOffscreen ? null : choice);
+        Click(choice);
         var found = WaitFor($"{item} in the list", () => Window.FindFirstDescendant(by => by.ByName(item).And(by.ByControlType(ControlType.ListItem))), TimeSpan.FromSeconds(10));
         found.Patterns.ScrollItem.PatternOrDefault?.ScrollIntoView(); // the last of a long list are out of sight
         Thread.Sleep(500); // for the list to finish opening

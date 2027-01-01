@@ -4,6 +4,7 @@ using Glassine.Pdf;
 using Glassine.Viewer;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.System;
@@ -130,7 +131,9 @@ internal sealed class Dialogs(FrameworkElement root)
     {
         var text = new TextBox
         {
-            Text = note, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 170, IsReadOnly = !editable, IsSpellCheckEnabled = true,
+            // WinUI drops everything after the first line if Text is set while the box is single-line.
+            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 170, IsReadOnly = !editable, IsSpellCheckEnabled = true,
+            Text = note,
         };
         Name(text, "HighlightNote", "Highlight note");
         ScrollViewer.SetVerticalScrollBarVisibility(text, ScrollBarVisibility.Auto);
@@ -145,7 +148,7 @@ internal sealed class Dialogs(FrameworkElement root)
             Title = editable ? "Highlight Note" : "Highlight Note (Read-Only)",
             Content = new StackPanel
             {
-                Spacing = 12, Width = 400,
+                Spacing = 12, MaxWidth = 400,
                 Children =
                 {
                     new TextBlock { Text = passage, TextWrapping = TextWrapping.Wrap, MaxLines = 3, TextTrimming = TextTrimming.CharacterEllipsis, Opacity = 0.7 },
@@ -173,6 +176,26 @@ internal sealed class Dialogs(FrameworkElement root)
         }
     }
 
+    /// <summary>The page as ordinary text, for a screen reader or to select and copy with the keyboard.</summary>
+    public Task ShowPageTextAsync(string heading, string text)
+    {
+        var page = new TextBox
+        {
+            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, IsReadOnly = true,
+            IsSpellCheckEnabled = false, MaxWidth = 460, Height = Math.Clamp(root.ActualHeight * 0.55, 120, 420),
+            Text = text, // must follow AcceptsReturn, as in the note editor
+        };
+        Name(page, "PageText", heading);
+        ScrollViewer.SetVerticalScrollBarVisibility(page, ScrollBarVisibility.Auto);
+        var dialog = new ContentDialog { Title = heading, Content = page, CloseButtonText = "Close" };
+        dialog.Opened += (_, _) =>
+        {
+            page.Focus(FocusState.Programmatic);
+            page.Select(0, 0);
+        };
+        return ShowAsync(dialog);
+    }
+
     /// <summary>The settings. Each is kept as it is chosen, and seen at once, so there is nothing to confirm.</summary>
     /// <param name="change">Is told only of what the reader does: opening the settings and closing them decides nothing.</param>
     /// <returns>Whether the reader asked to clear the history. That has a question of its own, which has to wait for this to close.</returns>
@@ -190,14 +213,15 @@ internal sealed class Dialogs(FrameworkElement root)
         };
 
         var dialog = new ContentDialog { Title = "Settings", CloseButtonText = "Close" };
-        var invert = new CheckBox { Content = "Invert page colors in dark mode", IsChecked = settings.InvertsPages };
-        Name(invert, "SettingsInvert", "Invert page colors in dark mode");
+        const string inversion = "Invert page colors in dark mode";
+        var invert = new CheckBox { Content = new TextBlock { Text = inversion, TextWrapping = TextWrapping.Wrap }, IsChecked = settings.InvertsPages };
+        Name(invert, "SettingsInvert", inversion);
         var paper = Choice("SettingsDarkPaper", "Dark paper:", ["Black", "Charcoal", "Gray"], (int)settings.ChosenPaper, index => Change(known => known.With((DarkPaper)index)));
         paper.IsEnabled = settings.InvertsPages;
         invert.Click += (_, _) =>
         {
             bool inverts = paper.IsEnabled = invert.IsChecked == true;
-            Change(known => known with { InvertInDarkMode = inverts });
+            Change(known => known.WithInversion(inverts));
         };
         bool clear = false;
         var forget = new Button { Content = "Clear History\u2026" };
@@ -207,35 +231,37 @@ internal sealed class Dialogs(FrameworkElement root)
             clear = true;
             dialog.Hide();
         };
+        const string choose = "Choose default apps in Windows";
+        var defaults = new Button { Content = new TextBlock { Text = choose, TextWrapping = TextWrapping.Wrap } };
+        Name(defaults, "SettingsDefaultApps", choose);
+        var instructions = Caption("You can choose different apps for PDF and Markdown files.");
+        defaults.Click += async (_, _) =>
+        {
+            if (!await ReaderView.Succeeds(Handover.ChooseDefaultsAsync))
+                instructions.Text = "Open Windows Settings, then select Apps and Default apps.";
+        };
+
         var look = settings.Markdown;
         dialog.Content = new ScrollViewer
         {
             Content = new StackPanel
             {
-                Spacing = 12, Width = 400, Padding = new(0, 0, 16, 0),
+                Spacing = 16, MaxWidth = 400, Padding = new(0, 0, 16, 0),
                 Children =
                 {
-                    new StackPanel
-                    {
-                        Spacing = 6,
-                        Children = { name, new TextBlock { Text = AuthorQuestion.SettingCaption, TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7 } },
-                    },
-                    Choice("SettingsAppearance", "Appearance:", ["System", "Light", "Dark"], (int)settings.ChosenAppearance, index => Change(known => known.With((Appearance)index))),
-                    invert, paper,
-                    Choice("SettingsMarkdownStyle", "Markdown style:", [.. MarkdownLook.Styles.Select(style => style.Title)], MarkdownLook.Styles.Index().First(style => style.Item.Id == look.Style).Index,
-                        index => Typeset(known => known with { Style = MarkdownLook.Styles[index].Id })),
-                    Choice("SettingsMarkdownSize", "Markdown text size:", [.. MarkdownLook.Sizes.Select(size => $"{size} pt")], MarkdownLook.Sizes.Index().First(size => size.Item == look.Size).Index,
-                        index => Typeset(known => known with { Size = MarkdownLook.Sizes[index] })),
-                    Choice("SettingsMarkdownLayout", "Markdown layout:", ["Pages", "Continuous"], look.IsContinuous ? 1 : 0, index => Typeset(known => known with { IsContinuous = index == 1 })),
-                    new StackPanel
-                    {
-                        Spacing = 6,
-                        Children =
-                        {
-                            forget,
-                            new TextBlock { Text = "Forgets the recent documents and your place in each.", TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7 },
-                        },
-                    },
+                    Section("Annotations", name, Caption(AuthorQuestion.SettingCaption)),
+                    Section("Reading",
+                        Caption("Reading and Markdown changes apply to all tabs immediately."),
+                        Choice("SettingsAppearance", "Appearance:", ["System", "Light", "Dark"], (int)settings.ChosenAppearance, index => Change(known => known.With((Appearance)index))),
+                        invert, paper),
+                    Section("Markdown",
+                        Choice("SettingsMarkdownStyle", "Markdown style:", [.. MarkdownLook.Styles.Select(style => style.Title)], MarkdownLook.Styles.Index().First(style => style.Item.Id == look.Style).Index,
+                            index => Typeset(known => known with { Style = MarkdownLook.Styles[index].Id })),
+                        Choice("SettingsMarkdownSize", "Markdown text size:", [.. MarkdownLook.Sizes.Select(size => $"{size} pt")], MarkdownLook.Sizes.Index().First(size => size.Item == look.Size).Index,
+                            index => Typeset(known => known with { Size = MarkdownLook.Sizes[index] })),
+                        Choice("SettingsMarkdownLayout", "Markdown layout:", ["Pages", "Continuous"], look.IsContinuous ? 1 : 0, index => Typeset(known => known with { IsContinuous = index == 1 }))),
+                    Section("Privacy", forget, Caption("Forgets the recent documents and your place in each.")),
+                    Section("Windows", defaults, instructions),
                 },
             },
         };
@@ -249,6 +275,17 @@ internal sealed class Dialogs(FrameworkElement root)
         }
 
         void Typeset(Func<MarkdownLook, MarkdownLook> how) => change(known => known.With(how(known.Markdown)));
+
+        static TextBlock Caption(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 12 };
+
+        static StackPanel Section(string title, params UIElement[] controls)
+        {
+            var heading = new TextBlock { Text = title, FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+            AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
+            var section = new StackPanel { Spacing = 6, Children = { heading } };
+            foreach (var control in controls) section.Children.Add(control);
+            return section;
+        }
     }
 
     /// <param name="log">Where errors are written. The file is there only once there has been one.</param>
@@ -278,7 +315,7 @@ internal sealed class Dialogs(FrameworkElement root)
             Title = "About Glassine",
             Content = new StackPanel
             {
-                Spacing = 20, Width = 400,
+                Spacing = 20, MaxWidth = 400,
                 Children =
                 {
                     new StackPanel { Spacing = 8, Children = { lines, copy } },

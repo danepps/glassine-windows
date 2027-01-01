@@ -49,6 +49,7 @@ public sealed class FileFollowerTests : IFollowed, IDisposable
     private FileStamp? onDisk = Version(1);
     private bool isLocked, isEmpty;
     private int reloads, tries, looks, looksAnew, gaveUp;
+    private readonly List<FollowStatus> reports = [];
     private TaskCompletionSource<FollowResult>? slow;
 
     public FileFollowerTests() => follower = new(this, clock, work => work());
@@ -79,6 +80,7 @@ public sealed class FileFollowerTests : IFollowed, IDisposable
     }
 
     void IFollowed.GaveUp() => gaveUp++;
+    void IFollowed.StatusChanged(FollowStatus status) => reports.Add(status);
 
     private void Write(int version)
     {
@@ -201,6 +203,24 @@ public sealed class FileFollowerTests : IFollowed, IDisposable
     }
 
     [Fact]
+    public void AnUnreadableReplacementWarnsUntilItsContentsAreVerified()
+    {
+        isLocked = true;
+        follower.Stir(); // even though its size and date are the same
+        clock.Pass(4_000);
+        Assert.Empty(reports);
+        clock.Pass(5_000);
+        Assert.Equal([FollowStatus.Unreadable], reports);
+        follower.Look(); // a matching stamp alone must not clear the warning
+        Assert.Equal([FollowStatus.Unreadable], reports);
+        isLocked = false;
+        follower.Stir(); // Retry
+        clock.Pass(250);
+        Assert.Equal(1, reloads);
+        Assert.Equal([FollowStatus.Unreadable, FollowStatus.Current], reports);
+    }
+
+    [Fact]
     public void MoreWritesBringMoreTries()
     {
         isLocked = true;
@@ -251,6 +271,29 @@ public sealed class FileFollowerTests : IFollowed, IDisposable
         clock.Pass(1500);
         Assert.Equal((2, Version(3)), (reloads, Shown));
         Assert.True(looksAnew > 5);
+        Assert.Empty(reports);
+    }
+
+    [Fact]
+    public void ReconnectionWithTheSameDateChecksTheFileBeforeClearingTheWarning()
+    {
+        onDisk = null;
+        follower.Look(); // no write event on a disconnected drive
+        clock.Pass(60_000);
+        Assert.Empty(reports);
+        clock.Pass(2_000);
+        follower.Look();
+        Assert.Equal([FollowStatus.Missing], reports);
+        onDisk = Version(1);
+        isLocked = true;
+        follower.Look();
+        Assert.Equal([FollowStatus.Missing], reports);
+        clock.Pass(8_000);
+        Assert.Equal([FollowStatus.Missing, FollowStatus.Unreadable], reports);
+        isLocked = false;
+        follower.Stir();
+        clock.Pass(250);
+        Assert.Equal([FollowStatus.Missing, FollowStatus.Unreadable, FollowStatus.Current], reports);
     }
 
     [Fact]
@@ -263,6 +306,7 @@ public sealed class FileFollowerTests : IFollowed, IDisposable
         onDisk = Version(2);
         follower.Look(); // the window comes to the front
         Assert.Equal(1, reloads);
+        Assert.Equal([FollowStatus.Missing, FollowStatus.Current], reports);
     }
 
     [Fact]

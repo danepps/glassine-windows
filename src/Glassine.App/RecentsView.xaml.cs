@@ -1,12 +1,10 @@
 using Glassine.App.Services;
 using Glassine.App.Viewing;
-using Glassine.Core;
 using Glassine.Viewer;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Windows.ApplicationModel.DataTransfer;
 using Windows.System;
 using DispatcherQueuePriority = Microsoft.UI.Dispatching.DispatcherQueuePriority;
 
@@ -21,23 +19,35 @@ public sealed partial class RecentsView : UserControl
     private readonly AppServices app;
     private List<RecentRow> rows = [];
     private int readings;
-    private bool wantsKeys;
 
     internal RecentsView(MainWindow window, AppServices app)
     {
         (this.window, this.app) = (window, app);
         InitializeComponent();
+        Unloaded += (_, _) => readings++;
     }
 
-    /// <summary>Reads the list again. Until every file has been looked for, it shows what it did.</summary>
+    /// <summary>Show the list immediately. A disconnected drive can take a long time to answer.</summary>
     internal async void Reload()
     {
         int reading = ++readings;
-        var read = await Task.Run(() => Recents.Rows(app.History, home, DateTime.Now));
-        if (reading != readings) return;
-        rows = read;
+        var snapshot = Recents.Rows(app.History, home, DateTime.Now, checkFiles: false);
+        var missing = rows.Where(row => row.IsMissing).Select(row => row.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        rows = [.. snapshot.Select(row => missing.Contains(row.Path) ? row.Missing() : row)];
         Fill(Chosen?.Path);
-        if (wantsKeys) TakeKeys();
+
+        // A new tab can be brought forward (and reloaded) in the same turn.
+        await Task.Yield();
+        foreach (var row in snapshot)
+        {
+            if (reading != readings) return;
+            bool isMissing = !await Task.Run(() => File.Exists(row.Path));
+            if (reading != readings) return;
+            int i = rows.FindIndex(item => item.Path == row.Path); // a row might have been removed
+            if (i < 0 || rows[i].IsMissing == isMissing) continue;
+            rows[i] = isMissing ? row.Missing() : row;
+            Fill(Chosen?.Path);
+        }
     }
 
     private RecentRow? Chosen => List.SelectedItem as RecentRow;
@@ -45,20 +55,27 @@ public sealed partial class RecentsView : UserControl
     /// <param name="select">The row to select, or the first when it is not there.</param>
     private void Fill(string? select)
     {
+        bool hasHistory = rows.Count > 0;
+        if (!hasHistory && Filter.Text.Length > 0) Filter.Text = "";
         var shown = Recents.Filter(rows, Filter.Text);
         bool hadKeys = XamlRoot is not null && FocusManager.GetFocusedElement(XamlRoot) is var focused
             && (ReferenceEquals(focused, List) || focused is ListViewItem item && List.IndexFromContainer(item) >= 0);
         if (List.ItemsSource is not List<RecentRow> old || !old.SequenceEqual(shown)) List.ItemsSource = shown;
         List.SelectedIndex = shown.Count == 0 ? -1 : Math.Max(0, shown.FindIndex(row => row.Path == select));
-        Empty.Text = shown.Count > 0 ? "" : rows.Count == 0 ? "No recent documents" : "No matches";
+        Filter.Visibility = Actions.Visibility = hasHistory ? Visibility.Visible : Visibility.Collapsed;
+        List.Visibility = shown.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        EmptyState.Visibility = shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        FirstRun.Visibility = hasHistory ? Visibility.Collapsed : Visibility.Visible;
+        ClearFilterButton.Visibility = hasHistory ? Visibility.Visible : Visibility.Collapsed;
+        Empty.Text = shown.Count > 0 ? "" : hasHistory ? "No matches" : "No recent documents";
         if (hadKeys) TakeKeys(); // which went with the old rows, to whatever comes after the list
     }
 
-    /// <summary>To the list, or to the filter while there is none.</summary>
+    /// <summary>To the chosen row, the filter for an empty search, or the first file button.</summary>
     internal void TakeKeys()
     {
-        wantsKeys = List.Items.Count == 0; // it may still be being read
-        if (wantsKeys) Filter.Focus(FocusState.Programmatic);
+        if (rows.Count == 0) OpenFile.Focus(FocusState.Programmatic);
+        else if (List.Items.Count == 0) Filter.Focus(FocusState.Programmatic);
         else
         {
             // The row itself, which has to be there first.
@@ -70,15 +87,30 @@ public sealed partial class RecentsView : UserControl
 
     internal void Find()
     {
-        wantsKeys = false;
+        if (rows.Count == 0)
+        {
+            TakeKeys();
+            return;
+        }
         Filter.Focus(FocusState.Programmatic);
         Filter.SelectAll();
     }
 
-    private void OnFilterTyped(object sender, TextChangedEventArgs e)
+    private void OnFilterTyped(object sender, TextChangedEventArgs e) => Fill(Chosen?.Path);
+
+    private void ClearFilter()
     {
-        wantsKeys = false;
-        Fill(Chosen?.Path);
+        Filter.Text = "";
+        Filter.Focus(FocusState.Programmatic);
+    }
+
+    private void OnFilterKey(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Enter && Chosen is not null) Open();
+        else if (e.Key == VirtualKey.Down && Chosen is not null) TakeKeys();
+        else if (e.Key == VirtualKey.Escape && Filter.Text.Length > 0) ClearFilter();
+        else return;
+        e.Handled = true;
     }
 
     private void OnSelected(object sender, SelectionChangedEventArgs e) => RemoveButton.IsEnabled = Chosen is not null;
@@ -111,7 +143,7 @@ public sealed partial class RecentsView : UserControl
         if ((byPointer ? RowOf(e.OriginalSource) : Chosen) is not { } row) return;
         List.SelectedItem = row;
         var menu = new MenuFlyout();
-        menu.Add("Open", !row.IsMissing, Open);
+        menu.Add(row.IsMissing ? "Retry" : "Open", true, Open);
         menu.Add("Remove from List", true, Remove);
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Add("Show in File Explorer", !row.IsMissing, () => window.ShowInExplorer(row.Path));
@@ -130,9 +162,8 @@ public sealed partial class RecentsView : UserControl
 
     private void Open()
     {
-        if (Chosen is not { } row) return;
-        if (row.IsMissing) ReaderView.Beep();
-        else window.Open(row.Path);
+        // A removable drive or network share may be back since we last looked.
+        if (Chosen is { } row) window.Open(row.Path);
     }
 
     private void ClearHistory() => window.ClearHistory();
@@ -144,22 +175,11 @@ public sealed partial class RecentsView : UserControl
     {
         if (Chosen is not { } row) return;
         int at = List.SelectedIndex;
-        readings++; // a reading under way may still have it
         app.History.Forget(row.Path);
         app.SaveHistory();
         rows.Remove(row);
         Fill(null);
         List.SelectedIndex = Math.Min(at, List.Items.Count - 1);
         TakeKeys();
-    }
-
-    private void OnDragOver(object sender, DragEventArgs e) =>
-        e.AcceptedOperation = e.DataView.Contains(StandardDataFormats.StorageItems) ? DataPackageOperation.Copy : DataPackageOperation.None;
-
-    private async void OnDrop(object sender, DragEventArgs e)
-    {
-        if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
-        foreach (var item in await window.Dialogs.PickAsync(async () => await e.DataView.GetStorageItemsAsync(), "What was dropped could not be opened.") ?? [])
-            if (LinkPolicy.CanOpen(item.Path)) window.Open(item.Path);
     }
 }

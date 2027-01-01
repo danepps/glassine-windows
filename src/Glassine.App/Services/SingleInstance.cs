@@ -78,8 +78,8 @@ internal static partial class SingleInstance
         AllowSetForegroundWindow(app.Id);
     }
 
-    /// <summary>What Windows opened a packaged app with, which need not be in its arguments.</summary>
-    public static string[] FilesOfThisLaunch() => FilesOf(AppInstance.GetCurrent().GetActivatedEventArgs());
+    /// <summary>Packaged activations can have arguments of their own that are not file names.</summary>
+    public static string[] FilesOfThisLaunch(string[] args) => FilesOf(AppInstance.GetCurrent().GetActivatedEventArgs(), args);
 
     /// <summary>
     /// The window has closed. From now on another launch starts an app of its
@@ -125,12 +125,24 @@ internal static partial class SingleInstance
         else tell?.Invoke();
     }
 
-    private static string[] FilesOf(AppActivationArguments? activation) => activation?.Data switch
+    private static string[] FilesOf(AppActivationArguments? activation, string[]? args = null) => activation?.Data switch
     {
-        IFileActivatedEventArgs opened => [.. opened.Files.Select(file => file.Path)],
+        IFileActivatedEventArgs opened => [.. opened.Files.Select(file => file.Path).Where(Path.IsPathFullyQualified)],
+        IProtocolActivatedEventArgs protocol => FromProtocol(protocol.Uri?.OriginalString),
+        _ when args is { Length: > 0 } => FromArguments(args),
         ILaunchActivatedEventArgs launched => FilesIn(launched.Arguments),
         _ => [],
     };
+
+    private static string[] FromProtocol(string? address) =>
+        address is not null && Core.GlassineUrl.DocumentToOpen(address) is { } path ? [path] : [];
+
+    private static string[] FromArguments(string[] args)
+    {
+        // Some launches supply the URL as a command-line argument. A URL must stand alone.
+        if (!args.Any(arg => arg.StartsWith(Core.GlassineUrl.Scheme + ":", StringComparison.OrdinalIgnoreCase))) return args;
+        return args is [var address] ? FromProtocol(address) : [];
+    }
 
     /// <summary>A command line, which may begin with the app itself.</summary>
     private static unsafe string[] FilesIn(string line)
@@ -144,7 +156,7 @@ internal static partial class SingleInstance
             for (int index = 0; index < count; index++) found.Add(new(words[index]));
             if (found is [var app, ..] && Path.GetFileNameWithoutExtension(app).Equals(Path.GetFileNameWithoutExtension(Environment.ProcessPath), StringComparison.OrdinalIgnoreCase)
                 && !Core.LinkPolicy.CanOpen(app)) found.RemoveAt(0);
-            return [.. found.Where(Path.IsPathFullyQualified)];
+            return [.. FromArguments([.. found]).Where(Path.IsPathFullyQualified)];
         }
         finally
         {

@@ -19,6 +19,9 @@ public sealed record AppSettings
     /// <summary>Whether pages are turned dark while the app is; so unless it says no.</summary>
     public bool? InvertInDarkMode { get; init; }
 
+    /// <summary>A paper explicitly selected from View while the app is light.</summary>
+    public bool PaperInLightMode { get; init; }
+
     /// <summary><c>black</c>, <c>charcoal</c> or <c>gray</c>.</summary>
     public string? DarkPaper { get; init; }
 

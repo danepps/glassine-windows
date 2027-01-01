@@ -11,7 +11,7 @@ using Windows.UI;
 
 namespace Glassine.App.Viewing;
 
-/// <summary>Selecting with the mouse, following links, and marking what is selected or found.</summary>
+/// <summary>Selecting with a mouse or pen, following links, and marking what is selected or found.</summary>
 internal sealed partial class PdfView
 {
     private static readonly InputCursor arrow = InputSystemCursor.Create(InputSystemCursorShape.Arrow);
@@ -32,6 +32,7 @@ internal sealed partial class PdfView
     private PageTexts? texts;
     private TextSelector? selector;
     private FindSession? find;
+    private uint? capturedPointer;
     private bool dragging;
     private PagePoint pressed; // where a press on a link was
     private Windows.Foundation.Point pointer; // in the window, during a drag
@@ -53,7 +54,7 @@ internal sealed partial class PdfView
     /// <summary>A link was clicked. Nothing has been done about it.</summary>
     public event Action<PageLink>? LinkClicked;
 
-    /// <summary>The mouse is held down on the page, selecting or on a link.</summary>
+    /// <summary>A mouse button or pen is held down on the page, selecting or on a link.</summary>
     public bool IsPressed => dragging || press.IsHeld;
 
     /// <summary>It is held no longer.</summary>
@@ -83,12 +84,21 @@ internal sealed partial class PdfView
         }
     }
 
+    public void SetContrast(bool highContrast)
+    {
+        if (!marks.SetContrast(highContrast)) return;
+        SetGutter();
+        Remark();
+        if (hint.Visibility == Visibility.Visible) ShowHint();
+    }
+
     private void StartSelecting()
     {
         sheet.PointerPressed += OnPressed;
         sheet.PointerMoved += OnMoved;
         sheet.PointerReleased += (_, e) =>
         {
+            if (e.Pointer.PointerId != capturedPointer) return;
             var follow = press.IsHeld ? press.Release(LinkAt(e.GetCurrentPoint(sheet).Position)) : null;
             if (dragging)
             {
@@ -98,15 +108,16 @@ internal sealed partial class PdfView
             sheet.ReleasePointerCapture(e.Pointer);
             if (follow is not null) LinkClicked?.Invoke(follow);
         };
-        sheet.PointerCaptureLost += (_, _) =>
+        sheet.PointerCaptureLost += (_, e) =>
         {
+            if (e.Pointer.PointerId != capturedPointer) return;
             EndDrag();
             Released?.Invoke();
         };
         sheet.Tapped += (_, e) =>
         {
-            // The mouse has its own way; a finger or a pen that does not scroll comes here.
-            if (e.PointerDeviceType != PointerDeviceType.Mouse && LinkAt(e.GetPosition(sheet)) is { } link) LinkClicked?.Invoke(link);
+            // Mouse and pen already follow links on release. Let a finger scroll or tap.
+            if (e.PointerDeviceType == PointerDeviceType.Touch && capturedPointer is null && LinkAt(e.GetPosition(sheet)) is { } link) LinkClicked?.Invoke(link);
         };
         hint.Child = hintText;
         resting.Tick += (_, _) => ShowHint();
@@ -183,8 +194,15 @@ internal sealed partial class PdfView
     {
         Focus(FocusState.Pointer);
         var point = e.GetCurrentPoint(sheet);
-        // A finger scrolls, and the other buttons leave the selection be.
-        if (selector is null || layout is null || e.Pointer.PointerDeviceType != PointerDeviceType.Mouse || !point.Properties.IsLeftButtonPressed) return;
+        if (selector is null || layout is null || capturedPointer is not null) return;
+        if (e.Pointer.PointerDeviceType == PointerDeviceType.Pen)
+        {
+            if (!point.IsInContact || point.Properties.IsBarrelButtonPressed || point.Properties.IsEraser || point.Properties.IsInverted) return;
+            sheet.CancelDirectManipulations(); // let the tip select instead of panning the ScrollViewer
+        }
+        else if (e.Pointer.PointerDeviceType != PointerDeviceType.Mouse || !point.Properties.IsLeftButtonPressed) return;
+        if (!sheet.CapturePointer(e.Pointer)) return;
+        capturedPointer = e.Pointer.PointerId;
         pointer = e.GetCurrentPoint(scroller).Position;
         int count = clicks.Press(TimeSpan.FromMicroseconds(point.Timestamp), pointer.X * Density, pointer.Y * Density);
         bool shift = e.KeyModifiers.HasFlag(VirtualKeyModifiers.Shift);
@@ -193,17 +211,17 @@ internal sealed partial class PdfView
         if (press.Press(LinkAt(point.Position), count, shift, pointer.X * Density, pointer.Y * Density) == LinkPressResult.Hold)
         {
             pressed = PointAt(point.Position);
-            sheet.CapturePointer(e.Pointer);
             return;
         }
         selector.Press(PointAt(point.Position), count, shift);
-        dragging = sheet.CapturePointer(e.Pointer);
+        dragging = true;
         Reselected();
     }
 
     private void OnMoved(object sender, PointerRoutedEventArgs e)
     {
-        if (layout is null || texts is null) return;
+        if (layout is null || texts is null || e.Pointer.PointerDeviceType == PointerDeviceType.Touch) return;
+        if (capturedPointer is { } id && id != e.Pointer.PointerId) return;
         var at = e.GetCurrentPoint(scroller).Position;
         if (press.IsHeld)
         {
@@ -258,9 +276,17 @@ internal sealed partial class PdfView
         const double below = 22, edge = 4;
         bool dark = ActualTheme == ElementTheme.Dark;
         hintText.Text = hinted.Hint;
-        hintText.Foreground = Grey(dark ? (byte)0xFF : (byte)0x1A);
-        hint.Background = Grey(dark ? (byte)0x2C : (byte)0xF9);
-        hint.BorderBrush = Grey(dark ? (byte)0x50 : (byte)0xC8);
+        if (marks.Contrast is { } contrast)
+        {
+            hintText.Foreground = hint.BorderBrush = new SolidColorBrush(contrast.Text);
+            hint.Background = new SolidColorBrush(contrast.Window);
+        }
+        else
+        {
+            hintText.Foreground = Grey(dark ? (byte)0xFF : (byte)0x1A);
+            hint.Background = Grey(dark ? (byte)0x2C : (byte)0xF9);
+            hint.BorderBrush = Grey(dark ? (byte)0x50 : (byte)0xC8);
+        }
         hint.Visibility = Visibility.Visible;
         hint.Measure(new(hint.MaxWidth, hint.MaxHeight));
         var size = hint.DesiredSize;
@@ -305,6 +331,7 @@ internal sealed partial class PdfView
 
     private void EndDrag()
     {
+        capturedPointer = null;
         dragging = false;
         press.Cancel();
         pull.Stop();
@@ -355,7 +382,7 @@ internal sealed partial class PdfView
         {
             marked = null;
             selectedLines = [];
-            marks.Show([], [], [], [], MarkColors.On(Paper), Density);
+            marks.Show([], [], [], [], Paper, Density);
             return;
         }
         var wanted = (layout, plan.Pages[0].Page, plan.Pages[^1].Page + 1, Paper);
@@ -391,7 +418,7 @@ internal sealed partial class PdfView
             }
         }
         selectedLines = selected;
-        marks.Show(selected, found, onHighlights, current, MarkColors.On(Paper), Density);
+        marks.Show(selected, found, onHighlights, current, Paper, Density);
     }
 
     [LibraryImport("user32")] private static partial uint GetDoubleClickTime();

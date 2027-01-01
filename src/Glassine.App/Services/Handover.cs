@@ -7,7 +7,8 @@ namespace Glassine.App.Services;
 /// <summary>
 /// The only place where anything is handed to Windows: of what a document names,
 /// what <see cref="Core.LinkPolicy"/> allows and nothing else; and the reader's own documents
-/// and the error log, to be shown in their folders.
+/// and the error log, to be shown in their folders. The Settings dialog
+/// also has its own fixed destination in Windows Settings.
 /// It starts no program and takes no command line.
 /// </summary>
 internal static class Handover
@@ -17,6 +18,9 @@ internal static class Handover
     /// <returns>False when Windows has nothing to open it with.</returns>
     public static async Task<bool> OpenAsync(Uri address) =>
         WroteDown($"open {address.AbsoluteUri}") || await Launcher.LaunchUriAsync(address);
+
+    /// <summary>Only at the reader's request in Settings. A document cannot supply this address.</summary>
+    public static Task<bool> ChooseDefaultsAsync() => OpenAsync(new Uri("ms-settings:defaultapps"));
 
     /// <summary>Selects a file or folder in File Explorer, without opening it.</summary>
     /// <returns>False when it is not there.</returns>

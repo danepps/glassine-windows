@@ -15,15 +15,21 @@ public sealed class PageField(ViewerDocument document, int page)
     /// <summary>What can be typed, for when the field is empty.</summary>
     public string Placeholder => (Jump.HasLabels ? "label or 1\u2013" : "1\u2013") + Jump.PageCount.ToString(CultureInfo.InvariantCulture);
 
-    /// <returns>The page to go to, from 0; null when there is none, or the reader is on it.</returns>
-    public int? Target(string typed)
+    /// <summary>Invalid input is distinct from a valid page that is already in view.</summary>
+    public bool TryTarget(string typed, out int? target)
     {
         string text = typed.Trim();
         // The number offered can be another page's label. Unchanged, it means this page.
-        if (text == Text) return null;
-        int? target = Jump.Resolve(text)
-            ?? (long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long number)
-                ? (int)Math.Clamp(number, 1, Jump.PageCount) - 1 : null);
-        return target == page ? null : target;
+        target = text == Text ? page : Jump.Resolve(text);
+        if (target is null) return false;
+        if (target == page) target = null;
+        return true;
+    }
+
+    public static bool TryPercent(string typed, out int percent)
+    {
+        string text = typed.Trim();
+        if (text.EndsWith('%')) text = text[..^1].TrimEnd();
+        return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out percent) && percent is >= 0 and <= 100;
     }
 }

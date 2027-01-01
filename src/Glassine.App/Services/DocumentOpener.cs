@@ -25,7 +25,7 @@ internal sealed record Reopened(ViewerDocument? Document, FileStamp Stamp);
 internal sealed class DocumentOpener : IAsyncDisposable
 {
     /// <summary>The kinds of file the picker offers.</summary>
-    public static string[] Extensions { get; } = [".pdf", ".md", ".markdown"];
+    public static IReadOnlyList<string> Extensions => LinkPolicy.DocumentExtensions;
 
     // Made on first use: a PDF needs no browser.
     private readonly Lazy<MarkdownTypesetter> typesetter = new(() => new MarkdownTypesetter());
@@ -105,7 +105,7 @@ internal sealed class DocumentOpener : IAsyncDisposable
             var outline = set.Outline.Select(entry =>
                 new OutlineRow(entry.Level, entry.Text, entry.PageIndex, Math.Max(0, sizes[entry.PageIndex].Height - entry.Y))).ToList();
             return new(pdf, name, outline, path: path, stamp: stamp, page: set.HashOfHtml,
-                source: new(look, set.Problem, look.IsContinuous ? rendered : null), pageSizes: sizes);
+                source: new(look, set.Problem, set.Layout == MarkdownLayout.Continuous ? rendered : null), pageSizes: sizes);
         }
         catch
         {

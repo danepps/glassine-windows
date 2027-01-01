@@ -25,11 +25,12 @@ public static partial class Program
         WinRT.ComWrappersSupport.InitializeComWrappers();
         string settingsPath = Path.GetFullPath(Probe.SettingsPath
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Glassine", "settings.json"));
-        if (SingleInstance.HandOver(settingsPath, args)) return;
+        var launch = SingleInstance.FilesOfThisLaunch(args);
+        if (SingleInstance.HandOver(settingsPath, launch)) return;
         LaunchTimeline.Mark("alone");
 
         var app = new AppServices(new(), new(settingsPath), new(ReadingHistory.PathFor(settingsPath)));
-        string[] files = [.. (args.Length > 0 ? args : SingleInstance.FilesOfThisLaunch()).Select(Path.GetFullPath)];
+        string[] files = [.. launch.Select(Path.GetFullPath)];
         // Opened alongside XAML's start rather than after it.
         var first = files is [var path, ..] ? app.Opener.Start(path, app.Settings.Current.Markdown) : null;
         Application.Start(callback =>

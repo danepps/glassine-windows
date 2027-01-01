@@ -141,7 +141,7 @@ public sealed class FindSession(Action<Action> post) : INotifyPropertyChanged
     }
 
     /// <summary>Searches for what the find field holds, unless that is what was last searched for.</summary>
-    /// <param name="acrossLines">Find it also where a line ends between its words. The reader's own typing does not ask for that.</param>
+    /// <param name="acrossLines">Find it also where a line ends between its words.</param>
     /// <returns>Whether a search was started.</returns>
     public bool Search(string query, bool acrossLines = false)
     {

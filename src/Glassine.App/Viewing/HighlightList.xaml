@@ -15,7 +15,7 @@
         </Grid.RowDefinitions>
         <TextBlock x:Name="Status" AutomationProperties.AutomationId="HighlightsStatus" Margin="16,8" TextWrapping="Wrap"
                    Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-        <ListView Grid.Row="1" x:Name="List" AutomationProperties.AutomationId="Highlights" AutomationProperties.Name="Saved highlights"
+        <ListView Grid.Row="1" x:Name="List" AutomationProperties.AutomationId="Highlights" AutomationProperties.Name="Highlights"
                   SelectionMode="Extended" IsItemClickEnabled="True" SelectionChanged="OnSelected" ItemClick="OnClick"
                   KeyDown="OnListKey" ContextRequested="OnMenuAsked">
             <ListView.ItemTemplate>
@@ -32,14 +32,38 @@
                 </DataTemplate>
             </ListView.ItemTemplate>
         </ListView>
-        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="6" Margin="12,8,12,0">
+        <Grid Grid.Row="2" ColumnSpacing="6" Margin="12,8,12,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
             <StackPanel x:Name="Colors" Orientation="Horizontal" Spacing="2" />
-            <Button x:Name="DeleteButton" Content="Delete" AutomationProperties.Name="Delete selected highlight" Click="{x:Bind Delete}" />
-        </StackPanel>
-        <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="6" Margin="12,6,12,10">
-            <Button x:Name="NoteButton" Content="Note…" AutomationProperties.Name="Add or edit the selected highlight note" Click="{x:Bind OpenNote}" />
-            <Button x:Name="CopyButton" Content="Copy" AutomationProperties.Name="Copy selected highlights as Markdown" Click="{x:Bind Copy}" />
-            <Button x:Name="ExportButton" Content="Export…" AutomationProperties.Name="Export all highlights as Markdown" Click="{x:Bind Export}" />
-        </StackPanel>
+            <Button Grid.Column="1" x:Name="DeleteButton" HorizontalAlignment="Stretch" Padding="4,5"
+                    AutomationProperties.Name="Delete selected highlights" Click="{x:Bind Delete}">
+                <TextBlock Text="Delete" TextWrapping="Wrap" />
+            </Button>
+        </Grid>
+        <Grid Grid.Row="3" ColumnSpacing="6" RowSpacing="6" Margin="12,6,12,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Button x:Name="NoteButton" HorizontalAlignment="Stretch" Padding="6,5"
+                    AutomationProperties.Name="Add or edit the selected highlight note" Click="{x:Bind OpenNote}">
+                <TextBlock Text="Note…" TextWrapping="Wrap" />
+            </Button>
+            <Button Grid.Column="1" x:Name="CopyButton" HorizontalAlignment="Stretch" Padding="6,5"
+                    AutomationProperties.Name="Copy selected highlights as Markdown" Click="{x:Bind Copy}">
+                <TextBlock Text="Copy" TextWrapping="Wrap" />
+            </Button>
+            <Button Grid.Row="1" Grid.ColumnSpan="2" x:Name="ExportButton" HorizontalAlignment="Stretch"
+                    AutomationProperties.Name="Export all highlights and notes as Markdown" Click="{x:Bind Export}">
+                <TextBlock Text="Export all…" TextWrapping="Wrap" />
+            </Button>
+        </Grid>
     </Grid>
 </UserControl>

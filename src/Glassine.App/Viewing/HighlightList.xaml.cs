@@ -43,7 +43,8 @@ public sealed partial class HighlightList : UserControl
     public event Action<IReadOnlyList<PdfAnnotation>>? DeleteAsked;
     public event Action<PdfAnnotation>? NoteAsked;
     public event Action<IReadOnlyList<PdfHighlight>>? CopyAsked;
-    public event Action? ExportAsked;
+    /// <summary>Null requests the whole document. A selection never falls back to all highlights.</summary>
+    public event Action<IReadOnlyList<PdfHighlight>?>? ExportAsked;
 
     private bool mayCopy;
 
@@ -133,6 +134,7 @@ public sealed partial class HighlightList : UserControl
         var menu = new MenuFlyout();
         Add("Add or Edit Note\u2026", choice.CanOpenNote, OpenNote);
         Add("Copy as Markdown", choice.CanCopy, Copy);
+        Add("Export Selected\u2026", choice.CanCopy, ExportSelected);
         Add("Export All Highlights\u2026", ExportButton.IsEnabled, Export);
         if (e.TryGetPosition(List, out var at)) menu.ShowAt(List, at);
         else menu.ShowAt(List);
@@ -159,10 +161,23 @@ public sealed partial class HighlightList : UserControl
         if (Choice is { CanOpenNote: true, Single: { } row }) NoteAsked?.Invoke(row.Annotation);
     }
 
-    private void Copy()
+    private List<PdfHighlight>? SelectedHighlights()
     {
-        if (Choice is { CanCopy: true } choice) CopyAsked?.Invoke(choice.Rows.Select(row => row.Highlight).ToList());
+        if (Choice is not { CanCopy: true } choice) return null;
+        // A Ctrl-click selection may be in a different order than the document.
+        var selected = choice.Rows.Select(row => row.Annotation.Id).ToHashSet();
+        return [.. List.Items.OfType<HighlightRow>().Where(row => selected.Contains(row.Annotation.Id)).Select(row => row.Highlight)];
     }
 
-    private void Export() => ExportAsked?.Invoke();
+    private void Copy()
+    {
+        if (SelectedHighlights() is { Count: > 0 } selected) CopyAsked?.Invoke(selected);
+    }
+
+    private void ExportSelected()
+    {
+        if (SelectedHighlights() is { Count: > 0 } selected) ExportAsked?.Invoke(selected);
+    }
+
+    private void Export() => ExportAsked?.Invoke(null);
 }

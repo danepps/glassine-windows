@@ -176,7 +176,7 @@ public class TileTests
     }
 
     [Fact]
-    public async Task ATileThatFailsIsNotTriedAgain()
+    public async Task ATileThatFailsWaitsForAnExplicitRetry()
     {
         int tries = 0;
         var reports = new BlockingCollection<Exception?>();
@@ -191,6 +191,14 @@ public class TileTests
         queue.Want([Key(1)]);
         await Task.Delay(50);
         Assert.Equal(1, tries);
+        Assert.Equal(Key(1).Page, queue.FailedPage(plan));
+        Assert.Null(queue.FailedPage(plan with { MissingInView = 0 }));
+        queue.Retry();
+        Assert.Null(queue.FailedPage(plan));
+        queue.Want([Key(1)]);
+        Assert.True(reports.TryTake(out var retried, TimeSpan.FromSeconds(5)));
+        Assert.Equal("damaged", retried?.Message);
+        Assert.Equal(2, tries);
     }
 
     [Fact]

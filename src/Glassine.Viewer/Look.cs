@@ -39,14 +39,16 @@ public static class Look
         };
 
         /// <summary>The dark paper pages are shown on, or null for their own colours.</summary>
-        public DarkPaper? PaperInUse(bool systemIsDark) => settings.IsDark(systemIsDark) && settings.InvertsPages ? settings.ChosenPaper : null;
+        public DarkPaper? PaperInUse(bool systemIsDark) => (settings.IsDark(systemIsDark) || settings.PaperInLightMode) && settings.InvertsPages ? settings.ChosenPaper : null;
 
         public MarkdownLook Markdown => new(
             MarkdownLook.Styles.Any(style => style.Id == settings.MarkdownStyle) ? settings.MarkdownStyle! : MarkdownLook.Default.Style,
             settings.MarkdownFontSize is { } size && MarkdownLook.Sizes.Contains(size) ? size : MarkdownLook.Default.Size,
             settings.MarkdownLayout == "continuous");
 
-        public AppSettings With(Appearance appearance) => settings with { Appearance = Word(appearance) };
+        public AppSettings With(Appearance appearance) => settings with { Appearance = Word(appearance), PaperInLightMode = false };
+
+        public AppSettings WithInversion(bool enabled) => settings with { InvertInDarkMode = enabled, PaperInLightMode = false };
 
         public AppSettings With(DarkPaper paper) => settings with { DarkPaper = Word(paper) };
 
@@ -60,13 +62,8 @@ public static class Look
         /// <param name="paper">Null for the pages' own colours.</param>
         public AppSettings Showing(DarkPaper? paper, bool systemIsDark)
         {
-            if (paper is { } wanted)
-            {
-                var chosen = settings.With(wanted) with { InvertInDarkMode = true };
-                return chosen.IsDark(systemIsDark) ? chosen : chosen.With(Appearance.Dark);
-            }
-            // Back to how it was before a paper was chosen in a light app. In a dark one only the pages change.
-            return settings.ChosenAppearance == Appearance.Dark && !systemIsDark ? settings.With(Appearance.System) : settings with { InvertInDarkMode = false };
+            if (paper is null) return settings.WithInversion(false);
+            return settings.With(paper.Value) with { InvertInDarkMode = true, PaperInLightMode = !settings.IsDark(systemIsDark) };
         }
     }
 

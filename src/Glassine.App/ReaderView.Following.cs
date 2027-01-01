@@ -37,6 +37,7 @@ public sealed partial class ReaderView : IFollowed
         Pages.Released -= LookAtFile;
         follower?.Dispose();
         watch?.Dispose();
+        Stale.IsOpen = false;
         if (watch is not null) FollowLog.Note($"watching {FileWatch.Count}");
         (follower, watch) = (null, null);
     }
@@ -129,6 +130,25 @@ public sealed partial class ReaderView : IFollowed
         return FollowResult.Done;
     }
 
+    void IFollowed.StatusChanged(FollowStatus status)
+    {
+        if (status == FollowStatus.Current)
+        {
+            Stale.IsOpen = false;
+            return;
+        }
+        Stale.Message = status == FollowStatus.Missing
+            ? "The file is unavailable. You\u2019re seeing the last version Glassine could open."
+            : "Glassine couldn\u2019t read the updated file. You\u2019re seeing the previous version.";
+        if (Stale.ActionButton is null)
+        {
+            var retry = new Button { Content = "Retry" };
+            retry.Click += (_, _) => follower?.Stir(); // recheck contents even at the same size and date
+            Stale.ActionButton = retry;
+        }
+        Stale.IsOpen = true;
+    }
+
     void IFollowed.GaveUp()
     {
         if (Pages.Document is { } document && HasUnsaved && !IsBusy) _ = TellNotSavedAsync(document, new FileChangedException());
@@ -180,7 +200,7 @@ public sealed partial class ReaderView : IFollowed
         string problem = "";
         while (true)
         {
-            switch (await Dialogs.AskAsync(heading, problem + text, "Copy as Markdown", "Save to File\u2026", "Discard"))
+            switch (await Dialogs.AskAsync(heading, problem + text, "Copy as Markdown", "Save to File\u2026", "Discard\u2026"))
             {
                 case ContentDialogResult.Primary:
                     if (await TextClipboard.SetAsync(markdown)) return;
@@ -196,11 +216,17 @@ public sealed partial class ReaderView : IFollowed
                     }
                     catch (Exception error) when (DocumentOpener.IsExpected(error))
                     {
+                        OutputPath = null;
                         problem = $"They could not be saved. {DocumentOpener.SaveReason(error)}\n\n";
                     }
                     break;
                 default:
-                    return;
+                    // Escape and Back give the same result as the close button.
+                    // Only an explicit choice in the second dialog can discard the edits.
+                    if (await Dialogs.AskAsync("Discard unsaved highlights and notes?",
+                        $"You won\u2019t be able to recover these edits to \u201C{document.Name}\u201D.",
+                        "Discard", null, "Return to Recovery", ContentDialogButton.Close) == ContentDialogResult.Primary) return;
+                    break;
             }
         }
     }

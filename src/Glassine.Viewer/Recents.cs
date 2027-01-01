@@ -1,14 +1,19 @@
 using System.Globalization;
+using Glassine.Core;
 
 namespace Glassine.Viewer;
 
-/// <summary>A line of the list of recent documents, once its file has been looked for.</summary>
+/// <summary>A line of the list of recent documents.</summary>
 public sealed record RecentRow(string Path, string Name, string Detail, string Date, bool IsMissing)
 {
-    public double Opacity => IsMissing ? 0.5 : 1;
+    public string Kind => LinkPolicy.IsMarkdown(Path) ? "MD" : "PDF";
+
+    public string Description => IsMissing ? "Not found · Press Enter to retry" : Detail;
+
+    public RecentRow Missing() => this with { IsMissing = true, Detail = "Not found" };
 
     /// <summary>For a screen reader.</summary>
-    public override string ToString() => $"{Name}. {Detail}. {Date}".TrimEnd('.', ' ');
+    public override string ToString() => $"{Name}. {Description}. {Date}".TrimEnd('.', ' ');
 }
 
 /// <summary>What the list of recent documents says. Follows the Mac's RecentsModel.</summary>
@@ -16,13 +21,14 @@ public static class Recents
 {
     /// <summary>Looks for every file, which on a server that is not there can take long: not for the interface's thread.</summary>
     /// <param name="home">The reader's own folder, which is shown as ~.</param>
-    public static List<RecentRow> Rows(ReadingHistory history, string home, DateTime now) =>
+    /// <param name="checkFiles">Pass false to show the saved list before checking file availability.</param>
+    public static List<RecentRow> Rows(ReadingHistory history, string home, DateTime now, bool checkFiles = true) =>
     [
         .. history.Recents.Select(entry =>
         {
-            bool isMissing = !File.Exists(entry.Path);
-            return new RecentRow(entry.Path, Path.GetFileName(entry.Path),
-                isMissing ? "Not found" : Detail(entry, history.PositionIn(entry.Path), home), DateText(entry.Opened.LocalDateTime, now), isMissing);
+            var row = new RecentRow(entry.Path, Path.GetFileName(entry.Path), Detail(entry, history.PositionIn(entry.Path), home),
+                DateText(entry.Opened.LocalDateTime, now), false);
+            return checkFiles && !File.Exists(entry.Path) ? row.Missing() : row;
         }),
     ];
 

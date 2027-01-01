@@ -97,7 +97,7 @@ public class ReloadTests
         string path = In("memo.md"), body = Report();
         File.WriteAllText(settings["SETTINGS"], """{ "annotationAuthor": "", "markdownLayout": "continuous" }""");
         File.WriteAllText(path, body);
-        using var app = Open(path, "Page 1 of 1");
+        using var app = Open(path, "0%");
         AppSession.WaitFor("the outline", () => app.OutlineItems().Length == 9 ? app : null);
         app.ClickOutline("Part 4");
         app.WaitForMark("Part 4");
@@ -418,6 +418,13 @@ public class ReloadTests
             Highlight(app, 4);
         }
         app.Named("\u201Cwharf.pdf\u201D was changed by another program.");
+        app.Press(VirtualKeyShort.ESCAPE);
+        app.Named("Discard unsaved highlights and notes?");
+        app.Press(VirtualKeyShort.ESCAPE);
+        app.ClickOn("Save to File\u2026");
+        app.NameInPicker();
+        FlaUI.Core.Input.Keyboard.Type(VirtualKeyShort.ESCAPE);
+        app.Named("Copy as Markdown");
         AppSession.WithoutClipboard(() =>
         {
             app.ClickOn("Copy as Markdown");
@@ -432,5 +439,28 @@ public class ReloadTests
         Assert.Equal(0, app.Quit());
         using var saved = PdfDocument.Open(plan);
         Assert.Equal(5, saved.PageCount);
+    }
+
+    [Fact]
+    public void DiscardingEditsAfterALockedReplacementNeedsExplicitConfirmation()
+    {
+        string plan = Sample("wharf.pdf", 3);
+        byte[] locked = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "locked.pdf"));
+        using var app = Open(plan, "Page 1 of 3");
+        app.Settle();
+        using (var held = new FileStream(plan, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            held.Write(locked);
+            held.Flush(flushToDisk: true);
+            Highlight(app, 4);
+        }
+        app.Answer("Discard\u2026");
+        app.Named("Discard unsaved highlights and notes?");
+        app.Press(VirtualKeyShort.ENTER); // the safe default returns to recovery
+        app.Answer("Discard\u2026");
+        app.Answer("Discard");
+        app.WaitForText("PasswordPrompt", text => text.Length > 0, "the replacement's password prompt");
+        Assert.Equal(0, app.Quit());
+        Assert.Equal(locked, File.ReadAllBytes(plan));
     }
 }

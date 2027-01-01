@@ -5,51 +5,69 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:model="using:Glassine.Viewer">
 
-    <Grid Background="Transparent" AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop">
-        <!-- Below the window's menus. -->
-        <Grid MaxWidth="760" Margin="24,56,24,20" RowSpacing="12">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
-            <TextBox x:Name="Filter" AutomationProperties.AutomationId="RecentsFilter" AutomationProperties.Name="Filter recent documents" PlaceholderText="Filter"
-                     IsSpellCheckEnabled="False" TextChanged="OnFilterTyped" />
-            <ListView Grid.Row="1" x:Name="List" AutomationProperties.AutomationId="Recents" AutomationProperties.Name="Recent documents" SelectionMode="Single"
-                      SelectionChanged="OnSelected" DoubleTapped="OnDoubleTapped" PreviewKeyDown="OnListKey" ContextRequested="OnMenuAsked">
-                <ListView.ItemContainerStyle>
-                    <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
-                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                        <Setter Property="MinHeight" Value="56" />
-                    </Style>
-                </ListView.ItemContainerStyle>
-                <ListView.ItemTemplate>
-                    <DataTemplate x:DataType="model:RecentRow">
-                        <Grid ColumnSpacing="12" Opacity="{x:Bind Opacity}">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <FontIcon Glyph="&#xE8A5;" FontSize="24" />
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                                <TextBlock Text="{x:Bind Name}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Text="{x:Bind Detail}" TextTrimming="CharacterEllipsis" Style="{ThemeResource CaptionTextBlockStyle}" TextWrapping="NoWrap"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            </StackPanel>
-                            <TextBlock Grid.Column="2" Text="{x:Bind Date}" VerticalAlignment="Center" Style="{ThemeResource CaptionTextBlockStyle}"
+    <!-- Below the window's menus. -->
+    <Grid MaxWidth="760" Margin="24,56,24,20" RowSpacing="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <TextBox x:Name="Filter" AutomationProperties.AutomationId="RecentsFilter" AutomationProperties.Name="Filter recent documents"
+                 PlaceholderText="Filter recent documents" IsSpellCheckEnabled="False" TextChanged="OnFilterTyped" PreviewKeyDown="OnFilterKey" />
+        <ListView Grid.Row="1" x:Name="List" AutomationProperties.AutomationId="Recents" AutomationProperties.Name="Recent documents" SelectionMode="Single"
+                  SelectionChanged="OnSelected" DoubleTapped="OnDoubleTapped" PreviewKeyDown="OnListKey" ContextRequested="OnMenuAsked">
+            <ListView.ItemContainerStyle>
+                <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    <Setter Property="MinHeight" Value="56" />
+                </Style>
+            </ListView.ItemContainerStyle>
+            <ListView.ItemTemplate>
+                <DataTemplate x:DataType="model:RecentRow">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border MinWidth="42" Padding="6,4" CornerRadius="4" VerticalAlignment="Center"
+                                Background="{ThemeResource ControlFillColorDefaultBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1">
+                            <TextBlock Text="{x:Bind Kind}" HorizontalAlignment="Center" Style="{ThemeResource CaptionTextBlockStyle}" FontWeight="SemiBold" />
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2" ToolTipService.ToolTip="{x:Bind Path}">
+                            <TextBlock Text="{x:Bind Name}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{x:Bind Description}" TextTrimming="CharacterEllipsis" Style="{ThemeResource CaptionTextBlockStyle}" TextWrapping="NoWrap"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        </Grid>
-                    </DataTemplate>
-                </ListView.ItemTemplate>
-            </ListView>
-            <TextBlock Grid.Row="1" x:Name="Empty" AutomationProperties.AutomationId="RecentsEmpty" HorizontalAlignment="Center" VerticalAlignment="Center"
-                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8">
-                <Button Content="Open Other…" Click="{x:Bind OpenOther}" />
-                <Button x:Name="RemoveButton" Content="Remove from List" IsEnabled="False" Click="{x:Bind Remove}" />
-                <Button Content="Clear History…" Click="{x:Bind ClearHistory}" />
+                        </StackPanel>
+                        <TextBlock Grid.Column="2" Text="{x:Bind Date}" VerticalAlignment="Center" Style="{ThemeResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </Grid>
+                </DataTemplate>
+            </ListView.ItemTemplate>
+        </ListView>
+        <ScrollViewer Grid.Row="1" x:Name="EmptyState" VerticalContentAlignment="Center" IsTabStop="False">
+            <StackPanel Spacing="12" HorizontalAlignment="Center">
+                <FontIcon Glyph="&#xE8A5;" FontSize="40" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                <TextBlock x:Name="Empty" AutomationProperties.AutomationId="RecentsEmpty" AutomationProperties.LiveSetting="Polite"
+                           Style="{ThemeResource SubtitleTextBlockStyle}" TextAlignment="Center" TextWrapping="Wrap" />
+                <StackPanel x:Name="FirstRun" Spacing="16">
+                    <TextBlock Text="Drop PDF or Markdown files here, or press Ctrl+O." TextAlignment="Center" TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <Button x:Name="OpenFile" AutomationProperties.AutomationId="OpenFile" AutomationProperties.AcceleratorKey="Ctrl+O"
+                            HorizontalAlignment="Center" MinWidth="144" Style="{ThemeResource AccentButtonStyle}" Content="Open file…" Click="{x:Bind OpenOther}" />
+                </StackPanel>
+                <Button x:Name="ClearFilterButton" HorizontalAlignment="Center" Content="Clear filter" Click="{x:Bind ClearFilter}" />
             </StackPanel>
+        </ScrollViewer>
+        <Grid Grid.Row="2" x:Name="Actions" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button Content="Open file…" Click="{x:Bind OpenOther}" ToolTipService.ToolTip="Open files (Ctrl+O)" Style="{ThemeResource AccentButtonStyle}" />
+            <Button Grid.Column="1" x:Name="RemoveButton" Content="Remove from List" IsEnabled="False" Click="{x:Bind Remove}" />
+            <Button Grid.Column="2" Content="Clear History…" Click="{x:Bind ClearHistory}" />
         </Grid>
     </Grid>
 </UserControl>
