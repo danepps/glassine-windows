@@ -131,7 +131,9 @@ internal sealed class Dialogs(FrameworkElement root)
     {
         var text = new TextBox
         {
-            Text = note, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 170, IsReadOnly = !editable, IsSpellCheckEnabled = true,
+            // WinUI drops everything after the first line if Text is set while the box is single-line.
+            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 170, IsReadOnly = !editable, IsSpellCheckEnabled = true,
+            Text = note,
         };
         Name(text, "HighlightNote", "Highlight note");
         ScrollViewer.SetVerticalScrollBarVisibility(text, ScrollBarVisibility.Auto);
@@ -179,8 +181,9 @@ internal sealed class Dialogs(FrameworkElement root)
     {
         var page = new TextBox
         {
-            Text = text, IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
+            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, IsReadOnly = true,
             IsSpellCheckEnabled = false, MaxWidth = 460, Height = Math.Clamp(root.ActualHeight * 0.55, 120, 420),
+            Text = text, // must follow AcceptsReturn, as in the note editor
         };
         Name(page, "PageText", heading);
         ScrollViewer.SetVerticalScrollBarVisibility(page, ScrollBarVisibility.Auto);

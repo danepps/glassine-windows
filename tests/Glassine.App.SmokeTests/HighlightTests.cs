@@ -225,6 +225,28 @@ public class HighlightTests
     }
 
     [Fact]
+    public void ReopeningAMultilineNoteKeepsAllItsLines()
+    {
+        Settle("");
+        using var app = Open();
+        Highlight(app, 4);
+        var (x, y) = SamplePdf.LineStart(4);
+        app.OpenPageMenu(x + 8, y);
+        app.Pick("Add Note\u2026");
+        app.Fill("HighlightNote", "First line");
+        app.Press(VirtualKeyShort.ENTER);
+        app.Type("Second line");
+        app.Answer("Done");
+        Saved("the whole note", found => found.Count == 1 && found[0].Annotation.Contents.Contains("Second line"));
+        app.OpenPageMenu(x + 8, y);
+        app.Pick("Edit Note\u2026");
+        var note = AppSession.WaitFor("the reopened note", () => app.Find("HighlightNote"));
+        Assert.Equal("First line\nSecond line", note.Patterns.Text.Pattern.DocumentRange.GetText(-1).ReplaceLineEndings("\n").TrimEnd());
+        app.Answer("Cancel");
+        Assert.Equal(0, app.Quit());
+    }
+
+    [Fact]
     public void ExportSelectedOmitsNotesOnUnselectedHighlights()
     {
         Settle("");
