@@ -30,7 +30,10 @@ public sealed partial class ReaderView : UserControl
     private readonly MainWindow window;
     private readonly AppServices app;
     private readonly DispatcherTimer typing = new() { Interval = typingPause }, placing = new() { Interval = placePause };
-    private Opening? latest;
+    // Keep the path and style, but never a completed task holding an earlier revision.
+    private (string Path, MarkdownLook Look)? latest;
+    private Opening? pendingOpen;
+    private bool waitingForOutline;
     private Control? asked; // a field that is to have the keys once the menu has given them up
     private bool syncing;
 
@@ -47,6 +50,7 @@ public sealed partial class ReaderView : UserControl
         Pages.PageChanged += Model.PageChanged;
         Pages.ZoomChanged += Model.ZoomChanged;
         Pages.Find = Find;
+        Pages.FirstDrawn += OnFirstDrawn;
         Pages.SelectionChanged += Offer;
         Pages.CopyAsked += () => Copy(isRaw: false);
         Pages.PlaceChanged += () =>
@@ -85,25 +89,36 @@ public sealed partial class ReaderView : UserControl
     /// <summary>Shows a document once it is open, unless another has been asked for by then.</summary>
     internal async void Show(Opening opening)
     {
-        latest = opening;
+        var previous = pendingOpen;
+        pendingOpen = opening;
+        latest = (opening.Path, opening.Look);
+        previous?.Stop.Cancel();
+        CancelReload();
         if (!opening.Document.IsCompleted && Pages.Document is null) Model.Opening(opening.Name);
         ViewerDocument document;
         try
         {
             document = await opening.Document;
+            if (!ReferenceEquals(pendingOpen, opening))
+            {
+                document.Dispose();
+                return;
+            }
         }
         catch (Exception error)
         {
-            if (opening != latest) return;
+            if (!ReferenceEquals(pendingOpen, opening)) return;
+            pendingOpen = null; // closing the error dialog should resume file checks
+            if (Pages.Document?.Source is { } displayed) latest = (opening.Path, displayed.Look);
             if (error is PdfPasswordException locked) AskPassword(locked.PasswordWasGiven);
             else if (Pages.Document is not null) await Dialogs.AskAsync($"\u201C{opening.Name}\u201D could not be typeset again.", DocumentOpener.Reason(error), null, null, "OK");
             else window.CouldNotOpen(this, opening.Name, DocumentOpener.Reason(error));
             return;
         }
-        if (opening != latest)
+        finally
         {
-            document.Dispose();
-            return;
+            if (ReferenceEquals(pendingOpen, opening)) pendingOpen = null;
+            opening.Stop.Dispose();
         }
 
         Put(document);
@@ -115,7 +130,7 @@ public sealed partial class ReaderView : UserControl
         bool again = Pages.Document is not null;
         string path = document.Path!;
         var place = again ? PlaceIn(document) : app.History.PositionIn(path);
-        Pages.FirstDrawn += Drawn;
+        waitingForOutline = !again;
         PasswordField.Password = "";
         Find.SetDocument(document.Pdf, again); // before the page view closes the last one
         if (again) Model.ShowAgain(document);
@@ -132,23 +147,26 @@ public sealed partial class ReaderView : UserControl
         Pages.Focus(FocusState.Programmatic);
         app.History.Opened(path, document.File is null ? null : document.Pdf.PageCount);
         app.SaveHistory();
+    }
 
-        async void Drawn()
+    // A sleeping tab can reload many times before drawing anything. Only the
+    // current revision needs a callback, and reloads already have their outline.
+    private async void OnFirstDrawn()
+    {
+        LaunchTimeline.MarkFrame("page shown", thenWrite: true);
+        if (!waitingForOutline || Pages.Document is not { } document) return;
+        waitingForOutline = false;
+        try
         {
-            Pages.FirstDrawn -= Drawn;
-            LaunchTimeline.MarkFrame("page shown", thenWrite: true);
-            // After the page, so as not to hold it up.
-            if (document != Pages.Document || again) return;
-            try
-            {
-                Model.ShowOutline(document, await Task.Run(() => document.Outline));
-            }
-            catch (ObjectDisposedException)
-            {
-                return; // closed meanwhile
-            }
-            if (Probe.ScrollPath is { } results) ScrollProbe.Run(Pages, results);
+            var outline = await Task.Run(() => document.Outline);
+            if (document != Pages.Document) return;
+            Model.ShowOutline(document, outline);
         }
+        catch (ObjectDisposedException)
+        {
+            return; // closed meanwhile
+        }
+        if (Probe.ScrollPath is { } results) ScrollProbe.Run(Pages, results);
     }
 
     /// <summary>Says in the tab itself why the document could not be opened.</summary>
@@ -168,9 +186,12 @@ public sealed partial class ReaderView : UserControl
     /// <summary>The reader's place in another version of the document: in Markdown by its heading, and in a PDF, or failing a heading, by its page.</summary>
     private ReadingPosition? PlaceIn(ViewerDocument again)
     {
-        if (Pages.Document is not { } before || Pages.Position is not { } here || Pages.Place is not var (page, top)) return null;
-        return again.File is null && ReadingAnchor.At(page, top, before.Outline, before.PageSizes)?.In(again.Outline, again.PageSizes) is var (at, down)
-            ? here with { Page = at, Top = down } : here with { Page = Math.Min(here.Page, again.PageSizes.Count - 1) };
+        if (Pages.Document is not { } before || Pages.Position is not { } here) return null;
+        // Place includes a pixel of tolerance for choosing a heading. Never add it to the saved offset.
+        if (again.File is null && ReadingAnchor.At(here.Page, here.Top ?? 0, before.Outline, before.PageSizes, Pages.Place?.Top)
+            ?.In(again.Outline, again.PageSizes) is var (at, down))
+            return here with { Page = at, Top = down };
+        return here with { Page = Math.Min(here.Page, again.PageSizes.Count - 1) };
     }
 
     /// <summary>Notes where the reader is, while the tab is still in front and laid out.</summary>
@@ -202,6 +223,9 @@ public sealed partial class ReaderView : UserControl
     internal void Close()
     {
         latest = null;
+        var previous = pendingOpen;
+        pendingOpen = null;
+        previous?.Stop.Cancel();
         UnfollowFile();
         typing.Stop();
         placing.Stop();

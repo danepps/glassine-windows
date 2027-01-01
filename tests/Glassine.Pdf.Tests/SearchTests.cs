@@ -98,6 +98,18 @@ public class SearchTests
     }
 
     [Fact]
+    public void CancellationStopsBetweenMatchesOnTheSamePage()
+    {
+        using var document = Fixture.Open("almanac");
+        using var cancel = new CancellationTokenSource();
+        using var matches = document.Search("ferry", cancel: cancel.Token).GetEnumerator();
+        Assert.True(matches.MoveNext());
+        Assert.Equal(1, matches.Current.PageIndex); // all three are on this page
+        cancel.Cancel();
+        Assert.Throws<OperationCanceledException>(() => matches.MoveNext());
+    }
+
+    [Fact]
     public async Task SearchingInTheBackground()
     {
         using var document = Fixture.Open("almanac");

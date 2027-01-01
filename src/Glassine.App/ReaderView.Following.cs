@@ -15,7 +15,7 @@ public sealed partial class ReaderView : IFollowed
 {
     private FileWatch? watch;
     private FileFollower? follower;
-    private int holds;
+    private CancellationTokenSource? reopening;
 
     /// <summary>Follows the document's file, if it is not followed already.</summary>
     private void FollowFile(ViewerDocument document)
@@ -33,6 +33,7 @@ public sealed partial class ReaderView : IFollowed
 
     private void UnfollowFile()
     {
+        CancelReload();
         Pages.Released -= LookAtFile;
         follower?.Dispose();
         watch?.Dispose();
@@ -40,37 +41,19 @@ public sealed partial class ReaderView : IFollowed
         (follower, watch) = (null, null);
     }
 
+    private void CancelReload() => reopening?.Cancel();
+
     /// <summary>
     /// Sees whether the file has changed. Windows says so itself, but not always on a
     /// network, nor for what happened while the document could not be replaced.
     /// </summary>
     internal void LookAtFile() => follower?.Look();
 
-    /// <summary>Keeps the document as it is until the end of something that needs it so.</summary>
-    private Holder Hold() => new(this);
-
-    private sealed class Holder : IDisposable
-    {
-        private readonly ReaderView view;
-
-        public Holder(ReaderView view)
-        {
-            this.view = view;
-            view.holds++;
-        }
-
-        public void Dispose()
-        {
-            view.holds--;
-            view.LookAtFile();
-        }
-    }
-
     FileStamp? IFollowed.Shown => Pages.Document?.Stamp;
 
     // A note being written or a file being chosen is about the document as it is, and a drag selects in it.
     bool IFollowed.IsBusy => Pages.Document is not { } document || document.File is { IsSaving: true }
-        || latest is { Document.IsCompleted: false } || holds > 0 || leaving || Dialogs.IsOpen || Pages.IsPressed;
+        || pendingOpen is not null || !output.IsCompleted || leaving || Dialogs.IsOpen || Pages.IsPressed;
 
     private bool IsBusy => ((IFollowed)this).IsBusy;
 
@@ -87,13 +70,14 @@ public sealed partial class ReaderView : IFollowed
     {
         if (Pages.Document is not { } shown || latest is not { } opening || IsBusy) return FollowResult.Later;
         var (path, stamp) = (shown.Path, shown.Stamp);
+        using var pending = reopening = new CancellationTokenSource();
         // Neither replaced nor saved meanwhile, here or elsewhere, nor busy, so that this can take its place.
-        bool CanGo() => shown == Pages.Document && !IsBusy && shown.Path == path && shown.Stamp == stamp;
+        bool CanGo() => !pending.IsCancellationRequested && shown == Pages.Document && !IsBusy && shown.Path == path && shown.Stamp == stamp;
 
         Reopened read;
         try
         {
-            read = await app.Opener.ReopenAsync(shown, opening.Look, mayBeEmpty);
+            read = await app.Opener.ReopenAsync(shown, opening.Look, mayBeEmpty, pending.Token);
         }
         catch (PdfPasswordException locked)
         {
@@ -105,6 +89,10 @@ public sealed partial class ReaderView : IFollowed
         {
             // Half written, usually, and there will be more. What is open stays.
             return CanGo() ? FollowResult.Unready : FollowResult.Later;
+        }
+        finally
+        {
+            if (reopening == pending) reopening = null;
         }
 
         if (read.Document is not { } next)
@@ -133,11 +121,11 @@ public sealed partial class ReaderView : IFollowed
             next.Dispose();
             return FollowResult.Later;
         }
-        if (!HasUnsaved) lost = []; // undone meanwhile
-        string markdown = lost.Count == 0 ? "" : shown.Highlights.Markdown(lost);
+        bool displaced = HasUnsaved, removedNames = shown.Highlights.HasUnsavedAuthorRemoval;
+        string markdown = !displaced || lost.Count == 0 ? "" : shown.Highlights.Markdown(lost);
         Put(next);
         FollowLog.Note($"reloaded {next.Name}");
-        if (lost.Count > 0) OfferLost(next, markdown, lost.Count);
+        if (displaced) OfferLost(next, markdown, lost.Count, removedNames);
         return FollowResult.Done;
     }
 
@@ -150,6 +138,7 @@ public sealed partial class ReaderView : IFollowed
     private void Lock(ViewerDocument shown, bool wasWrong)
     {
         // Protected from now on, but the highlights not yet saved are the reader's own.
+        bool displaced = HasUnsaved, removedNames = shown.Highlights.HasUnsavedAuthorRemoval;
         var lost = shown.Highlights.MissingFrom(null);
         string markdown = lost.Count == 0 ? "" : shown.Highlights.Markdown(lost);
         KeepPlace();
@@ -161,23 +150,37 @@ public sealed partial class ReaderView : IFollowed
         ForgetHighlights();
         AskPassword(wasWrong);
         FollowLog.Note($"locked {shown.Name}");
-        if (lost.Count > 0) OfferLost(shown, markdown, lost.Count);
+        if (displaced) OfferLost(shown, markdown, lost.Count, removedNames);
     }
 
     /// <summary>
-    /// Tells of highlights just made that are not in the new version of the file. The words are the Mac's. This
-    /// is the last there is of them, so it asks until they are somewhere else or the reader lets them go.
+    /// Tells of displaced edits, including deletions and author changes, which have no excerpt to recover.
+    /// When there is text, asks until it is somewhere else or the reader lets it go.
     /// </summary>
     /// <param name="document">Only its name and folder are used, for it can have been closed.</param>
-    private async void OfferLost(ViewerDocument document, string markdown, int count)
+    private async void OfferLost(ViewerDocument document, string markdown, int count, bool removedNames) =>
+        await DuringOutputAsync(() => OfferLostAsync(document, markdown, count, removedNames));
+
+    private async Task OfferLostAsync(ViewerDocument document, string markdown, int count, bool removedNames)
     {
-        string name = document.Name;
-        string text = count == 1 ? "A highlight or note you had just made was not yet saved and is not in the new version."
-            : $"{count} highlights or notes you had just made were not yet saved and are not in the new version.";
+        string? source = document.Path;
+        string heading = $"\u201C{document.Name}\u201D was changed by another program.";
+        string text = count switch
+        {
+            0 => "Your latest edits were not saved. The version on disk has replaced them.",
+            1 => "A highlight or note you had just made was not yet saved and is not in the new version.",
+            _ => $"{count} highlights or notes you had just made were not yet saved and are not in the new version.",
+        };
+        if (removedNames) text += "\n\nAuthor names you removed may still be in the PDF. Check them before sharing it.";
+        if (count == 0)
+        {
+            await Dialogs.AskAsync(heading, text, null, null, "OK");
+            return;
+        }
         string problem = "";
         while (true)
         {
-            switch (await Dialogs.AskAsync($"\u201C{name}\u201D was changed by another program.", problem + text, "Copy as Markdown", "Save to File\u2026", "Discard"))
+            switch (await Dialogs.AskAsync(heading, problem + text, "Copy as Markdown", "Save to File\u2026", "Discard"))
             {
                 case ContentDialogResult.Primary:
                     if (await TextClipboard.SetAsync(markdown)) return;
@@ -188,7 +191,7 @@ public sealed partial class ReaderView : IFollowed
                     if (await PickNewFileAsync(document, HighlightsName(document), "Markdown", ".md") is not { } path) break;
                     try
                     {
-                        await File.WriteAllTextAsync(path, markdown);
+                        await Task.Run(() => PdfExport.WriteHighlights(path, source, markdown));
                         return;
                     }
                     catch (Exception error) when (DocumentOpener.IsExpected(error))

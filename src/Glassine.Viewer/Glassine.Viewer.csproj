@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Glassine.Core\Glassine.Core.csproj" />
+    <ProjectReference Include="..\Glassine.Markdown\Glassine.Markdown.csproj" />
     <ProjectReference Include="..\Glassine.Pdf\Glassine.Pdf.csproj" />
   </ItemGroup>
 

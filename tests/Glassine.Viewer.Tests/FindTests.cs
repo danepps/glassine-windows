@@ -94,6 +94,18 @@ public class FindTests
     }
 
     [Fact]
+    public void TheFirstHitArrivesBeforeTheRestOfItsPage()
+    {
+        using var desk = new Desk("almanac.pdf");
+        desk.Find.Search("ferry");
+        desk.Until(() => desk.Find.Hits.Count > 0);
+        Assert.Equal(1, Assert.Single(desk.Find.Hits).Match.PageIndex);
+        desk.Finish();
+        Assert.Equal(3, desk.Find.MarkedOn(1).Count());
+        Assert.Equal([0], desk.Shown);
+    }
+
+    [Fact]
     public void WhatIsNotThere()
     {
         using var desk = new Desk("almanac.pdf");

@@ -221,6 +221,23 @@ public class SelectionTests
     }
 
     [Fact]
+    public void SelectAllMarksOnlyLinesNearTheWindowAsItMovesOnOnePage()
+    {
+        using var document = Fixture.Open("columns.pdf");
+        var layout = new PageLayout(document.PageSizes, 2, 1500, 20);
+        var page = document.Pdf.Pages[0];
+        var text = page.Text;
+        var all = new TextRange(0, text.Text.Length);
+        foreach (var line in new[] { text.Lines[0], text.Lines[^1] })
+        {
+            var rect = layout.RectOf(0, page.Geometry, line.Bounds);
+            var middle = new PixelRect(rect.X + rect.Width / 2, rect.Y + rect.Height / 2, 1, 1);
+            Assert.Equal(rect, Assert.Single(layout.SelectionIn(text, page.Geometry, all, middle)));
+        }
+        Assert.Empty(layout.SelectionIn(text, page.Geometry, all, layout[1]));
+    }
+
+    [Fact]
     public void LinesSetCloseDoNotOverlap()
     {
         var parted = PagePlaces.Parted([new(0, 0, 100, 14), new(0, 12, 80, 14), new(200, 12, 50, 14), new(0, 40, 90, 14)]);

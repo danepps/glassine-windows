@@ -37,7 +37,8 @@ internal sealed partial class PdfView
     private Windows.Foundation.Point pointer; // in the window, during a drag
     private PageLink? hinted; // the link the pointer is over
     private Windows.Foundation.Point? hovering; // in the window, when the mouse is over it and no button is down
-    private IReadOnlyList<PixelRect> selectedLines = []; // on the pages marked
+    private IReadOnlyList<PixelRect> selectedLines = [];
+    private PixelRect selectionArea; // how far the selection has been drawn ahead of the window
     private (PageLayout Layout, int First, int End, DarkPaper? Paper)? marked; // what the marks were last placed for
 
     /// <summary>There is a selection, or another, or none.</summary>
@@ -347,18 +348,23 @@ internal sealed partial class PdfView
         ShowMarks();
     }
 
-    /// <summary>Marks the pages in and near the window. They stay put while the same pages are there, since they scroll with them.</summary>
+    /// <summary>Marks scroll with the pages. Draw a little ahead even within a single tall page.</summary>
     private void ShowMarks()
     {
         if (layout is null || texts is null || plan.Pages.Count == 0)
         {
+            marked = null;
             selectedLines = [];
             marks.Show([], [], [], [], MarkColors.On(Paper), Density);
             return;
         }
         var wanted = (layout, plan.Pages[0].Page, plan.Pages[^1].Page + 1, Paper);
-        if (marked == wanted) return;
+        var window = Window;
+        if (marked == wanted && (Selection is null ||
+            window.X >= selectionArea.X && window.Right <= selectionArea.Right &&
+            window.Y >= selectionArea.Y && window.Bottom <= selectionArea.Bottom)) return;
         marked = wanted;
+        selectionArea = window.Grow(window.Width / 4, window.Height / 4);
         texts.Capacity = Math.Max(64, 2 * plan.Pages.Count);
 
         List<PixelRect> selected = [], found = [], onHighlights = [], current = [];
@@ -371,8 +377,7 @@ internal sealed partial class PdfView
             if (texts.Ready(page) is not { Text: { } text } content) continue;
 
             if (inSelection && Selection!.RangeOn(page, text.Text.Length) is { } range)
-                selected.AddRange(PagePlaces.Parted(text.LinesIn(range).Where(line => !line.Bounds.IsEmpty)
-                    .Select(line => layout.RectOf(page, content.Geometry, line.Bounds))));
+                selected.AddRange(layout.SelectionIn(text, content.Geometry, range, selectionArea));
             // Only where the letters are over the marks: until such a tile has been drawn, they would be lost in the ground.
             var tinted = Paper is null || matches.Count == 0 ? []
                 : document!.TintedOn(page).Select(rect => layout.RectOf(page, content.Geometry, rect)).ToList();

@@ -27,6 +27,15 @@ public static class PagePlaces
         return new(left, top, Math.Ceiling(sheet.X + shown.MaxX * across) - left, Math.Ceiling(sheet.Y + shown.MaxY * down) - top);
     }
 
+    /// <summary>The selection rectangles needed near the window. Select All can reuse the page's printed lines as it scrolls.</summary>
+    public static IReadOnlyList<PixelRect> SelectionIn(this PageLayout layout, PdfPageText text, PdfPageGeometry geometry, TextRange range, PixelRect area)
+    {
+        var lines = range.Location == 0 && range.End == text.Text.Length ? text.Lines : text.LinesIn(range);
+        return Parted(lines.Where(line => !line.Bounds.IsEmpty)
+            .Select(line => layout.RectOf(text.PageIndex, geometry, line.Bounds))
+            .Where(rect => !rect.Intersect(area).IsEmpty));
+    }
+
     /// <summary>What some rectangles have in common with others.</summary>
     public static IEnumerable<PixelRect> Shared(IEnumerable<PixelRect> rects, IReadOnlyCollection<PixelRect> others) =>
         rects.SelectMany(rect => others.Select(rect.Intersect)).Where(both => !both.IsEmpty);

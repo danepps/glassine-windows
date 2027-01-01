@@ -25,6 +25,12 @@ public sealed record TypesetResult(
     /// are right even so.
     /// </summary>
     public string? Problem { get; init; }
+
+    /// <summary>Check the finishing diagnostic of the actual output, which may differ from the displayed PDF.</summary>
+    public static void CheckOutput(string? problem, bool forPrinting)
+    {
+        if (!forPrinting && problem is not null) throw new TypesetException(TypesetFailure.IncompleteOutput, problem);
+    }
 }
 
 /// <param name="Level">1 to 6.</param>

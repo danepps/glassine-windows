@@ -31,6 +31,40 @@ public class MarkdownRendererTests
         Assert.Equal(7, result.WordCount);
     }
 
+    [Theory]
+    [InlineData("ink")]
+    [InlineData("github")]
+    public void PaginatingTheDisplayedPageKeepsTheOriginalPictures(string style)
+    {
+        var folder = Directory.CreateTempSubdirectory("glassine-markdown-");
+        try
+        {
+            const string dot = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+            string image = Path.Combine(folder.FullName, "dot.gif");
+            File.WriteAllBytes(image, Convert.FromBase64String(dot));
+            const string memo = "# Tides\n\n![Dot](dot.gif)\n\n[Back](#tides)\n";
+            var look = new MarkdownOptions
+            {
+                StyleId = style, BodySize = 14, Title = "Tides & channels", BaseDirectory = folder.FullName,
+                Output = MarkdownOutput.Reader, Layout = MarkdownLayout.Continuous,
+            };
+            var displayed = MarkdownRenderer.Render(memo, look);
+            var expected = MarkdownRenderer.Render(memo, look with { Layout = MarkdownLayout.Pages });
+            Assert.Contains("data:image/gif;base64," + dot, displayed.Html);
+            Assert.NotEqual(expected.Html, displayed.Html);
+            File.Delete(image);
+            var printed = MarkdownRenderer.InPages(displayed, look);
+            Assert.Equal(expected.Html, printed.Html);
+            Assert.Equal(expected.Headings, printed.Headings);
+            Assert.Equal(expected.WordCount, printed.WordCount);
+            Assert.Equal(expected.StyleId, printed.StyleId);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public void KeepsNonAsciiText()
     {

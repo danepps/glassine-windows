@@ -41,6 +41,19 @@ public static unsafe class MarkdownRenderer
         }
     }
 
+    /// <summary>Put the displayed reader page in Pages layout without reading its pictures again.</summary>
+    public static MarkdownResult InPages(MarkdownResult displayed, MarkdownOptions style)
+    {
+        // The Swift renderer puts the layout in the head. Ask it for just the new
+        // page frame and retain the entire body, including embedded image data.
+        var pages = Render("", style with { Layout = MarkdownLayout.Pages, Output = MarkdownOutput.Reader, BaseDirectory = null });
+        const string boundary = "</head><body>";
+        int head = pages.Html.IndexOf(boundary, StringComparison.Ordinal);
+        int body = displayed.Html.IndexOf(boundary, StringComparison.Ordinal);
+        if (head < 0 || body < 0) throw new MarkdownRenderException("The renderer returned an unfamiliar page.");
+        return displayed with { Html = string.Concat(pages.Html.AsSpan(0, head), displayed.Html.AsSpan(body)) };
+    }
+
     private static MarkdownResult Read(ReadOnlySpan<byte> json)
     {
         var response = JsonSerializer.Deserialize(json, WireContext.Default.WireResponse);

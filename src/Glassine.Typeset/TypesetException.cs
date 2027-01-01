@@ -21,6 +21,9 @@ public enum TypesetFailure
     /// place. Nothing is wrong, and nothing needs saying to the reader.
     /// </summary>
     Superseded,
+
+    /// <summary>The pages can be read and printed, but PDF finishing failed.</summary>
+    IncompleteOutput,
 }
 
 /// <summary>A document could not be typeset. The typesetter itself stays usable.</summary>

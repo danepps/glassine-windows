@@ -1,4 +1,5 @@
 using Glassine.Core;
+using Glassine.Markdown;
 using Glassine.Pdf;
 
 namespace Glassine.Viewer;
@@ -10,8 +11,8 @@ namespace Glassine.Viewer;
 /// <param name="Left">Points from the left of the page; null to leave the window's place across it alone.</param>
 public sealed record OutlineRow(int Level, string Title, int? Page, double? Top, double? Left = null);
 
-/// <summary>Markdown as it was when it was typeset, and how that was done. The file, and the settings, can have changed since.</summary>
-public sealed record MarkdownSource(string Text, MarkdownLook Look);
+/// <summary>The look and PDF finishing diagnostic of this revision. Only Continuous needs the rendered HTML and its embedded pictures again.</summary>
+public sealed record MarkdownSource(MarkdownLook Look, string? Problem, MarkdownResult? Continuous);
 
 /// <summary>A document ready to be shown: the PDF, and what the window needs to know about it.</summary>
 public sealed class ViewerDocument : IDisposable
@@ -22,8 +23,9 @@ public sealed class ViewerDocument : IDisposable
     /// <param name="stamp">Of the file at <paramref name="path"/>, taken before it was read.</param>
     /// <param name="page">A hash of the page it was typeset from, with its pictures.</param>
     /// <param name="source">The Markdown it was typeset from.</param>
+    /// <param name="pageSizes">The dimensions if the outline has already needed them.</param>
     public ViewerDocument(PdfDocument pdf, string name, IReadOnlyList<OutlineRow>? outline = null, PdfFile? file = null, string? path = null,
-        FileStamp? stamp = null, string? page = null, MarkdownSource? source = null)
+        FileStamp? stamp = null, string? page = null, MarkdownSource? source = null, IReadOnlyList<(double Width, double Height)>? pageSizes = null)
     {
         Pdf = pdf;
         this.name = name;
@@ -33,7 +35,7 @@ public sealed class ViewerDocument : IDisposable
         Source = source;
         File = file;
         Highlights = new(this);
-        PageSizes = pdf.ReadPageSizes();
+        PageSizes = pageSizes ?? pdf.ReadPageSizes();
         _ = pdf.PageLabels; // read here, on whatever thread is opening it, not later on the interface's
         this.outline = new(() => outline ?? Flatten(pdf));
     }
@@ -66,7 +68,7 @@ public sealed class ViewerDocument : IDisposable
     /// It is one long page, which is a way to read and not a thing to hand someone or feed a
     /// printer. For that it is typeset once more, in pages.
     /// </summary>
-    public bool NeedsPages => Source is { Look.IsContinuous: true };
+    public bool NeedsPages => Source?.Continuous is not null;
 
     /// <summary>The file has been written again, and says what it did.</summary>
     public void Accept(FileStamp now)

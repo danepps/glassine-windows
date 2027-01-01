@@ -79,6 +79,13 @@ internal sealed partial class MarkLayer
 
     private void Fill(List<Border> pool, IReadOnlyList<PixelRect> rects, double density, Func<Border> make)
     {
+        // Leave a little room for dragging, but release the peak after a long selection.
+        const int spare = 16;
+        while (pool.Count > rects.Count + spare)
+        {
+            canvas.Children.Remove(pool[^1]);
+            pool.RemoveAt(pool.Count - 1);
+        }
         while (pool.Count < rects.Count)
         {
             var added = make();

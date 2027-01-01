@@ -48,7 +48,7 @@ public sealed partial class PdfDocument
         for (int index = 0; index < pages.Length; index++)
         {
             cancel.ThrowIfCancellationRequested();
-            foreach (var match in SearchPage(search, index)) yield return match;
+            foreach (var match in SearchPage(search, index, cancel)) yield return match;
         }
     }
 
@@ -64,11 +64,11 @@ public sealed partial class PdfDocument
         for (int index = 0; index < pages.Length; index++)
         {
             int page = index;
-            yield return (page, await Task.Run(() => SearchPage(search, page), cancel).ConfigureAwait(false));
+            yield return (page, await Task.Run(() => SearchPage(search, page, cancel).ToList(), cancel).ConfigureAwait(false));
         }
     }
 
-    private IReadOnlyList<PdfSearchMatch> SearchPage(TextSearch search, int index)
+    private IEnumerable<PdfSearchMatch> SearchPage(TextSearch search, int index, CancellationToken cancel)
     {
         ObjectDisposedException.ThrowIf(handle.IsClosed, this);
         PdfPageText? page = null;
@@ -79,13 +79,14 @@ public sealed partial class PdfDocument
         }
         catch (PdfException)
         {
-            return []; // a damaged page does not stop the search of the others
+            yield break; // a damaged page does not stop the search of the others
         }
-        var ranges = search.Find(text);
-        if (ranges.Count == 0) return [];
-        page ??= pages[index].Text;
-        return [.. ranges.Select(range => new PdfSearchMatch(index, range, range.In(text),
-            [.. page.LinesIn(range).Select(line => line.Bounds).Where(rect => !rect.IsEmpty)]))];
+        foreach (var range in search.Find(text, cancel))
+        {
+            page ??= pages[index].Text;
+            yield return new(index, range, range.In(text),
+                [.. page.LinesIn(range).Select(line => line.Bounds).Where(rect => !rect.IsEmpty)]);
+        }
     }
 }
 
@@ -101,13 +102,13 @@ internal sealed class TextSearch(string query, PdfSearchOptions options)
 
     private readonly string wanted = Fold(query, options).Text;
 
-    public List<TextRange> Find(string text)
+    public IEnumerable<TextRange> Find(string text, CancellationToken cancel = default)
     {
-        var found = new List<TextRange>();
-        if (wanted.Length == 0) return found;
-        var (folded, starts, ends) = Fold(text, options);
+        if (wanted.Length == 0) yield break;
+        var (folded, starts, ends) = Fold(text, options, cancel);
         for (int from = 0; (from = folded.IndexOf(wanted, from, StringComparison.Ordinal)) >= 0;)
         {
+            cancel.ThrowIfCancellationRequested();
             int last = from + wanted.Length - 1;
             // "ff" is part of the one character "ﬃ", and part of a character is not a match.
             bool whole = (from == 0 || starts[from - 1] != starts[from]) && (last + 1 == folded.Length || starts[last + 1] != starts[last]);
@@ -116,14 +117,13 @@ internal sealed class TextSearch(string query, PdfSearchOptions options)
                 from++;
                 continue;
             }
-            found.Add(new(starts[from], ends[last] - starts[from]));
+            yield return new(starts[from], ends[last] - starts[from]);
             from = last + 1;
         }
-        return found;
     }
 
     /// <summary>The text in the form that is compared, and which characters of the original each unit came from.</summary>
-    private static Folded Fold(string text, PdfSearchOptions options)
+    private static Folded Fold(string text, PdfSearchOptions options, CancellationToken cancel = default)
     {
         var folded = new StringBuilder(text.Length);
         var starts = new List<int>(text.Length);
@@ -131,6 +131,7 @@ internal sealed class TextSearch(string query, PdfSearchOptions options)
         Span<char> units = stackalloc char[2];
         for (int at = 0; at < text.Length;)
         {
+            cancel.ThrowIfCancellationRequested();
             int length = Rune.TryGetRuneAt(text, at, out var rune) ? rune.Utf16SequenceLength : 1;
             if (length == 1 && text[at] < 0x80)
             {

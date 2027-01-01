@@ -14,11 +14,12 @@ public sealed record ReadingAnchor(int Index, string Title, double Offset)
     private const double Clearance = 24;
 
     /// <param name="top">Points from the top of the page.</param>
+    /// <param name="selectionTop">Where the outline looks for the current heading, allowing for display rounding.</param>
     /// <param name="sizes">Of the pages, in points.</param>
     /// <returns>Null above the first heading, or when there is none.</returns>
-    public static ReadingAnchor? At(int page, double top, IReadOnlyList<OutlineRow> outline, IReadOnlyList<(double Width, double Height)> sizes)
+    public static ReadingAnchor? At(int page, double top, IReadOnlyList<OutlineRow> outline, IReadOnlyList<(double Width, double Height)> sizes, double? selectionTop = null)
     {
-        int index = OutlineTree.IndexAt(outline, page, top);
+        int index = OutlineTree.IndexAt(outline, page, selectionTop ?? top);
         return index < 0 ? null : new(index, outline[index].Title, Math.Max(0, Depth(page, top, sizes) - Depth(outline[index], sizes)));
     }
 

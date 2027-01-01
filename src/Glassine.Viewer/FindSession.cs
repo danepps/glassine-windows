@@ -170,7 +170,7 @@ public sealed class FindSession(Action<Action> post) : INotifyPropertyChanged
         running = new();
         var (searched, wanted, cancel) = (document!, Query, running.Token);
         var options = PdfSearchOptions.Default with { AcrossLines = acrossLines };
-        Task.Run(() => RunAsync(searched, wanted, options, cancel));
+        Task.Run(() => Run(searched, wanted, options, cancel));
     }
 
     /// <summary>
@@ -209,22 +209,25 @@ public sealed class FindSession(Action<Action> post) : INotifyPropertyChanged
         return byPage.TryGetValue(page, out var run) ? Enumerable.Range(run.First, run.Count).Select(index => Hits[index].Match) : [];
     }
 
-    private async Task RunAsync(PdfDocument searched, string query, PdfSearchOptions options, CancellationToken cancel)
+    private void Run(PdfDocument searched, string query, PdfSearchOptions options, CancellationToken cancel)
     {
         List<FindHit> news = [];
         int found = 0;
         long lastPost = 0;
         try
         {
-            await foreach (var (page, matches) in searched.SearchAsync(query, options, cancel).ConfigureAwait(false))
+            int page = -1;
+            string text = "";
+            foreach (var match in searched.Search(query, options, cancel))
             {
-                if (matches.Count > 0)
+                if (page != match.PageIndex)
                 {
-                    string text = searched.Pages[page].Text.Text;
-                    foreach (var match in matches) news.Add(new(found++, match, searched.PageLabels[page], text));
+                    page = match.PageIndex;
+                    text = searched.Pages[page].Text.Text;
                 }
-                // The first at once, the rest by and by.
-                if (news.Count > 0 && (lastPost == 0 || Stopwatch.GetElapsedTime(lastPost) >= pace)) HandOver();
+                news.Add(new(found++, match, searched.PageLabels[page], text));
+                // The first at once, then bounded batches even on a single tall page.
+                if (lastPost == 0 || news.Count == Handful || Stopwatch.GetElapsedTime(lastPost) >= pace) HandOver();
             }
         }
         catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException)
@@ -241,17 +244,18 @@ public sealed class FindSession(Action<Action> post) : INotifyPropertyChanged
 
         void HandOver()
         {
-            foreach (var some in news.Chunk(Handful))
-                post(() =>
-                {
-                    if (!cancel.IsCancellationRequested) Add(some);
-                });
+            if (news.Count == 0) return;
+            var some = news;
             news = [];
+            post(() =>
+            {
+                if (!cancel.IsCancellationRequested) Add(some);
+            });
             lastPost = Stopwatch.GetTimestamp();
         }
     }
 
-    private void Add(FindHit[] news)
+    private void Add(List<FindHit> news)
     {
         bool first = Hits.Count == 0;
         foreach (var hit in news)

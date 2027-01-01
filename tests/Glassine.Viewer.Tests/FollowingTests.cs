@@ -102,15 +102,35 @@ public sealed class FileFollowerTests : IFollowed, IDisposable
     }
 
     [Fact]
-    public void WhatIsKnownAlreadyIsLeftAlone()
+    public void SameStampIsCheapOnFocusButWritesStillCheckTheContents()
     {
-        follower.Stir(); // something else about it changed
-        clock.Pass(1000);
-        onDisk = Shown = Version(2); // the app's own save, which it knows of
+        follower.Look();
+        Assert.Equal(0, tries);
+        IsBusy = true;
+        follower.Stir();
         follower.Stir();
         clock.Pass(1000);
+        IsBusy = false;
         follower.Look();
-        Assert.Equal((0, 3, 0), (tries, looks, clock.Waiting));
+        Assert.Equal(1, tries);
+        follower.Look();
+        Assert.Equal((1, 3, 0), (tries, looks, clock.Waiting));
+    }
+
+    [Fact]
+    public void SameStampChangesAreRetriedAndNewWritesSurviveARead()
+    {
+        isLocked = true;
+        follower.Stir();
+        clock.Pass(250);
+        Assert.Equal(1, tries);
+        isLocked = false;
+        slow = new();
+        clock.Pass(250);
+        follower.Stir();
+        slow.SetResult(FollowResult.Done);
+        clock.Pass(250);
+        Assert.Equal((3, 2), (tries, reloads));
     }
 
     [Fact]
@@ -439,6 +459,40 @@ public class NewVersionTests
         Assert.Equal(2, copy.Edits.MissingFrom(null).Count);
         copy.Edits.Undo();
         Assert.Empty(copy.Edits.MissingFrom(null));
+    }
+
+    [Fact]
+    public async Task EachIdenticalHighlightAccountsForOnlyOneExcerpt()
+    {
+        using var copy = new Copy();
+        var first = copy.Mark(Words);
+        await copy.Save();
+        using var theirs = new ViewerDocument(PdfDocument.Open(copy.Path), "columns.pdf", file: new(copy.Path, FileStamp.Of(copy.Path)));
+        copy.Mark(Words);
+        Assert.Equal(Words, Assert.Single(copy.Edits.MissingFrom(theirs)).Text);
+        Assert.True(copy.Edits.Undo());
+        Assert.True(copy.Edits.Remove([first]));
+        Assert.True(copy.Edits.IsEdited);
+        Assert.Empty(copy.Edits.MissingFrom(theirs)); // a deletion still needs a warning
+    }
+
+    [Fact]
+    public async Task AuthorRemovalCanBeLostWithoutLosingAnExcerpt()
+    {
+        using var copy = new Copy();
+        copy.Mark(Words, AnnotationAuthor.FromAnswer("Reader"));
+        await copy.Save();
+        using var theirs = new ViewerDocument(PdfDocument.Open(copy.Path), "columns.pdf", file: new(copy.Path, FileStamp.Of(copy.Path)));
+        Assert.True(copy.Edits.RemoveAuthors());
+        Assert.True(copy.Edits.HasUnsavedAuthorRemoval);
+        Assert.Empty(copy.Edits.MissingFrom(theirs));
+        Assert.True(copy.Edits.Undo());
+        Assert.False(copy.Edits.HasUnsavedAuthorRemoval);
+        Assert.True(copy.Edits.Redo());
+        copy.Mark("ferry company");
+        Assert.True(copy.Edits.HasUnsavedAuthorRemoval);
+        await copy.Save();
+        Assert.False(copy.Edits.HasUnsavedAuthorRemoval);
     }
 
     [Fact]

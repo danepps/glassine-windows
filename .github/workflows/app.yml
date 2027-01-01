@@ -3,6 +3,12 @@ name: App
 on:
   push:
     branches: [app-shell, arm64-swift, main]
+  # Glassine.slnx does not build the WinUI app or its automation projects.
+  pull_request:
+    paths:
+      - 'src/Glassine.App/**'
+      - 'tests/Glassine.App.*/**'
+      - '.github/workflows/app.yml'
   workflow_dispatch:
 
 permissions:
@@ -105,6 +111,7 @@ jobs:
           dotnet test tests/Glassine.App.SmokeTests -c Release --no-build --logger "console;verbosity=normal" --filter "FullyQualifiedName~PrintTests|FullyQualifiedName~ExportTests"
       # For testers (TESTING.md): the folder just tested, without the symbols.
       - uses: actions/upload-artifact@v6
+        if: github.event_name != 'pull_request'
         with:
           name: Glassine-${{ env.ARCH }}
           path: |
@@ -113,7 +120,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Photograph
-        if: always()
+        if: always() && github.event_name != 'pull_request'
         timeout-minutes: 10
         run: |
           foreach ($build in 'aot', 'trimmed') { "== $build"; & $env:HARNESS shots artifacts/app/$build/Glassine.exe artifacts/shots/$build }
@@ -121,7 +128,7 @@ jobs:
           Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize EnableTransparency 1
           "== backdrops"; & $env:HARNESS backdrops artifacts/app/aot/Glassine.exe artifacts/shots/backdrops
       - uses: actions/upload-artifact@v6
-        if: always()
+        if: always() && github.event_name != 'pull_request'
         with:
           name: ${{ env.SHOTS }}
           path: artifacts/shots
@@ -139,6 +146,7 @@ jobs:
 
   # What a tester downloads, on a machine that has built nothing: is it all there?
   trial:
+    if: github.event_name != 'pull_request'
     needs: app
     runs-on: windows-latest
     timeout-minutes: 15
@@ -173,6 +181,7 @@ jobs:
           retention-days: 7
 
   trial-arm64:
+    if: github.event_name != 'pull_request'
     needs: arm64
     runs-on: windows-11-arm
     timeout-minutes: 15
@@ -182,6 +191,7 @@ jobs:
   # A shared virtual machine without a graphics card: good for comparing builds
   # with each other, not for saying how fast the app is.
   measure:
+    if: github.event_name != 'pull_request'
     needs: native
     runs-on: windows-latest
     timeout-minutes: 45
@@ -241,6 +251,7 @@ jobs:
   # The package, with a placeholder identity. It is signed only to prove that it
   # installs and runs, with a certificate made here and gone with the machine.
   package:
+    if: github.event_name != 'pull_request'
     needs: native
     runs-on: windows-latest
     timeout-minutes: 30
@@ -286,6 +297,7 @@ jobs:
           $running | Stop-Process
 
   package-arm64:
+    if: github.event_name != 'pull_request'
     needs: native-arm64
     runs-on: windows-11-arm
     timeout-minutes: 30

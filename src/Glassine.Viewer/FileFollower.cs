@@ -40,8 +40,8 @@ public interface IFollowed
 /// <summary>
 /// Decides when a file that has been written is read again. The rules are the
 /// Mac's FileWatcher's: a flurry of writes counts once, when it has stopped for
-/// a moment; a file whose size and date are those already known, as after the app's
-/// own save, is left alone; and one that is missing is waited for, as an editor
+/// a moment; an ordinary focus check needs only the size and date, but after a
+/// write the contents are checked too. A missing file is waited for, as an editor
 /// may delete it before writing it anew. There is one thing done at a time, so
 /// an older version can never come after a newer.
 /// </summary>
@@ -67,7 +67,7 @@ public sealed class FileFollower(IFollowed file, TimeProvider time, Action<Actio
 
     private ITimer? timer;
     private long turn; // of the timer, so that one stopped too late does nothing
-    private bool isWaiting, isWorking, again, isDisposed;
+    private bool isWaiting, isWorking, again, isDisposed, checkContents;
     private int tries, absences;
     private FileStamp? refused; // the version that could not be read
 
@@ -75,6 +75,7 @@ public sealed class FileFollower(IFollowed file, TimeProvider time, Action<Actio
     public void Stir() => post(() =>
     {
         (tries, absences, refused) = (0, 0, null);
+        checkContents = true;
         if (isWorking) again = true;
         else Wait(Pause, anew: false);
     });
@@ -132,15 +133,22 @@ public sealed class FileFollower(IFollowed file, TimeProvider time, Action<Actio
                 return;
             }
             absences = 0;
-            if (now == file.Shown) tries = 0;
+            if (!checkContents && now == file.Shown) tries = 0;
             else if (now != refused && !file.IsBusy)
             {
+                // Events received during the read must trigger another check even for the same stamp.
+                checkContents = false;
                 var result = await file.ReloadAsync(mayBeEmpty: tries >= TriesWhileEmpty);
                 if (isDisposed) return;
                 if (result == FollowResult.Done) tries = 0;
+                else if (result == FollowResult.Later) checkContents = true;
                 else if (result == FollowResult.Unready)
                 {
-                    if (tries < Retries.Count) next = Retries[tries++];
+                    if (tries < Retries.Count)
+                    {
+                        checkContents = true;
+                        next = Retries[tries++];
+                    }
                     else if (!again)
                     {
                         (tries, refused) = (0, now);

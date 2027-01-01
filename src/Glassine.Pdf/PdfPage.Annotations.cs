@@ -126,7 +126,7 @@ public sealed partial class PdfDocument
                     if (!annotation.IsOpen) continue;
                     Clear(annotation, null);
                     // These are nearly always in the page's list as well, but need not be.
-                    foreach (var link in Enum.GetValues<PdfAnnotationLink>())
+                    foreach (var link in OpenAnnotation.AuthorLinks)
                     {
                         using var linked = annotation.Linked(link);
                         if (linked.IsOpen) Clear(linked, link);
@@ -218,6 +218,8 @@ internal readonly ref struct OpenAnnotation(nint handle)
 
     public OpenAnnotation Linked(PdfAnnotationLink link) => link == PdfAnnotationLink.Popup ? Linked("Popup\0"u8) : Linked("IRT\0"u8);
 
+    public static readonly PdfAnnotationLink[] AuthorLinks = Enum.GetValues<PdfAnnotationLink>();
+
     public unsafe bool Has(ReadOnlySpan<byte> key)
     {
         fixed (byte* p = key) return NativeMethods.FPDFAnnot_HasKey(Handle, p) != 0;
@@ -249,8 +251,11 @@ public sealed partial class PdfPage
     private const int NormalAppearance = 0, MainColor = 0;
 
     /// <summary>All of the page's annotations in drawing order, links and form fields among them.</summary>
-    public IReadOnlyList<PdfAnnotation> ReadAnnotations()
+    public IReadOnlyList<PdfAnnotation> ReadAnnotations() => ReadAnnotations(out _, countAuthors: false);
+
+    private IReadOnlyList<PdfAnnotation> ReadAnnotations(out int named, bool countAuthors)
     {
+        named = 0;
         using (Pdfium.Enter())
         {
             nint page = document.Handle.Page(Index);
@@ -260,7 +265,27 @@ public sealed partial class PdfPage
             {
                 using var annotation = OpenAnnotation.At(page, index);
                 // The list can hold something that is not an annotation.
-                if (annotation.IsOpen) found.Add(Read(annotation, entries[index]));
+                if (!annotation.IsOpen) continue;
+                var mark = Read(annotation, entries[index]);
+                found.Add(mark);
+                if (!countAuthors) continue;
+                if (mark.Author is not null)
+                {
+                    // The confirmation counts a note and its pop-up together.
+                    if (mark.Kind != PdfAnnotationKind.Popup) named++;
+                    else
+                    {
+                        using var parent = annotation.Linked("Parent\0"u8);
+                        if (!parent.IsOpen || NativeMethods.FPDFPage_GetAnnotIndex(page, parent.Handle) < 0 || parent.Author is null) named++;
+                    }
+                }
+                // Follow the same links as RemoveAuthors. A listed target has its own turn in this loop.
+                foreach (var link in OpenAnnotation.AuthorLinks)
+                {
+                    if (link == PdfAnnotationLink.Popup && mark.Author is not null) continue;
+                    using var linked = annotation.Linked(link);
+                    if (linked.IsOpen && NativeMethods.FPDFPage_GetAnnotIndex(page, linked.Handle) < 0 && linked.Author is not null) named++;
+                }
             }
             return found;
         }
@@ -268,9 +293,18 @@ public sealed partial class PdfPage
 
     /// <summary>The page's highlights in reading order, with the words they mark.</summary>
     /// <remarks>Text order keeps columns together; position decides on a page without text.</remarks>
-    public IReadOnlyList<PdfHighlight> ReadHighlights()
+    public IReadOnlyList<PdfHighlight> ReadHighlights() => HighlightsIn(ReadAnnotations());
+
+    /// <summary>Also gives the viewer the underlying annotations and author count in the same pass.</summary>
+    public IReadOnlyList<PdfHighlight> ReadHighlights(out IReadOnlyList<PdfAnnotation> annotations, out int named)
     {
-        var highlights = ReadAnnotations().Where(annotation => annotation.Kind == PdfAnnotationKind.Highlight).ToList();
+        annotations = ReadAnnotations(out named, countAuthors: true);
+        return HighlightsIn(annotations);
+    }
+
+    private IReadOnlyList<PdfHighlight> HighlightsIn(IReadOnlyList<PdfAnnotation> annotations)
+    {
+        var highlights = annotations.Where(annotation => annotation.Kind == PdfAnnotationKind.Highlight).ToList();
         if (highlights.Count == 0) return [];
         var text = Text;
         return [.. highlights

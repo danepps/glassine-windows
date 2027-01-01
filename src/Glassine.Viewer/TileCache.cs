@@ -15,7 +15,7 @@ public sealed class TileCache<TTile>(int capacity) where TTile : class
     private readonly Dictionary<TileKey, LinkedListNode<(TileKey Key, TTile Tile)>> index = [];
     private readonly LinkedList<(TileKey Key, TTile Tile)> byAge = new(); // the last used at the end
 
-    /// <summary>The most tiles kept. Lowering it takes effect as tiles are added.</summary>
+    /// <summary>The most tiles kept. Lowering it takes effect on the next trim or recycle.</summary>
     public int Capacity { get; set; } = capacity;
 
     public int Count => index.Count;
@@ -31,22 +31,25 @@ public sealed class TileCache<TTile>(int capacity) where TTile : class
         return node.Value.Tile;
     }
 
-    /// <summary>
-    /// Takes out the oldest tile if the cache is full, to be drawn over. Null
-    /// when there is room, or when every tile is in use.
-    /// </summary>
-    /// <param name="inUse">Tiles on screen, which must not be drawn over.</param>
-    public TTile? Recycle(Func<TileKey, bool> inUse)
+    /// <summary>Releases excess tiles after a resize or when tiles leave the screen.</summary>
+    public void TrimToCapacity(Func<TileKey, bool> inUse) => ReduceTo(Capacity, inUse);
+
+    /// <summary>Releases room for one more tile, returning the oldest released tile to draw over, if any.</summary>
+    public TTile? Recycle(Func<TileKey, bool> inUse) => ReduceTo(Capacity - 1, inUse);
+
+    private TTile? ReduceTo(int limit, Func<TileKey, bool> inUse)
     {
-        if (index.Count < Capacity) return null;
-        for (var node = byAge.First; node is not null; node = node.Next)
+        TTile? oldest = null;
+        for (var node = byAge.First; node is not null && index.Count > limit;)
         {
-            if (inUse(node.Value.Key)) continue;
-            byAge.Remove(node);
-            index.Remove(node.Value.Key);
-            return node.Value.Tile;
+            var current = node;
+            node = node.Next;
+            if (inUse(current.Value.Key)) continue;
+            byAge.Remove(current);
+            index.Remove(current.Value.Key);
+            oldest ??= current.Value.Tile;
         }
-        return null;
+        return oldest;
     }
 
     public void Add(TileKey key, TTile tile)
