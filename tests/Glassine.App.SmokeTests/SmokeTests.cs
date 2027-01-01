@@ -256,9 +256,15 @@ public class SmokeTests
         app.Press(VirtualKeyShort.F6);
         AppSession.WaitFor("the sidebar toggle to have focus", () => app.Find("SidebarToggle")?.Properties.HasKeyboardFocus.ValueOrDefault == true ? app : null);
         app.Press(VirtualKeyShort.F6, VirtualKeyShort.SHIFT);
+        AppSession.WaitFor("focus to return to the document", () => app.Find("Pages")?.Properties.HasKeyboardFocus.ValueOrDefault == true ? app : null);
         app.Press(VirtualKeyShort.KEY_R, VirtualKeyShort.CONTROL, VirtualKeyShort.SHIFT);
+        var page = AppSession.WaitFor("the page text dialog", () => app.Find("PageText"));
+        AppSession.WaitFor("the read-only page to take focus", () => page.Properties.HasKeyboardFocus.ValueOrDefault == true ? page : null);
         string word = SamplePdf.Lines(12)[0][0].Split(' ')[0];
-        AppSession.WaitFor("the current page as selectable text", () => app.Value("PageText")?.Contains(word) == true ? app : null);
+        // A multiline edit exposes TextPattern. ValuePattern is optional.
+        Assert.Contains(word, page.Patterns.Text.Pattern.DocumentRange.GetText(-1));
+        app.Press(VirtualKeyShort.KEY_A, VirtualKeyShort.CONTROL);
+        Assert.Contains(word, app.Copy());
         app.Press(VirtualKeyShort.ESCAPE);
         AppSession.WaitFor("the text dialog to close", () => app.Find("PageText") is null ? app : null);
         Assert.Equal(0, app.Quit());

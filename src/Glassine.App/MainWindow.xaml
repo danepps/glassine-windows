@@ -118,11 +118,7 @@
                         <KeyboardAccelerator Key="F4" />
                     </ToggleMenuFlyoutItem.KeyboardAccelerators>
                 </ToggleMenuFlyoutItem>
-                <MenuFlyoutItem Text="Page Text…" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" Click="{x:Bind ShowPageText}">
-                    <MenuFlyoutItem.KeyboardAccelerators>
-                        <KeyboardAccelerator Modifiers="Control,Shift" Key="R" />
-                    </MenuFlyoutItem.KeyboardAccelerators>
-                </MenuFlyoutItem>
+                <MenuFlyoutItem Text="Page Text…" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" Click="{x:Bind ShowPageText}" KeyboardAcceleratorTextOverride="Ctrl+Shift+R" />
                 <MenuFlyoutItem Text="Highlights" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" Click="{x:Bind ShowHighlights}" />
                 <MenuFlyoutSeparator />
                 <MenuFlyoutItem x:Name="ZoomInItem" Text="Zoom In" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" Click="{x:Bind ZoomIn}" KeyboardAcceleratorTextOverride="Ctrl++">

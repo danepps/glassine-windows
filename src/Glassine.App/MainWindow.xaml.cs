@@ -227,6 +227,9 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
             case comma when !shift: // as an accelerator it would not come out of a text box, which takes it for an accent
                 ShowSettings();
                 break;
+            case VirtualKey.R when shift && Model.HasDocument:
+                ShowPageText();
+                break;
             case VirtualKey.Tab:
                 Step(shift ? -1 : 1);
                 break;
