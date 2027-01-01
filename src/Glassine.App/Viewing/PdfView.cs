@@ -118,7 +118,7 @@ internal sealed partial class PdfView : UserControl
 
     public event Action<NavigationHistory>? HistoryChanged;
 
-    /// <summary>Every tile in the window has been drawn, for the first time since the document was shown.</summary>
+    /// <summary>Every tile in the window has been drawn or failed, for the first time since the document was shown.</summary>
     public event Action? FirstDrawn;
 
     /// <summary>
@@ -186,7 +186,7 @@ internal sealed partial class PdfView : UserControl
             {
                 DispatcherQueue.TryEnqueue(() =>
                 {
-                    if (from == queue) Uncover(); // a damaged page stays blank
+                    if (from == queue && !announced) Refresh(); // a damaged tile no longer holds up FirstDrawn
                 });
                 return;
             }
@@ -227,7 +227,7 @@ internal sealed partial class PdfView : UserControl
         SetSelectable(null);
         surface.Show(plan, _ => null, _ => null, Density, default);
         foreach (var bitmap in cache.Clear().SelectMany(tile => tile.Bitmaps))
-            if (!covering.Contains(bitmap)) spare.Push(bitmap);
+            if (!covering.Contains(bitmap)) KeepSpare(bitmap);
     }
 
     /// <summary>Lays over the view what is in it, as it is.</summary>
@@ -255,12 +255,17 @@ internal sealed partial class PdfView : UserControl
         }
     }
 
+    private void KeepSpare(WriteableBitmap bitmap)
+    {
+        if (cache.Count + spare.Count < cache.Capacity) spare.Push(bitmap);
+    }
+
     private void Uncover()
     {
         if (cover.Visibility == Visibility.Collapsed) return;
         cover.Visibility = Visibility.Collapsed;
         cover.Children.Clear();
-        foreach (var bitmap in covering) spare.Push(bitmap);
+        foreach (var bitmap in covering) KeepSpare(bitmap);
         covering.Clear();
     }
 
@@ -407,6 +412,7 @@ internal sealed partial class PdfView : UserControl
         // drawn and the one it takes over from, and some way back up the page.
         cache.Capacity = Math.Max(48, (int)(3 * (across + 2) * (down + 2)));
 
+        while (spare.Count > 0 && cache.Count + spare.Count > cache.Capacity) spare.Pop();
         surface.Resize(layout.Width / Density, layout.Height / Density);
         scroller.UpdateLayout(); // or the scroller refuses offsets past the old size
         ZoomChanged?.Invoke(zoom);
@@ -431,6 +437,7 @@ internal sealed partial class PdfView : UserControl
         var window = Window;
         plan = TilePlan.Make(layout, window, window.Height / 2, Paper, lastWhole, cache.Contains);
         onScreen = [.. plan.Tiles.Concat(plan.StandIns).Select(tile => tile.Key)];
+        if (cache.Count > cache.Capacity) cache.TrimToCapacity(onScreen.Contains);
         surface.Show(plan, key => cache.Get(key)?.Bitmap, key => cache.Get(key)?.Letters, Density, ToColor(ViewerDocument.PaperColor(Paper)));
         queue.Want(revisions.Wanted(plan, key => cache.Get(key)!.Revision));
         ShowMarks();
@@ -450,7 +457,7 @@ internal sealed partial class PdfView : UserControl
             PlaceChanged?.Invoke();
         }
         LastUpdateMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-        if (plan.MissingInView == 0 && !announced)
+        if (!announced && queue.Settled(plan))
         {
             announced = true;
             Uncover();
@@ -477,7 +484,7 @@ internal sealed partial class PdfView : UserControl
             var old = same ?? cache.Recycle(onScreen.Contains);
             var letters = lettered ? PageSurface.Upload(pixels, TilePlan.TileBytes, old?.Letters ?? Spare()) : null;
             cache.Add(key, new(PageSurface.Upload(pixels, 0, old?.Bitmap ?? Spare()), letters, revision));
-            if (!lettered && same is null && old?.Letters is { } unused) spare.Push(unused); // of the same tile, it is still on screen
+            if (!lettered && same is null && old?.Letters is { } unused) KeepSpare(unused); // of the same tile, it is still on screen
             if (lettered || same?.Letters is not null) marked = null; // see ShowMarks
             // A tile in sight has just lost letters that are not over it yet.
             if (lettered && same is { Letters: null } && onScreen.Contains(key)) Refresh();

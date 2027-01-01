@@ -86,8 +86,18 @@ public sealed class PdfPageText
     public IReadOnlyList<PdfTextLine> LinesIn(TextRange range)
     {
         var found = new List<PdfTextLine>();
-        foreach (var line in lines)
+        // Lines are disjoint and in text order, even on a page with several columns.
+        // A short match on a tall page need only visit the lines it touches.
+        int first = 0, limit = lines.Length;
+        while (first < limit)
         {
+            int mid = first + (limit - first) / 2;
+            if (lines[mid].Range.End <= range.Location) first = mid + 1;
+            else limit = mid;
+        }
+        for (int i = first; i < lines.Length && lines[i].Range.Location < range.End; i++)
+        {
+            var line = lines[i];
             int start = Math.Max(line.Range.Location, range.Location), end = Math.Min(line.Range.End, range.End);
             while (start < end && char.IsWhiteSpace(Text[start])) start++;
             while (end > start && char.IsWhiteSpace(Text[end - 1])) end--;

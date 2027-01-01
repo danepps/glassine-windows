@@ -42,6 +42,18 @@ public sealed class TileQueue : IDisposable
         work.Release();
     }
 
+    /// <summary>Every visible tile has either arrived or permanently failed. Missing tiles in view come first.</summary>
+    public bool Settled(TilePlan plan)
+    {
+        if (plan.MissingInView == 0) return true;
+        lock (gate)
+        {
+            for (int i = 0; i < plan.MissingInView; i++)
+                if (!failed.Contains(plan.Missing[i])) return false;
+            return true;
+        }
+    }
+
     /// <summary>Gives back a buffer once its pixels have been copied.</summary>
     public void Return(TileKey key, byte[] buffer)
     {

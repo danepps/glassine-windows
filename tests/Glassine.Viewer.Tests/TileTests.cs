@@ -85,6 +85,38 @@ public class TileTests
     private static TileKey Key(int page) => new(page, 0, 0, new(1, null));
 
     [Fact]
+    public void LoweringCapacityReleasesExcessUnpinnedTiles()
+    {
+        var cache = new TileCache<string>(12);
+        for (int i = 0; i < 12; i++) cache.Add(Key(i), $"tile {i}");
+        cache.Capacity = 3;
+        for (int i = 12; i < 40; i++)
+        {
+            string? tile = cache.Recycle(key => key.Page == 0);
+            cache.Add(Key(i), tile ?? $"tile {i}");
+        }
+        Assert.True(cache.Contains(Key(0)));
+        Assert.True(cache.Contains(Key(39)));
+        Assert.InRange(cache.Count, 2, cache.Capacity);
+    }
+
+    [Fact]
+    public void AResizeKeepsVisibleTilesUntilTheyLeaveTheScreenEvenWithoutAMiss()
+    {
+        var cache = new TileCache<string>(5);
+        for (int i = 0; i < 5; i++) cache.Add(Key(i), $"tile {i}");
+        cache.Capacity = 2;
+        cache.TrimToCapacity(key => key.Page < 3);
+        Assert.Equal(3, cache.Count);
+        Assert.Equal("tile 0", cache.Get(Key(0)));
+        cache.TrimToCapacity(_ => false);
+        Assert.Equal(2, cache.Count);
+        Assert.False(cache.Contains(Key(1)));
+        Assert.True(cache.Contains(Key(2)));
+        Assert.True(cache.Contains(Key(0)));
+    }
+
+    [Fact]
     public void TheCacheReusesTheOldestTileNotInUse()
     {
         var cache = new TileCache<string>(3);
@@ -150,8 +182,12 @@ public class TileTests
         var reports = new BlockingCollection<Exception?>();
         using var queue = new TileQueue((_, _) => { tries++; throw new InvalidOperationException("damaged"); },
             (_, buffer, error) => { Assert.Null(buffer); reports.Add(error); });
+        var plan = TilePlan.Empty with { Missing = [Key(1), Key(2)], MissingInView = 1 };
+        Assert.False(queue.Settled(plan));
         queue.Want([Key(1)]);
         Assert.Equal("damaged", reports.Take()?.Message);
+        Assert.True(queue.Settled(plan)); // an off-screen tile does not hold up first draw
+        Assert.False(queue.Settled(plan with { MissingInView = 2 }));
         queue.Want([Key(1)]);
         await Task.Delay(50);
         Assert.Equal(1, tries);
