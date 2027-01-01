@@ -224,6 +224,39 @@ public class HighlightTests
         app.Quit();
     }
 
+    [Fact]
+    public void ExportSelectedOmitsNotesOnUnselectedHighlights()
+    {
+        Settle("");
+        using var app = Open();
+        Highlight(app, 4);
+        Highlight(app, 20);
+        var (x, y) = SamplePdf.LineStart(20);
+        app.OpenPageMenu(x + 8, y);
+        app.Pick("Add Note\u2026");
+        app.Fill("HighlightNote", "Private margin note");
+        app.Answer("Done");
+        app.ShowHighlights();
+        app.WaitForHighlightRows($"Page 1|{Word(4)}", $"Page 1|{Word(20)}|Note: Private margin note");
+        app.ClickOn(Word(4));
+        app.Press(VirtualKeyShort.F10, VirtualKeyShort.SHIFT);
+        app.Pick("Export Selected\u2026");
+        string selected = Path.Combine(folder, "selected.md");
+        app.SaveInPicker(selected);
+        string markdown = AppSession.WaitForFile(selected);
+        Assert.Contains("1 highlight, 0 notes.", markdown);
+        Assert.Contains($"> {Word(4)}", markdown);
+        Assert.DoesNotContain("Private margin note", markdown);
+        Assert.Contains("Source: wharf.pdf", markdown);
+        Assert.DoesNotContain(folder, markdown);
+
+        app.ClickOn("Export all highlights and notes as Markdown");
+        string all = Path.Combine(folder, "all.md");
+        app.SaveInPicker(all);
+        Assert.Contains("Private margin note", AppSession.WaitForFile(all));
+        Assert.Equal(0, app.Quit());
+    }
+
     /// <summary>On dark paper the marks go under the letters of a highlight, which stay as light as they are elsewhere.</summary>
     [Fact]
     public void OnDarkPaperTheLettersOfAHighlightAreOverTheMarks()

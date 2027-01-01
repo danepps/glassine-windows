@@ -184,6 +184,22 @@ public class TabTests
     }
 
     [Fact]
+    public void FirstRunOpensAFileFromTheKeyboard()
+    {
+        string file = Sample("start.pdf", 4);
+        using var app = new AppSession(exe, null, settings);
+        app.WaitForText("RecentsEmpty", text => text == "No recent documents", "the empty list");
+        AppSession.WaitFor("the Open file button to have the keys", () =>
+            app.Find("OpenFile")?.Properties.HasKeyboardFocus.ValueOrDefault == true ? app : null);
+        Assert.Null(app.Find("RecentsFilter"));
+        app.Press(VirtualKeyShort.ENTER);
+        app.SaveInPicker(file);
+        Expect(app, "Page 1 of 4");
+        app.WaitForTabs("start.pdf");
+        Assert.Equal(0, app.Quit());
+    }
+
+    [Fact]
     public void RecentsListWhatWasOpenedAndOpenIt()
     {
         string first = Sample("first.pdf", 12), second = Sample("second.pdf", 7);
@@ -210,8 +226,10 @@ public class TabTests
         AppSession.WaitFor("the filtered list", () => app.RecentRows() is [var only] && only.Contains("first.pdf") ? app : null);
         app.Fill("RecentsFilter", "walrus");
         app.WaitForText("RecentsEmpty", text => text == "No matches", "'No matches'");
+        app.ClickOn("Clear filter");
+        AppSession.WaitFor("the whole list again", () => app.RecentRows().Length == 2 ? app : null);
         app.Fill("RecentsFilter", "second");
-        app.ClickRecent("second.pdf", times: 2); // in the place of the list
+        app.Press(VirtualKeyShort.ENTER); // open directly from the filter, in the place of the list
         Expect(app, "Page 1 of 7");
         app.WaitForTabs("first.pdf", "second.pdf");
         Assert.Equal(0, app.Quit());
@@ -222,7 +240,8 @@ public class TabTests
         again.WaitForTabs("Recents");
         AppSession.WaitFor("the file that has gone", () => again.RecentRows().Any(found => found.Contains("first.pdf") && found.Contains("Not found")) ? again : null);
         again.ClickRecent("first.pdf", times: 2);
-        again.WaitForTabs("Recents"); // nothing comes of it
+        again.Answer("OK"); // trying a missing file explains the problem and returns to the list
+        again.WaitForTabs("Recents");
         again.ClickRecent("first.pdf");
         again.Press(VirtualKeyShort.DELETE);
         AppSession.WaitFor("it to leave the list", () => again.RecentRows() is [var left] && left.Contains("second.pdf") ? again : null);

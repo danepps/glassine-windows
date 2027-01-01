@@ -34,7 +34,7 @@ public class PrintTests
         string kept = In(Path.Combine("Kept", "settings.json"));
         File.WriteAllText(kept, settings);
         var app = new AppSession(exe, document, new Dictionary<string, string> { ["SETTINGS"] = kept, ["PRINT"] = In("trace.txt") }, asStandardUser);
-        app.WaitForText("PageReadout", text => text.StartsWith("Page 1 of "), "page 1");
+        app.WaitForText("PageReadout", text => text.StartsWith("Page 1 of ") || text.EndsWith('%'), "first page or reading progress");
         app.Settle();
         return app;
     }
@@ -117,11 +117,15 @@ public class PrintTests
         string path = In("log.md");
         File.WriteAllText(path, "# Harbour Log\n\n" + string.Join("\n\n", Enumerable.Range(1, 60).Select(entry => $"Entry {entry}: the keeper walked the length of the quay with a lantern and a lead line.")));
         using var app = Open(path, """{ "annotationAuthor": "", "markdownLayout": "continuous" }""");
-        Assert.Equal("Page 1 of 1", app.Text("PageReadout"));
+        Assert.Equal("0%", app.Text("PageReadout"));
+        app.Press(VirtualKeyShort.KEY_G, VirtualKeyShort.CONTROL);
+        AppSession.WaitFor("the percentage field", () => app.Value("PageField") == "0%" ? app : null);
+        app.Type("60\n");
+        app.WaitForText("PageReadout", text => text == "60%", "the requested reading position");
         var dialog = Ask(app, path);
         Assert.InRange(dialog.PageCount, 2, 10);
         dialog.Escape();
-        Assert.Equal("Page 1 of 1", app.Text("PageReadout"));
+        Assert.Equal("60%", app.Text("PageReadout"));
         Assert.Equal(0, app.Quit());
     }
 

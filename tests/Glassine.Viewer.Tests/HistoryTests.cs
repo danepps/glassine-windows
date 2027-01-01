@@ -349,8 +349,25 @@ public sealed class HistoryTests : IDisposable
         {
             settings = settings.Showing(paper, systemIsDark);
             Assert.Equal(paper, settings.PaperInUse(systemIsDark));
-            Assert.Equal(systemIsDark || paper is not null, settings.IsDark(systemIsDark));
+            Assert.Equal(systemIsDark, settings.IsDark(systemIsDark));
+            Assert.Equal(Appearance.System, settings.ChosenAppearance);
         }
+    }
+
+    [Theory]
+    [InlineData(Appearance.Light, false)]
+    [InlineData(Appearance.Light, true)]
+    [InlineData(Appearance.Dark, false)]
+    [InlineData(Appearance.Dark, true)]
+    public void ChangingPaperNeverChangesAnExplicitWindowTheme(Appearance appearance, bool systemIsDark)
+    {
+        var paper = new AppSettings().With(appearance).Showing(DarkPaper.Gray, systemIsDark);
+        Assert.Equal(DarkPaper.Gray, paper.PaperInUse(systemIsDark));
+        Assert.Equal(appearance, paper.ChosenAppearance);
+        Assert.Equal(appearance, paper.Showing(null, systemIsDark).ChosenAppearance);
+        Assert.Null(paper.Showing(null, systemIsDark).PaperInUse(systemIsDark));
+        Assert.Null(paper.WithInversion(false).PaperInUse(systemIsDark));
+        Assert.Null(paper.With(Appearance.Light).PaperInUse(systemIsDark));
     }
 
     [Fact]
@@ -386,6 +403,27 @@ public sealed class HistoryTests : IDisposable
         Assert.Null(model.SidebarToKeep); // not known yet
         model.ShowOutline(document, [new(1, "Tides", 2, null)]);
         Assert.True(model.SidebarToKeep);
+    }
+
+    [Fact]
+    public void FindBorrowsTheSidebarAndRespectsAnExplicitSwitch()
+    {
+        using var document = Fixture.Open("almanac.pdf");
+        var model = new ReaderModel();
+        model.Show(document, sidebar: false);
+        model.OpenFind();
+        model.CloseFind();
+        Assert.False(model.IsSidebarOpen);
+        model.ShowPane(SidebarPane.Highlights);
+        model.OpenFind();
+        model.OpenFind();
+        model.CloseFind();
+        Assert.True(model.IsSidebarOpen && model.ShowsHighlights);
+        model.OpenFind(openResults: false);
+        Assert.True(model.ShowsResults && !model.IsSidebarOpen);
+        model.ShowPane(SidebarPane.Contents);
+        model.CloseFind();
+        Assert.True(model.ShowsContents && model.IsSidebarOpen);
     }
 
     [Fact]

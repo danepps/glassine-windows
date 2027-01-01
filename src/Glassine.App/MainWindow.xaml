@@ -4,7 +4,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <Grid x:Name="Root" PreviewKeyDown="OnKey" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
+    <Grid x:Name="Root" AllowDrop="True" DragOver="OnFileDragOver" Drop="OnFileDrop" PreviewKeyDown="OnKey" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -22,7 +22,7 @@
         <Grid x:Name="Views" Grid.Row="1" />
         <Grid Grid.Row="1" VerticalAlignment="Top" HorizontalAlignment="Left">
         <MenuBar x:Name="Menus" GettingFocus="OnMenuGettingFocus" SizeChanged="OnMenusSized" HorizontalAlignment="Left" VerticalAlignment="Top">
-            <MenuBarItem Title="File" AutomationProperties.AutomationId="FileMenu">
+            <MenuBarItem Title="File" AccessKey="F" AutomationProperties.AutomationId="FileMenu">
                 <MenuFlyoutItem Text="Open…" Click="{x:Bind ChooseFiles}">
                     <MenuFlyoutItem.KeyboardAccelerators>
                         <KeyboardAccelerator Modifiers="Control" Key="O" />
@@ -66,11 +66,11 @@
                         <KeyboardAccelerator Modifiers="Control,Shift" Key="E" />
                     </MenuFlyoutItem.KeyboardAccelerators>
                 </MenuFlyoutItem>
-                <MenuFlyoutItem Text="Export Highlights as Markdown…" Loaded="OnWholeItemLoaded" IsEnabled="{x:Bind Model.CanExportHighlights, Mode=OneWay}" Click="{x:Bind ExportHighlights}" />
+                <MenuFlyoutItem Text="Export All Highlights and Notes…" Loaded="OnWholeItemLoaded" IsEnabled="{x:Bind Model.CanExportHighlights, Mode=OneWay}" Click="{x:Bind ExportHighlights}" />
                 <MenuFlyoutSeparator />
                 <MenuFlyoutItem Text="Settings…" Click="{x:Bind ShowSettings}" KeyboardAcceleratorTextOverride="Ctrl+," />
             </MenuBarItem>
-            <MenuBarItem Title="Edit" AutomationProperties.AutomationId="EditMenu">
+            <MenuBarItem Title="Edit" AccessKey="E" AutomationProperties.AutomationId="EditMenu">
                 <!-- Undo and Redo have their keys from OnKey, and the page takes the next two's itself: in the find field all of them are the field's. -->
                 <MenuFlyoutItem Text="{x:Bind Model.UndoText, Mode=OneWay}" IsEnabled="{x:Bind Model.CanUndo, Mode=OneWay}" Click="{x:Bind Undo}" KeyboardAcceleratorTextOverride="Ctrl+Z" />
                 <MenuFlyoutItem Text="{x:Bind Model.RedoText, Mode=OneWay}" IsEnabled="{x:Bind Model.CanRedo, Mode=OneWay}" Click="{x:Bind Redo}" KeyboardAcceleratorTextOverride="Ctrl+Y" />
@@ -112,30 +112,35 @@
                     </MenuFlyoutItem.KeyboardAccelerators>
                 </MenuFlyoutItem>
             </MenuBarItem>
-            <MenuBarItem Title="View" AutomationProperties.AutomationId="ViewMenu">
+            <MenuBarItem Title="View" AccessKey="V" AutomationProperties.AutomationId="ViewMenu">
                 <ToggleMenuFlyoutItem Text="Sidebar" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" IsChecked="{x:Bind Model.IsSidebarOpen, Mode=TwoWay}">
                     <ToggleMenuFlyoutItem.KeyboardAccelerators>
                         <KeyboardAccelerator Key="F4" />
                     </ToggleMenuFlyoutItem.KeyboardAccelerators>
                 </ToggleMenuFlyoutItem>
+                <MenuFlyoutItem Text="Page Text…" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" Click="{x:Bind ShowPageText}">
+                    <MenuFlyoutItem.KeyboardAccelerators>
+                        <KeyboardAccelerator Modifiers="Control,Shift" Key="R" />
+                    </MenuFlyoutItem.KeyboardAccelerators>
+                </MenuFlyoutItem>
                 <MenuFlyoutItem Text="Highlights" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" Click="{x:Bind ShowHighlights}" />
                 <MenuFlyoutSeparator />
-                <MenuFlyoutItem x:Name="ZoomInItem" Text="Zoom In" Click="{x:Bind ZoomIn}" KeyboardAcceleratorTextOverride="Ctrl++">
+                <MenuFlyoutItem x:Name="ZoomInItem" Text="Zoom In" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" Click="{x:Bind ZoomIn}" KeyboardAcceleratorTextOverride="Ctrl++">
                     <MenuFlyoutItem.KeyboardAccelerators>
                         <KeyboardAccelerator Modifiers="Control" Key="Add" />
                     </MenuFlyoutItem.KeyboardAccelerators>
                 </MenuFlyoutItem>
-                <MenuFlyoutItem x:Name="ZoomOutItem" Text="Zoom Out" Click="{x:Bind ZoomOut}" KeyboardAcceleratorTextOverride="Ctrl+-">
+                <MenuFlyoutItem x:Name="ZoomOutItem" Text="Zoom Out" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" Click="{x:Bind ZoomOut}" KeyboardAcceleratorTextOverride="Ctrl+-">
                     <MenuFlyoutItem.KeyboardAccelerators>
                         <KeyboardAccelerator Modifiers="Control" Key="Subtract" />
                     </MenuFlyoutItem.KeyboardAccelerators>
                 </MenuFlyoutItem>
-                <MenuFlyoutItem Text="Fit Width" Click="{x:Bind FitWidth}">
+                <MenuFlyoutItem Text="Fit Width" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" Click="{x:Bind FitWidth}">
                     <MenuFlyoutItem.KeyboardAccelerators>
                         <KeyboardAccelerator Modifiers="Control" Key="Number0" />
                     </MenuFlyoutItem.KeyboardAccelerators>
                 </MenuFlyoutItem>
-                <MenuFlyoutItem Text="Actual Size" Click="{x:Bind ShowActualSize}">
+                <MenuFlyoutItem Text="Actual Size" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" Click="{x:Bind ShowActualSize}">
                     <MenuFlyoutItem.KeyboardAccelerators>
                         <KeyboardAccelerator Modifiers="Control" Key="Number1" />
                     </MenuFlyoutItem.KeyboardAccelerators>
@@ -146,7 +151,7 @@
                 <RadioMenuFlyoutItem x:Name="CharcoalPaper" Text="Charcoal Paper" GroupName="Paper" Click="{x:Bind UseCharcoalPaper}" />
                 <RadioMenuFlyoutItem x:Name="GrayPaper" Text="Gray Paper" GroupName="Paper" Click="{x:Bind UseGrayPaper}" />
             </MenuBarItem>
-            <MenuBarItem Title="Go" AutomationProperties.AutomationId="GoMenu">
+            <MenuBarItem Title="Go" AccessKey="G" AutomationProperties.AutomationId="GoMenu">
                 <MenuFlyoutItem Text="Previous Page" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" Click="{x:Bind GoToPreviousPage}" />
                 <MenuFlyoutItem Text="Next Page" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" Click="{x:Bind GoToNextPage}" />
                 <MenuFlyoutItem Text="First Page" IsEnabled="{x:Bind Model.HasDocument, Mode=OneWay}" Click="{x:Bind GoToFirstPage}" />
@@ -169,7 +174,12 @@
                     </MenuFlyoutItem.KeyboardAccelerators>
                 </MenuFlyoutItem>
             </MenuBarItem>
-            <MenuBarItem Title="Help" AutomationProperties.AutomationId="HelpMenu">
+            <MenuBarItem Title="Help" AccessKey="H" AutomationProperties.AutomationId="HelpMenu">
+                <MenuFlyoutItem Text="Keyboard Shortcuts" Click="{x:Bind ShowShortcuts}">
+                    <MenuFlyoutItem.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="F1" />
+                    </MenuFlyoutItem.KeyboardAccelerators>
+                </MenuFlyoutItem>
                 <MenuFlyoutItem Text="About Glassine" Click="{x:Bind ShowAbout}" />
             </MenuBarItem>
         </MenuBar>

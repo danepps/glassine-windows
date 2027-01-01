@@ -15,6 +15,8 @@ public sealed class ReaderModel : INotifyPropertyChanged
     private ViewerDocument? document;
     private int page;
     private double zoom = 1;
+    private int percent;
+    private (SidebarPane Pane, bool Open)? beforeResults;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -25,8 +27,18 @@ public sealed class ReaderModel : INotifyPropertyChanged
     /// <summary>The page the reader is on, from 0.</summary>
     public int Page => page;
 
-    /// <summary>"Page 2 of 20", or nothing without a document.</summary>
-    public string Readout => document is null ? "" : document.Readout(page);
+    /// <summary>A single long page has a scroll percentage in place of a printed page number.</summary>
+    public string Readout => document is null ? "" : document.NeedsPages ? $"{percent}%" : document.Readout(page);
+
+    public int Percent => percent;
+
+    public void ProgressChanged(double fraction)
+    {
+        int next = (int)Math.Round(Math.Clamp(fraction, 0, 1) * 100);
+        if (percent == next || document is not { NeedsPages: true }) return;
+        percent = next;
+        Changed(nameof(Readout));
+    }
 
     public string ZoomText => document is null ? "" : zoom.ToString("P0", CultureInfo.CurrentCulture);
 
@@ -144,6 +156,7 @@ public sealed class ReaderModel : INotifyPropertyChanged
     /// <summary>Lets go of the document, which has been closed. The window can outlast it.</summary>
     public void Release()
     {
+        beforeResults = null;
         document = null;
         Outline = new([]);
         CanRemoveAuthors = CanExportHighlights = false;
@@ -164,7 +177,8 @@ public sealed class ReaderModel : INotifyPropertyChanged
     /// <param name="sidebar">Whether the sidebar is open. When null, it opens for a document with an outline.</param>
     public void Show(ViewerDocument shown, bool? sidebar = null)
     {
-        page = 0;
+        page = percent = 0;
+        beforeResults = null;
         Outline = new([]);
         Take(shown);
         IsSidebarOpen = sidebar ?? IsSidebarOpen;
@@ -198,11 +212,11 @@ public sealed class ReaderModel : INotifyPropertyChanged
     }
 
     /// <summary>Brings out the find field, and the results in the sidebar.</summary>
-    public void OpenFind()
+    public void OpenFind(bool openResults = true)
     {
         if (document is null) return;
         IsFinding = true;
-        ShowPane(SidebarPane.Results);
+        ShowPane(SidebarPane.Results, openResults);
     }
 
     public void CloseFind()
@@ -211,18 +225,23 @@ public sealed class ReaderModel : INotifyPropertyChanged
         DismissResults();
     }
 
-    /// <summary>Nothing is being looked for: the results leave, and as on the Mac the sidebar with them.</summary>
+    /// <summary>Restore the previous pane only if the reader has not since picked a different one.</summary>
     public void DismissResults()
     {
         if (Pane != SidebarPane.Results) return;
-        IsSidebarOpen = false;
-        Pane = SidebarPane.Contents;
+        var previous = beforeResults ?? (Pane: SidebarPane.Contents, Open: false);
+        beforeResults = null;
+        IsSidebarOpen = previous.Open;
+        Pane = previous.Pane;
     }
 
-    public void ShowPane(SidebarPane pane)
+    public void ShowPane(SidebarPane pane, bool open = true)
     {
+        if (pane == SidebarPane.Results)
+            beforeResults ??= (Pane, IsSidebarOpen);
+        else beforeResults = null;
         Pane = pane;
-        IsSidebarOpen = true;
+        IsSidebarOpen = open;
     }
 
     /// <summary>Fills in the sidebar, which can be later than the first page.</summary>

@@ -252,7 +252,7 @@ internal sealed class PrintJob
     {
         options.PageRangeOptions.AllowAllPages = options.PageRangeOptions.AllowCurrentPage = options.PageRangeOptions.AllowCustomSetOfPages = true;
         var details = PrintTaskOptionDetails.GetFromPrintTaskOptions(options);
-        var scaling = details.CreateItemListOption(Scaling, "Page size");
+        var scaling = details.CreateItemListOption(Scaling, "Scaling");
         scaling.AddItem(ActualSize, "Actual size");
         scaling.AddItem(FitToPaper, "Fit to paper");
         scaling.TrySetValue(ActualSize);

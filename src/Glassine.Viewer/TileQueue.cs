@@ -42,7 +42,7 @@ public sealed class TileQueue : IDisposable
         work.Release();
     }
 
-    /// <summary>Every visible tile has either arrived or permanently failed. Missing tiles in view come first.</summary>
+    /// <summary>Every visible tile has either arrived or failed. Missing tiles in view come first.</summary>
     public bool Settled(TilePlan plan)
     {
         if (plan.MissingInView == 0) return true;
@@ -52,6 +52,25 @@ public sealed class TileQueue : IDisposable
                 if (!failed.Contains(plan.Missing[i])) return false;
             return true;
         }
+    }
+
+    /// <summary>Only failures in the visible area need a warning. Prefetch can wait.</summary>
+    public int? FailedPage(TilePlan plan)
+    {
+        if (plan.MissingInView == 0) return null;
+        lock (gate)
+        {
+            if (failed.Count == 0) return null;
+            for (int i = 0; i < plan.MissingInView; i++)
+                if (failed.Contains(plan.Missing[i])) return plan.Missing[i].Page;
+            return null;
+        }
+    }
+
+    /// <summary>Let the next request try previously failed tiles again.</summary>
+    public void Retry()
+    {
+        lock (gate) failed.Clear();
     }
 
     /// <summary>Gives back a buffer once its pixels have been copied.</summary>

@@ -39,7 +39,7 @@ public sealed partial class ReaderView
         HighlightList.DeleteAsked += highlights => { if (IsListed) Delete(highlights); };
         HighlightList.NoteAsked += highlight => { if (IsListed) OpenNote(highlight); };
         HighlightList.CopyAsked += highlights => { if (IsListed) CopyAsMarkdown(highlights); };
-        HighlightList.ExportAsked += ExportHighlights;
+        HighlightList.ExportAsked += selected => { if (IsListed) ExportHighlights(selected); };
     }
 
     /// <summary>False for a moment after the file has been read again: the list still has the highlights of the version before.</summary>
@@ -164,7 +164,8 @@ public sealed partial class ReaderView
 
     private async void CopyAsMarkdown(IReadOnlyList<PdfHighlight> highlights)
     {
-        if (Pages.Document is { CanCopy: true } document && !await TextClipboard.SetAsync(document.Highlights.Markdown(highlights))) Beep();
+        if (Pages.Document is { CanCopy: true } document && !await TextClipboard.SetAsync(document.Highlights.Markdown(highlights)))
+            ShowNotice("Couldn't copy highlights. Please try again.");
     }
 
     private void OpenPageMenu(PagePoint? at, Windows.Foundation.Point position)
@@ -251,20 +252,21 @@ public sealed partial class ReaderView
         }
     }
 
-    private static string HighlightsName(ViewerDocument document) => Path.GetFileNameWithoutExtension(document.Name) + " \u2014 Highlights";
+    private static string HighlightsName(ViewerDocument document, bool selected = false) =>
+        Path.GetFileNameWithoutExtension(document.Name) + (selected ? " \u2014 Selected Highlights" : " \u2014 Highlights");
 
-    internal async void ExportHighlights()
+    internal async void ExportHighlights(IReadOnlyList<PdfHighlight>? selected = null)
     {
         if (leaving || Pages.Document is not { CanCopy: true } document || Dialogs.IsOpen) return;
-        await DuringOutputAsync(() => ExportHighlightsAsync(document));
+        await DuringOutputAsync(() => ExportHighlightsAsync(document, selected));
     }
 
-    private async Task ExportHighlightsAsync(ViewerDocument document)
+    private async Task ExportHighlightsAsync(ViewerDocument document, IReadOnlyList<PdfHighlight>? selected)
     {
         string markdown;
         try
         {
-            var highlights = await Task.Run(document.Highlights.ReadAll);
+            var highlights = selected ?? await Task.Run(document.Highlights.ReadAll);
             if (highlights.Count == 0) return;
             markdown = document.Highlights.Markdown(highlights); // before the picker, so that it is of one moment
         }
@@ -272,7 +274,7 @@ public sealed partial class ReaderView
         {
             return; // its tab was closed meanwhile
         }
-        if (await PickNewFileAsync(document, HighlightsName(document), "Markdown", ".md") is not { } path) return;
+        if (await PickNewFileAsync(document, HighlightsName(document, selected is not null), "Markdown", ".md") is not { } path) return;
         string? source = document.Path;
         try
         {
@@ -413,14 +415,22 @@ public sealed partial class ReaderView
     /// <summary>Asks where to put a new file, beginning beside the document.</summary>
     private async Task<string?> PickNewFileAsync(ViewerDocument document, string name, string kind, string extension)
     {
-        var file = await Dialogs.PickAsync(async () =>
+        while (true)
         {
-            var picker = new FileSavePicker(window.AppWindow.Id) { SuggestedFileName = name, DefaultFileExtension = extension };
-            picker.FileTypeChoices.Add(kind, [extension]);
-            if (Path.GetDirectoryName(document.Path) is { } folder && Directory.Exists(folder)) picker.SuggestedFolder = folder;
-            return await picker.PickSaveFileAsync();
-        });
-        return file?.Path;
+            var file = await Dialogs.PickAsync(async () =>
+            {
+                var picker = new FileSavePicker(window.AppWindow.Id) { SuggestedFileName = name, DefaultFileExtension = extension };
+                picker.FileTypeChoices.Add(kind, [extension]);
+                if (Path.GetDirectoryName(document.Path) is { } folder && Directory.Exists(folder)) picker.SuggestedFolder = folder;
+                return await picker.PickSaveFileAsync();
+            });
+            if (file is null) return null;
+            OutputPath = file.Path;
+            var choice = await window.CheckDestinationAsync(this, file.Path);
+            if (choice == MainWindow.Destination.Available) return file.Path;
+            OutputPath = null;
+            if (choice == MainWindow.Destination.Cancel) return null;
+        }
     }
 
     /// <summary>Saves what is unsaved, so that the document can go; if that fails, the reader decides.</summary>

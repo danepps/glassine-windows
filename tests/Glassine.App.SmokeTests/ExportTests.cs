@@ -23,7 +23,7 @@ public class ExportTests
         string kept = In(Path.Combine("Kept", "settings.json"));
         File.WriteAllText(kept, settings);
         var app = new AppSession(exe, document, new Dictionary<string, string> { ["SETTINGS"] = kept });
-        app.WaitForText("PageReadout", text => text.StartsWith("Page 1 of "), "page 1");
+        app.WaitForText("PageReadout", text => text.StartsWith("Page 1 of ") || text.EndsWith('%'), "first page or reading progress");
         app.Settle();
         return app;
     }
@@ -85,7 +85,7 @@ public class ExportTests
         string memo = Memo(), exported = In("exported.pdf");
         string before = File.ReadAllText(memo);
         using var app = Open(memo, $$"""{ "annotationAuthor": "", "markdownLayout": "{{layout}}" }""");
-        int shown = int.Parse(app.Text("PageReadout").Split(' ')[^1]);
+        string shown = app.Text("PageReadout");
         app.Press(VirtualKeyShort.KEY_E, VirtualKeyShort.CONTROL, VirtualKeyShort.SHIFT);
         Assert.Equal("log", Path.GetFileNameWithoutExtension(app.NameInPicker()));
         app.SaveInPicker(exported);
@@ -93,7 +93,7 @@ public class ExportTests
         using (var pdf = WaitForPdf(exported))
         {
             Assert.True(pdf.PageCount > 2, $"It has {pdf.PageCount} pages.");
-            Assert.Equal(layout == "pages" ? pdf.PageCount : 1, shown);
+            Assert.Equal(layout == "pages" ? $"Page 1 of {pdf.PageCount}" : "0%", shown);
             Assert.All(pdf.ReadPageSizes(), size => Assert.Equal((612, 792), (Math.Round(size.Width), Math.Round(size.Height))));
             string text = string.Join('\n', pdf.Pages.Select(page => page.Text.Text));
             Assert.Contains("Entry 14 on lanterns", text);
@@ -110,7 +110,7 @@ public class ExportTests
         }
         Assert.Equal(before, File.ReadAllText(memo));
         Assert.Equal(["exported.pdf", "log.md"], Directory.GetFiles(folder).Select(Path.GetFileName).Order()); // and nothing half written
-        Assert.Equal(shown, int.Parse(app.Text("PageReadout").Split(' ')[^1])); // what is on screen stays as it was
+        Assert.Equal(shown, app.Text("PageReadout")); // what is on screen stays as it was
         Assert.Equal(0, app.Quit());
     }
 
@@ -164,6 +164,46 @@ public class ExportTests
         Assert.Contains("(Print\u2026)", app.MenuNow());
         app.DismissMenu();
         Assert.Equal(0, app.Quit());
+    }
+
+    [Theory]
+    [InlineData("Save As\u2026")]
+    [InlineData(Export)]
+    public void AnotherTabsDocumentCannotBeReplaced(string command)
+    {
+        string first = In("first.pdf"), second = In("second.pdf");
+        SamplePdf.Write(first, 3);
+        SamplePdf.Write(second, 5);
+        byte[] beforeFirst = File.ReadAllBytes(first), beforeSecond = File.ReadAllBytes(second);
+        using var app = Open(first);
+        app.Press(VirtualKeyShort.KEY_O, VirtualKeyShort.CONTROL);
+        app.SaveInPicker(second);
+        app.WaitForText("PageReadout", text => text == "Page 1 of 5", "the second document");
+        app.WaitForTabs("first.pdf", "second.pdf");
+
+        TryReplacingFirst();
+        app.Answer("Cancel");
+        Assert.Equal("second.pdf", app.FrontTab());
+        Assert.Equal(beforeFirst, File.ReadAllBytes(first));
+        Assert.Equal(beforeSecond, File.ReadAllBytes(second));
+
+        TryReplacingFirst();
+        app.Answer("Choose Another Name\u2026");
+        string copy = Path.Combine(Directory.CreateDirectory(In("Copies")).FullName, "first.pdf");
+        app.SaveInPicker(copy); // same name, different folder
+        using (var pdf = WaitForPdf(copy)) Assert.Equal(5, pdf.PageCount);
+        app.WaitForTabs("first.pdf", command == Export ? "second.pdf" : "first.pdf");
+        Assert.Equal(0, app.Quit());
+        Assert.Equal(beforeFirst, File.ReadAllBytes(first));
+        Assert.Equal(beforeSecond, File.ReadAllBytes(second));
+
+        void TryReplacingFirst()
+        {
+            app.Choose("FileMenu", command);
+            app.SaveInPicker(first);
+            app.ReplaceInPicker();
+            app.Named("\u201Cfirst.pdf\u201D is in use by another tab.");
+        }
     }
 }
 

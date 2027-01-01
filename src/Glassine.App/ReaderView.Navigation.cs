@@ -80,9 +80,9 @@ public sealed partial class ReaderView
         catch (Exception error) when (error is COMException or IOException or UnauthorizedAccessException or ArgumentException) { return false; }
     }
 
-    private static async void CopyLink(string address)
+    private async void CopyLink(string address)
     {
-        if (!await TextClipboard.SetAsync(address)) Beep();
+        if (!await TextClipboard.SetAsync(address)) ShowNotice("Couldn’t copy the link. Please try again.");
     }
 
     // The contents
@@ -114,7 +114,9 @@ public sealed partial class ReaderView
     /// <summary>Also for the entry that is marked already.</summary>
     private void OnOutlineClick(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is OutlineEntry entry) Go(entry);
+        if (e.ClickedItem is not OutlineEntry entry) return;
+        Go(entry);
+        CloseOverlay();
     }
 
     private void Go(OutlineEntry entry)
@@ -149,14 +151,13 @@ public sealed partial class ReaderView
 
     // Pages
 
-    private void OnReadoutTapped(object sender, TappedRoutedEventArgs e) => ChoosePage();
-
     internal void ChoosePage()
     {
         if (Pages.Document is not { } document || Model.IsChoosingPage) return;
         pageField = new(document, Model.Page);
-        PageBox.Text = pageField.Text;
-        PageBox.PlaceholderText = pageField.Placeholder;
+        PageBox.Text = document.NeedsPages ? Model.Readout : pageField.Text;
+        PageBox.PlaceholderText = document.NeedsPages ? "0–100%" : pageField.Placeholder;
+        AutomationProperties.SetName(PageBox, document.NeedsPages ? "Go to percentage" : "Go to page");
         Model.IsChoosingPage = true;
         GiveKeys(PageBox);
     }
@@ -164,16 +165,30 @@ public sealed partial class ReaderView
     private void OnPageBoxKey(object sender, KeyRoutedEventArgs e)
     {
         if (e.Key is not (VirtualKey.Enter or VirtualKey.Escape)) return;
-        int? page = e.Key == VirtualKey.Enter ? pageField?.Target(PageBox.Text) : null;
+        e.Handled = true;
+        int? page = null;
+        int percent = 0;
+        bool continuous = Pages.Document is { NeedsPages: true };
+        if (e.Key == VirtualKey.Enter && (continuous
+            ? !PageField.TryPercent(PageBox.Text, out percent)
+            : pageField is null || !pageField.TryTarget(PageBox.Text, out page)))
+        {
+            PageBox.SelectAll();
+            PageHint.Text = $"Enter {PageBox.PlaceholderText}.";
+            PageHint.Visibility = Visibility.Visible;
+            return;
+        }
+        PageHint.Visibility = Visibility.Collapsed;
         Model.IsChoosingPage = false;
         Pages.Focus(FocusState.Programmatic);
         if (page is { } wanted) Pages.Go(wanted);
-        e.Handled = true;
+        else if (continuous && e.Key == VirtualKey.Enter && percent != Model.Percent) Pages.GoToFraction(percent / 100d);
     }
 
     /// <summary>Left for something else, the field goes, and goes nowhere.</summary>
     private void OnPageBoxLeft(object sender, RoutedEventArgs e)
     {
+        PageHint.Visibility = Visibility.Collapsed;
         if (asked != PageBox) Model.IsChoosingPage = false;
     }
 }

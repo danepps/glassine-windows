@@ -12,6 +12,9 @@ public sealed partial class ReaderView
     // not retarget this document while an export is still writing to that path.
     private Task output = Task.CompletedTask;
 
+    /// <summary>Reserved while checking and writing a destination, before a Save As changes FilePath.</summary>
+    internal string? OutputPath { get; private set; }
+
     private async Task DuringOutputAsync(Func<Task> write)
     {
         var previous = output;
@@ -24,6 +27,7 @@ public sealed partial class ReaderView
         }
         finally
         {
+            OutputPath = null;
             finished.SetResult();
             if (output.IsCompleted) LookAtFile();
         }

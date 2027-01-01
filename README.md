@@ -145,6 +145,9 @@ timing as a failure.
 | End finding | Esc in the find field or the results | Esc in the search field |
 | Extend the selection | Shift+click | Shift+click |
 | Open the menu of the selection or the chosen row | Shift+F10, or the menu key | |
+| Keyboard shortcuts | F1 | |
+| Move between the toolbar, Find, the sidebar and the document | F6, Shift+F6 | |
+| Read or select the page as text when copying is allowed | Ctrl+Shift+R | |
 | Show or hide the sidebar | F4 | ⌃⌘S |
 | Zoom in | Ctrl+=, Ctrl+Shift+=, Ctrl+numpad +, Ctrl+wheel up | ⌘= |
 | Zoom out | Ctrl+-, Ctrl+numpad -, Ctrl+wheel down | ⌘- |
@@ -156,13 +159,13 @@ timing as a failure.
 | Last page | Ctrl+Down, End | ⌘↓ |
 | A window down | Page Down, Space | Page Down, Space |
 | A window up | Page Up, Shift+Space | Page Up, Shift+Space |
-| Go to a page by number or label | Ctrl+G, or click the page number | ⌥⌘G, or click the page number |
+| Go to a page by number or label, or a percentage in continuous Markdown | Ctrl+G, or click the page number | ⌥⌘G, or click the page number |
 | Back to where the last jump began | Alt+Left, or the mouse's back button | ⌘[ |
 | Forward again | Alt+Right, or the mouse's forward button | ⌘] |
 | Go to a heading in the sidebar | Click it, or move to it with the arrows | the same |
 | Close or open a heading in the sidebar | Left, Right, or click its arrow | ←, → |
 
-With the mouse, drag to select, click twice for a word and three times for a
+With a mouse or pen, drag to select. With the mouse, click twice for a word and three times for a
 line.
 
 Copy joins the lines of a paragraph and the words broken at their ends. Copy
@@ -209,7 +212,7 @@ in their own colours, whatever paper they have on screen, and highlights, but no
 text of notes or what is selected or found. Highlights and other marks that their
 PDF says not to print are left out. As on the Mac, a page is printed at its own size, in
 the middle of the sheet, and turned if it lies the other way. What is larger
-than the sheet is cut off, unless 'Fit to paper' is chosen under Page size, which the
+than the sheet is cut off, unless 'Fit to paper' is chosen under Scaling, which the
 Mac does not have. Glassine draws the pages at 300 dots to the inch and
 gives Windows those pictures, so no other program is handed the file. (The Mac sends
 text as text.) A PDF that does not allow printing cannot be printed. Nor can
@@ -220,10 +223,12 @@ When another program writes an open file, Glassine reads it again by itself:
 Markdown is typeset anew and stays at the same heading, a PDF stays at the same
 page, and what was searched for is searched for again. What was open stays in
 sight until the new version is ready, and also when the file is deleted or cannot
-be read. As on the Mac:
+be read. A warning offers a retry if the file stays unavailable. If part of
+a page fails to draw, a separate warning identifies the page and offers a retry.
 
 - The file on disk wins over highlights that are not saved yet. Glassine does not
-  write over it, and offers those that are not in it as Markdown.
+  write over it, and offers those that are not in it as Markdown. Escape and
+  cancelling the picker keep the recovery available. Discard asks for confirmation.
 - Only the document itself is watched, not the pictures in a Markdown file. They are
   read again when it is saved.
 
@@ -235,11 +240,25 @@ notes, and which. The answer is in Settings.
 
 A file opens in a tab, or in the tab it is in already. Opening one while
 Glassine is running gives it to the window there is. A new tab lists the
-documents opened lately; files can be dropped on the list. A document opens
-where it was left, at the same zoom.
+documents opened lately. Drop PDF and Markdown files from Explorer onto
+the reader or use Open file. A document opens where it was left, at the same zoom.
+Settings links to Windows Default apps for choosing file associations.
+
+Find can match a phrase across a line break. It borrows the sidebar for results,
+then restores the previous pane. In a narrow window the sidebar overlays the
+document. Open it with F4 to see the results. The zoom value opens a menu.
+Page Text exposes the current page's extracted text to keyboard and screen
+reader users. Reading order depends on the PDF. Scans need a text layer.
+
+The File menu exports all highlights and notes. To export only certain
+passages and their notes, select them in Highlights and use Export Selected
+from the context menu. Save As warns if the destination is already open.
 
 Settings also has the app's appearance, the dark paper, and the style, text size
-and layout of Markdown. Everything chosen there is seen at once.
+and layout of Markdown. Everything chosen there is seen at once. Choosing
+a paper in View leaves the window appearance alone. Original Colors restores
+the page colours. Changing appearance or inversion in Settings clears a light
+window's explicit paper override.
 
 A protected PDF asks for its password in its tab. The password is kept in memory
 until the tab closes and is never written down. Highlights cannot be made in a

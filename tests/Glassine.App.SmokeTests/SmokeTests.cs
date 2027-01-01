@@ -221,6 +221,34 @@ public class SmokeTests
     }
 
     [Fact]
+    public void KeyboardUsersCanReachTheToolbarAndReadThePageText()
+    {
+        using var app = new AppSession(exe, Sample(12));
+        Expect(app, "PageReadout", "Page 1 of 12");
+        app.Settle();
+        app.Press(VirtualKeyShort.F6);
+        AppSession.WaitFor("the sidebar toggle to have focus", () => app.Find("SidebarToggle")?.Properties.HasKeyboardFocus.ValueOrDefault == true ? app : null);
+        app.Press(VirtualKeyShort.F6, VirtualKeyShort.SHIFT);
+        app.Press(VirtualKeyShort.KEY_R, VirtualKeyShort.CONTROL, VirtualKeyShort.SHIFT);
+        string word = SamplePdf.Lines(12)[0][0].Split(' ')[0];
+        AppSession.WaitFor("the current page as selectable text", () => app.Value("PageText")?.Contains(word) == true ? app : null);
+        app.Press(VirtualKeyShort.ESCAPE);
+        AppSession.WaitFor("the text dialog to close", () => app.Find("PageText") is null ? app : null);
+        Assert.Equal(0, app.Quit());
+    }
+
+    [Fact]
+    public void TypedPhrasesCrossLineBreaks()
+    {
+        using var app = new AppSession(exe, Path.Combine(AppContext.BaseDirectory, "Fixtures", "almanac.pdf"));
+        app.WaitForText("PageReadout", text => text.Length > 0, "the almanac");
+        app.Press(VirtualKeyShort.KEY_F, VirtualKeyShort.CONTROL);
+        app.Type("older than the lighthouse");
+        Expect(app, "FindCount", "Match 1 of 1");
+        Assert.Equal(0, app.Quit());
+    }
+
+    [Fact]
     public void FindsAndSteps()
     {
         using var app = new AppSession(exe, Sample(12));

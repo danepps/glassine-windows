@@ -12,46 +12,84 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Grid MinHeight="40">
-            <Grid.ColumnDefinitions>
-                <!-- For the menus, which belong to the window and lie over it. -->
-                <ColumnDefinition x:Name="MenuRoom" Width="0" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <TextBlock Grid.Column="1" Text="{x:Bind Model.Readout, Mode=OneWay}" AutomationProperties.AutomationId="PageReadout"
-                       Visibility="{x:Bind viewing:OutlineStyle.Unless(Model.IsChoosingPage), Mode=OneWay}" Tapped="OnReadoutTapped" ToolTipService.ToolTip="Go to page (Ctrl+G)"
-                       HorizontalAlignment="Center" VerticalAlignment="Center" />
-            <TextBox Grid.Column="1" x:Name="PageBox" AutomationProperties.AutomationId="PageField" AutomationProperties.Name="Go to page"
-                     Visibility="{x:Bind Model.IsChoosingPage, Mode=OneWay}" Width="130" TextAlignment="Center" IsSpellCheckEnabled="False"
-                     HorizontalAlignment="Center" VerticalAlignment="Center" PreviewKeyDown="OnPageBoxKey" LostFocus="OnPageBoxLeft" />
-            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4" Margin="0,0,12,0"
-                        Visibility="{x:Bind Model.IsFinding, Mode=OneWay}" KeyDown="OnFindBarKey">
+        <StackPanel x:Name="Toolbar" MinHeight="40">
+            <!-- The window's menu bar overlays the top left corner. At narrow widths
+                 let it have its own line. Find always has a full line to itself. -->
+            <Grid x:Name="Commands" MinHeight="40" Padding="4,3" ColumnSpacing="4"
+                  Visibility="{x:Bind Model.HasDocument, Mode=OneWay}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                    <ToggleButton x:Name="PaneToggle" AutomationProperties.AutomationId="SidebarToggle" IsChecked="{x:Bind Model.IsSidebarOpen, Mode=TwoWay}"
+                                  AutomationProperties.Name="Show sidebar" ToolTipService.ToolTip="Sidebar (F4)" Padding="9,6">
+                        <FontIcon Glyph="&#xE700;" FontSize="16" />
+                    </ToggleButton>
+                    <Button Click="{x:Bind OpenFind}" AutomationProperties.Name="Find in document" ToolTipService.ToolTip="Find (Ctrl+F)" Padding="9,6">
+                        <FontIcon Glyph="&#xE721;" FontSize="16" />
+                    </Button>
+                </StackPanel>
+                <Button Grid.Column="1" Click="{x:Bind ChoosePage}" Content="{x:Bind Model.Readout, Mode=OneWay}"
+                        AutomationProperties.AutomationId="PageReadout" AutomationProperties.Name="{x:Bind Model.Readout, Mode=OneWay}"
+                        Visibility="{x:Bind viewing:OutlineStyle.Unless(Model.IsChoosingPage), Mode=OneWay}"
+                        ToolTipService.ToolTip="Go to page or percentage (Ctrl+G)" HorizontalAlignment="Center" Background="Transparent" />
+                <TextBox Grid.Column="1" x:Name="PageBox" AutomationProperties.AutomationId="PageField" AutomationProperties.Name="Go to page"
+                         Visibility="{x:Bind Model.IsChoosingPage, Mode=OneWay}" Width="130" TextAlignment="Center" IsSpellCheckEnabled="False"
+                         HorizontalAlignment="Center" VerticalAlignment="Center" PreviewKeyDown="OnPageBoxKey" LostFocus="OnPageBoxLeft" />
+                <Button Grid.Column="2" Content="{x:Bind Model.ZoomText, Mode=OneWay}" AutomationProperties.AutomationId="ZoomReadout"
+                        AutomationProperties.Name="{x:Bind Model.ZoomText, Mode=OneWay}" ToolTipService.ToolTip="Zoom and fit" MinWidth="76">
+                    <Button.Flyout>
+                        <MenuFlyout>
+                            <MenuFlyoutItem Text="Zoom In" Click="{x:Bind Pages.ZoomIn}" KeyboardAcceleratorTextOverride="Ctrl++" />
+                            <MenuFlyoutItem Text="Zoom Out" Click="{x:Bind Pages.ZoomOut}" KeyboardAcceleratorTextOverride="Ctrl+-" />
+                            <MenuFlyoutItem Text="Fit Width" Click="{x:Bind Pages.FitWidth}" KeyboardAcceleratorTextOverride="Ctrl+0" />
+                            <MenuFlyoutItem Text="Actual Size" Click="{x:Bind Pages.ShowActualSize}" KeyboardAcceleratorTextOverride="Ctrl+1" />
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
+            </Grid>
+            <TextBlock x:Name="PageHint" Visibility="Collapsed" HorizontalAlignment="Center" TextWrapping="Wrap"
+                       Margin="8,0,8,4" AutomationProperties.LiveSetting="Assertive" AutomationProperties.AutomationId="PageHint" />
+            <Grid x:Name="FindBar" ColumnSpacing="4" Margin="8,4,8,8" Visibility="{x:Bind Model.IsFinding, Mode=OneWay}" KeyDown="OnFindBarKey">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
                 <TextBox x:Name="FindField" AutomationProperties.AutomationId="FindField" AutomationProperties.Name="Find in this document"
-                         PlaceholderText="Find" Width="180" IsSpellCheckEnabled="False" VerticalAlignment="Center"
+                         PlaceholderText="Find" IsSpellCheckEnabled="False" VerticalAlignment="Center"
                          TextChanged="OnFindTyped" PreviewKeyDown="OnFindFieldKey" />
-                <!-- As wide as it gets, so that the field does not move while the count changes. -->
-                <TextBlock Text="{x:Bind Find.Count, Mode=OneWay}" AutomationProperties.AutomationId="FindCount" AutomationProperties.LiveSetting="Polite"
-                           MinWidth="116" TextAlignment="Center" VerticalAlignment="Center" />
-                <Button Click="{x:Bind FindPrevious}" IsEnabled="{x:Bind Find.CanStep, Mode=OneWay}" AutomationProperties.Name="Previous Match" ToolTipService.ToolTip="Previous Match (Shift+F3)">
-                    <FontIcon Glyph="&#xE70E;" FontSize="12" />
-                </Button>
-                <Button Click="{x:Bind FindNext}" IsEnabled="{x:Bind Find.CanStep, Mode=OneWay}" AutomationProperties.Name="Next Match" ToolTipService.ToolTip="Next Match (F3)">
-                    <FontIcon Glyph="&#xE70D;" FontSize="12" />
-                </Button>
-                <Button Click="{x:Bind CloseFind}" AutomationProperties.Name="Close Find" ToolTipService.ToolTip="Close (Esc)">
+                <TextBlock Grid.Column="1" Text="{x:Bind Find.Count, Mode=OneWay}" AutomationProperties.AutomationId="FindCount"
+                           AutomationProperties.LiveSetting="Polite" MinWidth="116" MaxWidth="180" TextTrimming="CharacterEllipsis"
+                           TextAlignment="Center" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4">
+                    <Button Click="{x:Bind FindPrevious}" IsEnabled="{x:Bind Find.CanStep, Mode=OneWay}" AutomationProperties.Name="Previous Match" ToolTipService.ToolTip="Previous Match (Shift+F3)">
+                        <FontIcon Glyph="&#xE70E;" FontSize="12" />
+                    </Button>
+                    <Button Click="{x:Bind FindNext}" IsEnabled="{x:Bind Find.CanStep, Mode=OneWay}" AutomationProperties.Name="Next Match" ToolTipService.ToolTip="Next Match (F3)">
+                        <FontIcon Glyph="&#xE70D;" FontSize="12" />
+                    </Button>
+                </StackPanel>
+                <Button Grid.Column="3" Click="{x:Bind CloseFind}" AutomationProperties.Name="Close Find" ToolTipService.ToolTip="Close (Esc)">
                     <FontIcon Glyph="&#xE711;" FontSize="12" />
                 </Button>
-            </StackPanel>
-            <TextBlock Grid.Column="3" Text="{x:Bind Model.ZoomText, Mode=OneWay}" AutomationProperties.AutomationId="ZoomReadout"
-                       HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,16,0" />
-        </Grid>
+            </Grid>
+            <InfoBar x:Name="Notice" Severity="Warning" AutomationProperties.AutomationId="Notice" />
+            <InfoBar x:Name="Stale" Severity="Warning" IsClosable="False" AutomationProperties.AutomationId="Stale" />
+            <InfoBar x:Name="RenderWarning" Severity="Error" IsClosable="False" AutomationProperties.AutomationId="RenderWarning">
+                <InfoBar.ActionButton>
+                    <Button Content="Retry" Click="{x:Bind Pages.RetryDrawing}" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+        </StackPanel>
 
-        <SplitView Grid.Row="1" DisplayMode="Inline" OpenPaneLength="260" PaneBackground="Transparent"
+        <SplitView x:Name="Sidebar" Grid.Row="1" DisplayMode="Inline" OpenPaneLength="260"
                    IsPaneOpen="{x:Bind Model.IsSidebarOpen, Mode=TwoWay}">
             <SplitView.Pane>
-                <Grid>
+                <Grid x:Name="PaneBody">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
@@ -132,7 +170,8 @@
             </SplitView.Pane>
             <Grid>
                 <viewing:PdfView x:Name="Pages" x:FieldModifier="internal" AutomationProperties.AutomationId="Pages" />
-                <TextBlock Text="{x:Bind Model.Message, Mode=OneWay}" AutomationProperties.AutomationId="Message"
+                <Grid Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" Visibility="{x:Bind viewing:OutlineStyle.Unless(Model.HasDocument), Mode=OneWay}" />
+                <TextBlock Margin="24" Text="{x:Bind Model.Message, Mode=OneWay}" AutomationProperties.AutomationId="Message"
                            HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" IsHitTestVisible="False" />
                 <!-- In the tab and not in a dialog, as on the Mac: the other tabs can still be used. -->
                 <StackPanel Visibility="{x:Bind Model.IsLocked, Mode=OneWay}" HorizontalAlignment="Center" VerticalAlignment="Center" Width="320" Spacing="12" KeyDown="OnLockKey">

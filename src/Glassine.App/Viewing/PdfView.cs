@@ -74,7 +74,9 @@ internal sealed partial class PdfView : UserControl
     public PdfView()
     {
         IsTabStop = true;
-        UseSystemFocusVisuals = false;
+        UseSystemFocusVisuals = true;
+        FocusVisualMargin = new(-2);
+        AutomationProperties.SetHelpText(this, "Press Ctrl+Shift+R to read the current page as text.");
         sheet.Children.Add(surface.Element);
         surface.Element.HorizontalAlignment = HorizontalAlignment.Left;
         surface.Element.VerticalAlignment = VerticalAlignment.Top;
@@ -120,6 +122,31 @@ internal sealed partial class PdfView : UserControl
 
     /// <summary>Every tile in the window has been drawn or failed, for the first time since the document was shown.</summary>
     public event Action? FirstDrawn;
+
+    public event Action<int?>? DrawingProblem;
+    private int? failedPage;
+
+    private void SetFailedPage(int? value)
+    {
+        if (failedPage == value) return;
+        failedPage = value;
+        DrawingProblem?.Invoke(value);
+    }
+
+    public void RetryDrawing()
+    {
+        queue?.Retry();
+        Refresh();
+    }
+
+    private double ScrollSpan => layout is null ? 0 : layout.Height / Density - scroller.ViewportHeight;
+
+    public double Progress => ReadingProgress.Fraction(Offset.Y, ScrollSpan);
+
+    public void GoToFraction(double fraction)
+    {
+        if (ReadingProgress.Offset(fraction, ScrollSpan) is { } y) Jump(Offset.X, y);
+    }
 
     /// <summary>
     /// The display scale the pages are laid out for. Everything that has to do with the layout goes by this: the
@@ -186,7 +213,7 @@ internal sealed partial class PdfView : UserControl
             {
                 DispatcherQueue.TryEnqueue(() =>
                 {
-                    if (from == queue && !announced) Refresh(); // a damaged tile no longer holds up FirstDrawn
+                    if (from == queue) Refresh();
                 });
                 return;
             }
@@ -214,6 +241,8 @@ internal sealed partial class PdfView : UserControl
 
     private void Clear()
     {
+        SetFailedPage(null);
+        AutomationProperties.SetName(this, "");
         queue?.Dispose();
         document?.Dispose();
         queue = null;
@@ -447,6 +476,7 @@ internal sealed partial class PdfView : UserControl
         if (current != page)
         {
             page = current;
+            AutomationProperties.SetName(this, document.NeedsPages ? document.Name : $"{document.Name}, {document.Readout(page)}");
             PageChanged?.Invoke(page);
         }
         if (placed is not var (at, x, y) || at != layout || Math.Abs(x - window.X) >= 1 || Math.Abs(y - window.Y) >= 1)
@@ -457,6 +487,7 @@ internal sealed partial class PdfView : UserControl
             PlaceChanged?.Invoke();
         }
         LastUpdateMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        SetFailedPage(queue.FailedPage(plan));
         if (!announced && queue.Settled(plan))
         {
             announced = true;
@@ -544,6 +575,11 @@ internal sealed partial class PdfView : UserControl
     /// <summary>The Mac's greys for the space around the pages.</summary>
     private void SetGutter()
     {
+        if (marks.Contrast is { } contrast)
+        {
+            gutter.Color = contrast.Window;
+            return;
+        }
         byte level = Paper is null ? (byte)0xF0 : (byte)0x12;
         gutter.Color = Color.FromArgb(Probe.Backdrop is null ? (byte)255 : (byte)0, level, level, level);
     }

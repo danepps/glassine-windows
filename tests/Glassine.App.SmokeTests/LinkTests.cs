@@ -278,6 +278,9 @@ public class LinkTests
         Expect(app, "Page 6 of 9");
         app.Choose("GoMenu", "Go to Page\u2026");
         app.Type("99\n");
+        app.WaitForText("PageHint", text => text.Contains('9'), "the available page range");
+        Assert.Equal("99", app.Value("PageField"));
+        app.Type("9\n");
         Expect(app, "Page 9 of 9");
         app.Press(VirtualKeyShort.KEY_G, VirtualKeyShort.CONTROL);
         app.Type("2");

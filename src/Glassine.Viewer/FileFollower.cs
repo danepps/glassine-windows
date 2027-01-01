@@ -13,6 +13,9 @@ public enum FollowResult
     Unready,
 }
 
+/// <summary>Whether the displayed document still represents the file on disk, after waiting out a save.</summary>
+public enum FollowStatus { Current, Missing, Unreadable }
+
 /// <summary>An open document whose file is followed.</summary>
 public interface IFollowed
 {
@@ -32,6 +35,9 @@ public interface IFollowed
     /// <summary>Reads the file again and shows it. What is shown stays until the new version is ready.</summary>
     /// <param name="mayBeEmpty">The file has been empty for a while, so that is what it says, and not a save half done.</param>
     Task<FollowResult> ReloadAsync(bool mayBeEmpty);
+
+    /// <summary>Reports a persistent problem or its resolution, even when the document has no edits.</summary>
+    void StatusChanged(FollowStatus status);
 
     /// <summary>The new version could not be read after all.</summary>
     void GaveUp();
@@ -70,6 +76,14 @@ public sealed class FileFollower(IFollowed file, TimeProvider time, Action<Actio
     private bool isWaiting, isWorking, again, isDisposed, checkContents;
     private int tries, absences;
     private FileStamp? refused; // the version that could not be read
+    private FollowStatus status;
+
+    private void Report(FollowStatus value)
+    {
+        if (status == value) return;
+        status = value;
+        file.StatusChanged(value);
+    }
 
     /// <summary>Something has happened to the file. For any thread.</summary>
     public void Stir() => post(() =>
@@ -128,19 +142,26 @@ public sealed class FileFollower(IFollowed file, TimeProvider time, Action<Actio
             if (isDisposed) return;
             if (now is null)
             {
-                // What was open stays open.
+                // A file that comes back may have the same size and date but different contents.
+                checkContents = true;
+                (tries, refused) = (0, null);
                 (next, nextAnew) = (absences < Returns.Count ? Returns[absences++] : null, true);
+                if (next is null && !again) Report(FollowStatus.Missing);
                 return;
             }
             absences = 0;
-            if (!checkContents && now == file.Shown) tries = 0;
+            if (!checkContents && now == file.Shown && status == FollowStatus.Current) tries = 0;
             else if (now != refused && !file.IsBusy)
             {
                 // Events received during the read must trigger another check even for the same stamp.
                 checkContents = false;
                 var result = await file.ReloadAsync(mayBeEmpty: tries >= TriesWhileEmpty);
                 if (isDisposed) return;
-                if (result == FollowResult.Done) tries = 0;
+                if (result == FollowResult.Done)
+                {
+                    (tries, refused) = (0, null);
+                    if (!checkContents) Report(FollowStatus.Current);
+                }
                 else if (result == FollowResult.Later) checkContents = true;
                 else if (result == FollowResult.Unready)
                 {
@@ -152,6 +173,7 @@ public sealed class FileFollower(IFollowed file, TimeProvider time, Action<Actio
                     else if (!again)
                     {
                         (tries, refused) = (0, now);
+                        Report(FollowStatus.Unreadable);
                         file.GaveUp();
                     }
                 }
