@@ -7,7 +7,7 @@ namespace Glassine.Viewer;
 /// <param name="page">The page the reader is on, from 0.</param>
 public sealed class PageField(ViewerDocument document, int page)
 {
-    private PageJump Jump => document.Pdf.PageJump;
+    private PageJump Jump { get; } = document.Pdf.PageJump;
 
     /// <summary>The page's label when typing it leads back here, or else its number.</summary>
     public string Text { get; } = PageReadout.Prefill(page, document.Pdf.PageLabels[page], document.Pdf.PageJump);

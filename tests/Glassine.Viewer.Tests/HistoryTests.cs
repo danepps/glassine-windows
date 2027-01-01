@@ -277,6 +277,22 @@ public sealed class HistoryTests : IDisposable
     }
 
     [Fact]
+    public void RoundingSelectsTheHeadingWithoutChangingTheDistanceOnReload()
+    {
+        List<OutlineRow> outline = [new(1, "First", 0, 10), new(1, "Second", 0, 100.1)];
+        var atHeading = ReadingAnchor.At(0, 100, outline, letter, selectionTop: 101);
+        Assert.Equal(new ReadingAnchor(1, "Second", 0), atHeading);
+
+        double top = 150;
+        for (int i = 0; i < 30; i++)
+        {
+            var anchor = ReadingAnchor.At(0, top, outline, letter, selectionTop: top + 1);
+            top = Assert.NotNull(anchor!.In(outline, letter)).Top;
+        }
+        Assert.Equal(150, top, 6);
+    }
+
+    [Fact]
     public void HeadingsFindThePlaceAfterTypesettingAgain()
     {
         List<OutlineRow> before = [new(1, "Notes", 0, 300), new(1, "Rule", 1, 100), new(1, "Notes", 3, 50)];

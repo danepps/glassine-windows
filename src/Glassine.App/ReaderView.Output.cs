@@ -8,21 +8,24 @@ namespace Glassine.App;
 /// <summary>What leaves the app: a PDF, and paper.</summary>
 public sealed partial class ReaderView
 {
-    // An accepted export belongs to the tab until the write (or the error dialog) finishes.
-    private readonly HashSet<Task> pendingExports = [];
+    // Serialize file pickers and writes within a tab. In particular, Save As must
+    // not retarget this document while an export is still writing to that path.
+    private Task output = Task.CompletedTask;
 
-    private async Task DuringExportAsync(Func<Task> write)
+    private async Task DuringOutputAsync(Func<Task> write)
     {
+        var previous = output;
         var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        pendingExports.Add(finished.Task);
+        output = finished.Task;
         try
         {
+            await previous;
             await write();
         }
         finally
         {
-            pendingExports.Remove(finished.Task);
             finished.SetResult();
+            if (output.IsCompleted) LookAtFile();
         }
     }
 
@@ -33,12 +36,11 @@ public sealed partial class ReaderView
     internal async void ExportAsPdf()
     {
         if (leaving || Pages.Document is not { } document || Dialogs.IsOpen) return;
-        await DuringExportAsync(() => ExportAsPdfAsync(document));
+        await DuringOutputAsync(() => ExportAsPdfAsync(document));
     }
 
     private async Task ExportAsPdfAsync(ViewerDocument document)
     {
-        using var hold = Hold();
         if (await PickNewFileAsync(document, PdfExport.SuggestedName(document.Name), "PDF", ".pdf") is not { } path) return;
         string name = Path.GetFileName(path);
         string? source = document.Path;

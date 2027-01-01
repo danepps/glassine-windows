@@ -108,6 +108,7 @@ public sealed partial class ReaderView : UserControl
         catch (Exception error)
         {
             if (!ReferenceEquals(pendingOpen, opening)) return;
+            pendingOpen = null; // closing the error dialog should resume file checks
             if (Pages.Document?.Source is { } displayed) latest = (opening.Path, displayed.Look);
             if (error is PdfPasswordException locked) AskPassword(locked.PasswordWasGiven);
             else if (Pages.Document is not null) await Dialogs.AskAsync($"\u201C{opening.Name}\u201D could not be typeset again.", DocumentOpener.Reason(error), null, null, "OK");
@@ -187,8 +188,10 @@ public sealed partial class ReaderView : UserControl
     {
         if (Pages.Document is not { } before || Pages.Position is not { } here) return null;
         // Place includes a pixel of tolerance for choosing a heading. Never add it to the saved offset.
-        return again.File is null && here.Top is { } top && ReadingAnchor.At(here.Page, top, before.Outline, before.PageSizes)?.In(again.Outline, again.PageSizes) is var (at, down)
-            ? here with { Page = at, Top = down } : here with { Page = Math.Min(here.Page, again.PageSizes.Count - 1) };
+        if (again.File is null && ReadingAnchor.At(here.Page, here.Top ?? 0, before.Outline, before.PageSizes, Pages.Place?.Top)
+            ?.In(again.Outline, again.PageSizes) is var (at, down))
+            return here with { Page = at, Top = down };
+        return here with { Page = Math.Min(here.Page, again.PageSizes.Count - 1) };
     }
 
     /// <summary>Notes where the reader is, while the tab is still in front and laid out.</summary>

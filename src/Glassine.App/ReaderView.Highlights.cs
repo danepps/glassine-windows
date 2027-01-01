@@ -256,12 +256,11 @@ public sealed partial class ReaderView
     internal async void ExportHighlights()
     {
         if (leaving || Pages.Document is not { CanCopy: true } document || Dialogs.IsOpen) return;
-        await DuringExportAsync(() => ExportHighlightsAsync(document));
+        await DuringOutputAsync(() => ExportHighlightsAsync(document));
     }
 
     private async Task ExportHighlightsAsync(ViewerDocument document)
     {
-        using var hold = Hold();
         string markdown;
         try
         {
@@ -326,7 +325,7 @@ public sealed partial class ReaderView
     /// </summary>
     private bool NeedsSave => Pages.Document is { File: { } file, Highlights: var edits } && (file.IsSaving || edits.IsEdited && edits.Point != letGo);
 
-    internal bool HoldsUpClosing => pendingExports.Count != 0 || NeedsSave;
+    internal bool HoldsUpClosing => !output.IsCompleted || NeedsSave;
 
     /// <summary>It stays open after all, so what the reader would not have saved is asked about again.</summary>
     internal void Stay() => letGo = null;
@@ -382,14 +381,13 @@ public sealed partial class ReaderView
 
     internal async void SaveAs()
     {
-        if (Pages.Document is { File: not null } document) await SaveAsAsync(document);
+        if (!leaving && !Dialogs.IsOpen && Pages.Document is { File: not null } document) await SaveAsAsync(document);
     }
 
-    /// <returns>Whether it was saved.</returns>
-    private async Task<bool> SaveAsAsync(ViewerDocument document)
+    private Task SaveAsAsync(ViewerDocument document) => DuringOutputAsync(async () =>
     {
-        using var hold = Hold();
-        if (await PickNewFileAsync(document, Path.GetFileNameWithoutExtension(document.Name), "PDF", ".pdf") is not { } path) return false;
+        if (document != Pages.Document) return;
+        if (await PickNewFileAsync(document, Path.GetFileNameWithoutExtension(document.Name), "PDF", ".pdf") is not { } path) return;
         try
         {
             await document.File!.SaveAsAsync(document, path);
@@ -402,7 +400,6 @@ public sealed partial class ReaderView
             app.History.Opened(path, document.Pdf.PageCount);
             KeepPlace();
             app.SaveHistory();
-            return true;
         }
         catch (Exception error) when (DocumentOpener.IsExpected(error))
         {
@@ -410,9 +407,8 @@ public sealed partial class ReaderView
                 ? "Another program changed the original file. Choose another name or folder to save your copy."
                 : DocumentOpener.SaveReason(error);
             await Dialogs.AskAsync($"\u201C{Path.GetFileName(path)}\u201D could not be saved.", reason, null, null, "OK");
-            return false;
         }
-    }
+    });
 
     /// <summary>Asks where to put a new file, beginning beside the document.</summary>
     private async Task<string?> PickNewFileAsync(ViewerDocument document, string name, string kind, string extension)
@@ -437,9 +433,9 @@ public sealed partial class ReaderView
         {
             while (HoldsUpClosing)
             {
-                if (pendingExports.Count != 0)
+                if (!output.IsCompleted)
                 {
-                    await Task.WhenAll(pendingExports);
+                    await output;
                     continue;
                 }
                 if (Pages.Document is not { } document) break;

@@ -16,7 +16,6 @@ public sealed partial class ReaderView : IFollowed
     private FileWatch? watch;
     private FileFollower? follower;
     private CancellationTokenSource? reopening;
-    private int holds;
 
     /// <summary>Follows the document's file, if it is not followed already.</summary>
     private void FollowFile(ViewerDocument document)
@@ -50,31 +49,11 @@ public sealed partial class ReaderView : IFollowed
     /// </summary>
     internal void LookAtFile() => follower?.Look();
 
-    /// <summary>Keeps the document as it is until the end of something that needs it so.</summary>
-    private Holder Hold() => new(this);
-
-    private sealed class Holder : IDisposable
-    {
-        private readonly ReaderView view;
-
-        public Holder(ReaderView view)
-        {
-            this.view = view;
-            view.holds++;
-        }
-
-        public void Dispose()
-        {
-            view.holds--;
-            view.LookAtFile();
-        }
-    }
-
     FileStamp? IFollowed.Shown => Pages.Document?.Stamp;
 
     // A note being written or a file being chosen is about the document as it is, and a drag selects in it.
     bool IFollowed.IsBusy => Pages.Document is not { } document || document.File is { IsSaving: true }
-        || pendingOpen is not null || holds > 0 || leaving || Dialogs.IsOpen || Pages.IsPressed;
+        || pendingOpen is not null || !output.IsCompleted || leaving || Dialogs.IsOpen || Pages.IsPressed;
 
     private bool IsBusy => ((IFollowed)this).IsBusy;
 
@@ -180,11 +159,10 @@ public sealed partial class ReaderView : IFollowed
     /// </summary>
     /// <param name="document">Only its name and folder are used, for it can have been closed.</param>
     private async void OfferLost(ViewerDocument document, string markdown, int count, bool removedNames) =>
-        await DuringExportAsync(() => OfferLostAsync(document, markdown, count, removedNames));
+        await DuringOutputAsync(() => OfferLostAsync(document, markdown, count, removedNames));
 
     private async Task OfferLostAsync(ViewerDocument document, string markdown, int count, bool removedNames)
     {
-        using var hold = Hold();
         string? source = document.Path;
         string heading = $"\u201C{document.Name}\u201D was changed by another program.";
         string text = count switch
