@@ -233,6 +233,101 @@ public class HighlightTests
     // Saving
 
     [Fact]
+    public async Task RecoverySaveAsCannotReplaceTheConflictingSource()
+    {
+        using var copy = new Copy();
+        copy.Mark(Words);
+        byte[] other = [.. File.ReadAllBytes(copy.Path), .. "\n% other revision\n"u8];
+        File.WriteAllBytes(copy.Path, other);
+        await Assert.ThrowsAsync<FileChangedException>(copy.Save);
+
+        var error = await Record.ExceptionAsync(() => copy.Document.File!.SaveAsAsync(copy.Document, copy.Path));
+        Assert.Equal(other, File.ReadAllBytes(copy.Path));
+        Assert.True(copy.Edits.IsEdited);
+        Assert.NotNull(error);
+
+        string target = copy.In("recovered.pdf");
+        await copy.Document.File!.SaveAsAsync(copy.Document, target);
+        Assert.Single(copy.Saved(target));
+        Assert.Equal(other, File.ReadAllBytes(copy.Path));
+    }
+
+    // The page lists only the first object when a popup belongs to its parent.
+    // ASCII keeps the string offsets equal to PDF byte offsets.
+    private static ViewerDocument AnnotatedPage(string path, string references, params string[] annotations)
+    {
+        string[] objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+            $"<< /Type /Page /Parent 2 0 R /Resources << >> /MediaBox [0 0 612 792] /Annots [{references}] >>",
+            .. annotations
+        ];
+        var pdf = new System.Text.StringBuilder("%PDF-1.7\n");
+        List<int> offsets = [];
+        for (int index = 0; index < objects.Length; index++)
+        {
+            offsets.Add(pdf.Length);
+            pdf.Append($"{index + 1} 0 obj\n{objects[index]}\nendobj\n");
+        }
+        int table = pdf.Length;
+        pdf.Append($"xref\n0 {objects.Length + 1}\n0000000000 65535 f \n");
+        foreach (int offset in offsets) pdf.Append($"{offset:0000000000} 00000 n \n");
+        pdf.Append($"trailer\n<< /Size {objects.Length + 1} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n");
+        File.WriteAllBytes(path, System.Text.Encoding.ASCII.GetBytes(pdf.ToString()));
+        return new(PdfDocument.Open(path), Path.GetFileName(path), file: new(path, FileStamp.Of(path)));
+    }
+
+    [Fact]
+    public void ANameOnAnUnlistedPopupCanBeRemovedFromTheViewer()
+    {
+        using var copy = new Copy();
+        using var shown = AnnotatedPage(copy.In("popup.pdf"), "4 0 R",
+            "<< /Type /Annot /Subtype /Text /Rect [72 700 90 718] /Contents (Hello) /Popup 5 0 R >>",
+            "<< /Type /Annot /Subtype /Popup /Rect [100 600 200 700] /T (Example Author) /Parent 4 0 R >>");
+        Assert.True(shown.Highlights.CanEdit);
+        Assert.Equal(1, shown.Highlights.CountAuthors());
+        Assert.True(shown.Highlights.RemoveAuthors());
+        Assert.Equal(0, shown.Highlights.CountAuthors());
+        using var saved = PdfDocument.Open(shown.Pdf.ToBytes());
+        Assert.Equal(0, saved.RemoveAuthors());
+        Assert.True(shown.Highlights.Undo());
+        Assert.Equal(1, shown.Highlights.CountAuthors());
+    }
+
+    [Theory]
+    [InlineData("4 0 R")]
+    [InlineData("4 0 R 5 0 R")]
+    public void ANoteAndItsNamedPopupCountOnce(string references)
+    {
+        using var copy = new Copy();
+        using var shown = AnnotatedPage(copy.In("popup.pdf"), references,
+            "<< /Type /Annot /Subtype /Text /Rect [72 700 90 718] /T (Reader) /Popup 5 0 R >>",
+            "<< /Type /Annot /Subtype /Popup /Rect [100 600 200 700] /T (Reader) /Parent 4 0 R >>");
+        Assert.Equal(1, shown.Highlights.CountAuthors());
+        Assert.True(shown.Highlights.RemoveAuthors());
+        Assert.Equal(0, shown.Highlights.CountAuthors());
+        Assert.True(shown.Highlights.Undo());
+        Assert.Equal(1, shown.Highlights.CountAuthors());
+    }
+
+    [Theory]
+    [InlineData(2)]  // Hidden
+    [InlineData(32)] // NoView
+    public void AHiddenHighlightCannotInterceptAVisibleOne(int flags)
+    {
+        const string mark = "/Type /Annot /Subtype /Highlight /Rect [50 550 150 570] /QuadPoints [50 570 150 570 50 550 150 550] /C [1 1 0]";
+        using var copy = new Copy();
+        using var shown = AnnotatedPage(copy.In("stack.pdf"), "4 0 R 5 0 R",
+            $"<< {mark} /F 4 >>", $"<< {mark} /F {flags} >>");
+        var annotations = shown.Pdf.Pages[0].ReadAnnotations();
+        Assert.Equal(2, annotations.Count);
+        var rect = annotations[0].Rects[0];
+        var hit = shown.Highlights.At(new(0, new(rect.MidX, rect.MidY)));
+        Assert.NotNull(hit);
+        Assert.Equal(annotations[0].Id, hit.Annotation.Id);
+    }
+
+    [Fact]
     public async Task AFileAnotherProgramWroteIsNotWrittenOver()
     {
         using var copy = new Copy();

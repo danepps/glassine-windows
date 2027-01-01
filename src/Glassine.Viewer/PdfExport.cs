@@ -1,8 +1,10 @@
+using System.Text;
 using Glassine.Core;
+using Glassine.Pdf;
 
 namespace Glassine.Viewer;
 
-/// <summary>What an exported PDF is called, and where it may not go.</summary>
+/// <summary>Exporting a document or its highlights without replacing the original.</summary>
 public static class PdfExport
 {
     /// <summary>
@@ -19,4 +21,20 @@ public static class PdfExport
     /// <param name="document">Null when it is not known.</param>
     public static bool IsDocument(string path, string? document) => document is not null
         && FileIdentity.AreSame(path, document);
+
+    /// <summary>Writes a complete UTF-8 copy of the highlights, including when recovering displaced edits.</summary>
+    public static void WriteHighlights(string path, string? document, string markdown) =>
+        WriteCopy(path, document, Encoding.UTF8.GetBytes(markdown));
+
+    /// <summary>Checks the chosen path and the file actually replaced, following aliases to the original.</summary>
+    public static void WriteCopy(string path, string? document, byte[] contents)
+    {
+        DemandOther(path);
+        AtomicFile.Write(path, contents, DemandOther);
+
+        void DemandOther(string target)
+        {
+            if (IsDocument(target, document)) throw new PdfException("That file is the document itself. Choose another name or folder.");
+        }
+    }
 }

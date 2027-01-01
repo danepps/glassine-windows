@@ -10,13 +10,13 @@ namespace Glassine.Viewer;
 /// <remarks>An annotation given to a method may be out of date. Only its page and id are used.</remarks>
 public sealed class HighlightEditor
 {
-    private sealed record PageMarks(IReadOnlyList<PdfAnnotation> Annotations, IReadOnlyList<PdfHighlight> Highlights)
+    private sealed record PageMarks(IReadOnlyList<PdfAnnotation> Annotations, IReadOnlyList<PdfHighlight> Highlights, int Named)
     {
-        public static PageMarks None { get; } = new([], []);
+        public static PageMarks None { get; } = new([], [], 0);
     }
 
     /// <summary>How the document was when its bytes were made.</summary>
-    public readonly record struct SavePoint(long State, int Stamps);
+    public readonly record struct SavePoint(long State, int Stamps, long AuthorRemoval = 0);
 
     private readonly ViewerDocument document;
     private readonly PdfDocument pdf;
@@ -25,6 +25,7 @@ public sealed class HighlightEditor
     private readonly Dictionary<int, PageMarks> known = [];
     private SavePoint saved;
     private int stamps;
+    private long authorRemoval; // history state of the last removal still in effect
 
     internal HighlightEditor(ViewerDocument document)
     {
@@ -53,8 +54,8 @@ public sealed class HighlightEditor
             if (known.TryGetValue(page, out var marks)) return marks;
             try
             {
-                var annotations = pdf.Pages[page].ReadAnnotations();
-                marks = annotations.Count == 0 ? PageMarks.None : new(annotations, pdf.Pages[page].ReadHighlights());
+                var highlights = pdf.Pages[page].ReadHighlights(out var annotations, out int named);
+                marks = annotations.Count == 0 ? PageMarks.None : new(annotations, highlights, named);
             }
             catch (PdfException)
             {
@@ -73,20 +74,16 @@ public sealed class HighlightEditor
     public IReadOnlyList<PdfHighlight> ReadOn(int page) => document.File is null ? [] : On(page).Highlights;
 
     /// <summary>The highlights to be seen on a page, those drawn last at the end.</summary>
-    internal IEnumerable<PdfAnnotation> DrawnOn(int page) => document.File is null ? [] : On(page).Annotations.Where(annotation =>
-        annotation.Kind == PdfAnnotationKind.Highlight && (annotation.Flags & (PdfAnnotationFlags.Hidden | PdfAnnotationFlags.NoView)) == 0);
+    internal IEnumerable<PdfAnnotation> DrawnOn(int page) => document.File is null ? [] : On(page).Annotations.Where(IsVisible);
+
+    private static bool IsVisible(PdfAnnotation annotation) => annotation.Kind == PdfAnnotationKind.Highlight
+        && (annotation.Flags & (PdfAnnotationFlags.Hidden | PdfAnnotationFlags.NoView)) == 0;
 
     /// <summary>
-    /// How many annotations of any kind name an author. A pop-up repeats the name of the note
-    /// it belongs to, so it counts only when nothing else has one. Reads every page, as <see cref="ReadAll"/>.
+    /// How many annotations of any kind name an author, including linked notes and pop-ups.
+    /// Reads every page, as <see cref="ReadAll"/>.
     /// </summary>
-    public int CountAuthors()
-    {
-        if (document.File is null) return 0;
-        var named = Enumerable.Range(0, pdf.PageCount).SelectMany(page => On(page).Annotations).Where(annotation => annotation.Author is not null).ToList();
-        int parents = named.Count(annotation => annotation.Kind != PdfAnnotationKind.Popup);
-        return parents == 0 ? named.Count : parents;
-    }
+    public int CountAuthors() => document.File is null ? 0 : Enumerable.Range(0, pdf.PageCount).Sum(page => On(page).Named);
 
     /// <summary>The highlight drawn uppermost at a point.</summary>
     public PdfHighlight? At(PagePoint at)
@@ -94,7 +91,7 @@ public sealed class HighlightEditor
         if (document.File is null) return null;
         var marks = On(at.Page);
         return marks.Annotations.LastOrDefault(annotation =>
-            annotation.Kind == PdfAnnotationKind.Highlight && annotation.Rects.Any(rect => rect.Contains(at.Point))) is { } found
+            IsVisible(annotation) && annotation.Rects.Any(rect => rect.Contains(at.Point))) is { } found
             ? marks.Highlights.First(highlight => highlight.Annotation.Id == found.Id) : null;
     }
 
@@ -118,8 +115,16 @@ public sealed class HighlightEditor
     public IReadOnlyList<HighlightExcerpt> MissingFrom(ViewerDocument? other)
     {
         if (!IsEdited) return [];
-        var there = other is null ? [] : other.Highlights.Excerpts(other.Highlights.ReadAll()).ToHashSet();
-        return Excerpts(ReadAll()).FindAll(excerpt => !there.Contains(excerpt));
+        var here = Excerpts(ReadAll());
+        if (other is null) return here;
+        var there = other.Highlights.Excerpts(other.Highlights.ReadAll()).CountBy(excerpt => excerpt).ToDictionary();
+        // Each match accounts for just one highlight, even when its words and note are identical.
+        return here.FindAll(excerpt =>
+        {
+            if (!there.TryGetValue(excerpt, out int count) || count == 0) return true;
+            there[excerpt] = count - 1;
+            return false;
+        });
     }
 
     // Changing
@@ -279,15 +284,19 @@ public sealed class HighlightEditor
             }
             pages = [.. removed.Select(name => name.PageIndex).Distinct()];
             Forget(pages);
+            long previous = authorRemoval, removal = 0;
             history.Did("Remove Author Names", () =>
             {
                 pdf.RestoreAuthors(removed);
+                authorRemoval = previous;
                 Forget(pages);
             }, () =>
             {
                 pdf.RemoveAuthors();
+                authorRemoval = removal;
                 Forget(pages);
             });
+            authorRemoval = removal = history.State;
         }
         Tell(pages);
         return true;
@@ -337,7 +346,16 @@ public sealed class HighlightEditor
     }
 
     /// <summary>How the document is now.</summary>
-    public SavePoint Point => new(history.State, stamps);
+    public SavePoint Point => new(history.State, stamps, authorRemoval);
+
+    /// <summary>True until the current removal has reached the file or been undone.</summary>
+    public bool HasUnsavedAuthorRemoval
+    {
+        get
+        {
+            lock (gate) return authorRemoval > saved.AuthorRemoval;
+        }
+    }
 
     /// <summary>The whole document as a file, and what to tell <see cref="Saved"/> once it is written.</summary>
     public (byte[] Bytes, SavePoint Point) ToBytes()

@@ -59,6 +59,49 @@ public class OutputTests
     }
 
     [Fact]
+    public async Task RecoveryThroughADirectoryAliasStillChecksTheOriginal()
+    {
+        using var copy = new Copy();
+        string real = Directory.CreateDirectory(copy.In("real")).FullName, alias = copy.In("alias");
+        string path = Path.Combine(real, "memo.pdf");
+        File.Copy(copy.Path, path);
+        LinkFolder(alias, real);
+        using var shown = new ViewerDocument(PdfDocument.Open(path), "memo.pdf", file: new(path, FileStamp.Of(path)));
+        Assert.Single(shown.Highlights.Add(copy.Selection("harbour board"), HighlightColor.Yellow.Color, AnnotationAuthor.NoName));
+        File.AppendAllText(path, "\n% another revision\n");
+        byte[] theirs = File.ReadAllBytes(path);
+        await Assert.ThrowsAsync<FileChangedException>(() => shown.File!.SaveAsAsync(shown, Path.Combine(alias, "memo.pdf")));
+        Assert.True(shown.Highlights.IsEdited);
+        Assert.Equal(path, shown.Path);
+        Assert.Equal(theirs, File.ReadAllBytes(path));
+        Directory.Delete(alias);
+    }
+
+    [Fact]
+    public void ExportedHighlightsCannotReplaceTheSourceByAnotherName()
+    {
+        using var copy = new Copy();
+        string link = copy.In("alias.md"), target = copy.In("notes.md");
+        const string markdown = "> A reader’s note — 港\n";
+        byte[] original = File.ReadAllBytes(copy.Path);
+        if (OperatingSystem.IsWindows())
+        {
+            using var made = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", ["/c", "mklink", "/H", link, copy.Path]) { CreateNoWindow = true })!;
+            made.WaitForExit();
+            Assert.Equal(0, made.ExitCode);
+        }
+        else File.CreateSymbolicLink(link, copy.Path);
+
+        Assert.Throws<PdfException>(() => PdfExport.WriteHighlights(link, copy.Path, markdown));
+        Assert.Throws<PdfException>(() => PdfExport.WriteCopy(link, copy.Path, [1, 2, 3]));
+        Assert.Equal(original, File.ReadAllBytes(copy.Path));
+        Assert.Equal(original, File.ReadAllBytes(link));
+        File.WriteAllText(target, "old notes");
+        PdfExport.WriteHighlights(target, copy.Path, markdown);
+        Assert.Equal(System.Text.Encoding.UTF8.GetBytes(markdown), File.ReadAllBytes(target));
+    }
+
+    [Fact]
     public void AnUnchangedPdfLeavesAsTheBytesItCameIn()
     {
         using var copy = new Copy();
@@ -97,7 +140,9 @@ public class OutputTests
     public void OnlyAContinuousPageIsTypesetAgain(bool isContinuous)
     {
         using var pdf = PdfDocument.Open(Fixture.Path("almanac.pdf"));
-        using var document = new ViewerDocument(pdf, "memo.md", source: new("# Tides", MarkdownLook.Default with { IsContinuous = isContinuous }));
+        var look = MarkdownLook.Default with { IsContinuous = isContinuous };
+        using var document = new ViewerDocument(pdf, "memo.md", source: new(look, "Could not add bookmarks.", isContinuous ? new("<body>Tides</body>", [], 1) : null));
+        Assert.Equal("Could not add bookmarks.", document.Source!.Problem);
         Assert.Equal(isContinuous, document.NeedsPages);
         using var other = Fixture.Open("almanac.pdf");
         Assert.False(other.NeedsPages);

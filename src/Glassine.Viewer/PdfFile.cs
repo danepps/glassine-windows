@@ -116,7 +116,8 @@ public sealed class PdfFile(string path, FileStamp? stamp)
 
         async Task Save()
         {
-            await Task.Run(() => Write(document, newPath, onlyOverKnown: false));
+            // A recovery picker can lead straight back to the conflicting file, even by another name.
+            await Task.Run(() => Write(document, newPath, onlyOverKnown: FileIdentity.AreSame(Path, newPath)));
             Path = newPath;
         }
     }
@@ -139,7 +140,7 @@ public sealed class PdfFile(string path, FileStamp? stamp)
         var (bytes, point) = document.Highlights.ToBytes();
         document.Pdf.Check(bytes);
         Demand(); // again, since a large file takes a while
-        FileStamp mine = new(bytes.LongLength, AtomicFile.Write(target, bytes, onlyOverKnown ? DemandKnown : null));
+        FileStamp mine = new(bytes.LongLength, AtomicFile.Write(target, bytes, onlyOverKnown ? DemandKnown : DemandOther));
         saved = SHA256.HashData(bytes);
         // Not simply the date there is now: another program can have written the file since, and that has to show.
         stamp = FileStamp.Of(target) is { } now && now != mine && IsKnown(target) ? now : mine;
@@ -157,6 +158,12 @@ public sealed class PdfFile(string path, FileStamp? stamp)
             if (IsKnown(found)) return;
             stamp = null; // whatever date it has, it is not the version that is open
             throw new FileChangedException();
+        }
+
+        // The destination of Save As may have become a link while the PDF was being prepared.
+        void DemandOther(string found)
+        {
+            if (FileIdentity.AreSame(Path, found)) throw new FileChangedException();
         }
 
         bool IsKnown(string found)

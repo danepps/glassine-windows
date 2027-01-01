@@ -14,6 +14,17 @@ public sealed partial class PagesTests(TypesetterFixture shared, ITestOutputHelp
     private static string Squash(string text) => Spaces().Replace(text, "");
 
     [Fact]
+    public void UnfinishedPagesCanBePrintedButCannotBeExported()
+    {
+        var result = new TypesetResult([], 1, [], []) { Problem = "Could not finish the PDF." };
+        TypesetResult.CheckOutput(result.Problem, forPrinting: true);
+        var error = Assert.Throws<TypesetException>(() => TypesetResult.CheckOutput(result.Problem, forPrinting: false));
+        Assert.Equal(TypesetFailure.IncompleteOutput, error.Reason);
+        Assert.Equal(result.Problem, error.Message);
+        TypesetResult.CheckOutput(null, forPrinting: false);
+    }
+
+    [Fact]
     public async Task PrintsTheMemoAtTheMacsSizeOnLetterPages()
     {
         var result = await typesetter.TypesetAsync(Fixture.Memo(), new() { Title = "Harbour memo", BodySize = 11 });

@@ -92,6 +92,37 @@ public class ReloadTests
     }
 
     [Fact]
+    public void RepeatedChangesBelowTheWindowKeepTheSameReadingPosition()
+    {
+        string path = In("memo.md"), body = Report();
+        File.WriteAllText(settings["SETTINGS"], """{ "annotationAuthor": "", "markdownLayout": "continuous" }""");
+        File.WriteAllText(path, body);
+        using var app = Open(path, "Page 1 of 1");
+        AppSession.WaitFor("the outline", () => app.OutlineItems().Length == 9 ? app : null);
+        app.ClickOutline("Part 4");
+        app.WaitForMark("Part 4");
+        double before = 0;
+        AppSession.WaitFor("the saved position", () => (before = Top() ?? 0) > 0 ? app : null);
+
+        for (int i = 1; i <= 8; i++)
+        {
+            File.WriteAllText(path, body + $"\n\nRevision {i}.");
+            WaitForLog("reloaded memo.md", i);
+        }
+        Assert.Equal(0, app.Quit());
+        Assert.InRange(Assert.NotNull(Top()), before - 1, before + 1);
+
+        double? Top()
+        {
+            string history = Path.ChangeExtension(settings["SETTINGS"], ".history.json");
+            using var json = System.Text.Json.JsonDocument.Parse(AppSession.WaitForFile(history));
+            var root = json.RootElement;
+            return root.TryGetProperty("positions", out var positions) && positions.TryGetProperty(path, out var kept)
+                && kept.GetProperty("position").TryGetProperty("top", out var top) ? top.GetDouble() : null;
+        }
+    }
+
+    [Fact]
     public void AnotherFilePutInItsPlaceIsReadAndANewDateAloneIsNot()
     {
         string report = In("report.md"), next = In("report.md.tmp");
@@ -166,6 +197,21 @@ public class ReloadTests
         Sample("plan.pdf", 3);
         Expect(app, "Page 3 of 3");
         Assert.Equal(2, Count("reloaded plan.pdf"));
+        Assert.Equal(0, app.Quit());
+    }
+
+    [Fact]
+    public void AWriteWithTheSameSizeAndTimeStillChecksTheContents()
+    {
+        string plan = Sample("plan.pdf", 3);
+        File.AppendAllText(plan, "\n% first\n");
+        var stamp = File.GetLastWriteTimeUtc(plan);
+        using var app = Open(plan, "Page 1 of 3");
+        byte[] bytes = File.ReadAllBytes(plan);
+        "other\n"u8.CopyTo(bytes.AsSpan(^6));
+        File.WriteAllBytes(plan, bytes);
+        File.SetLastWriteTimeUtc(plan, stamp);
+        WaitForLog("reloaded plan.pdf");
         Assert.Equal(0, app.Quit());
     }
 
@@ -329,6 +375,32 @@ public class ReloadTests
         app.WaitForText("PageReadout", text => text.Contains("of 7"), "the first of seven pages");
         app.WaitForTabs("other.pdf");
         Assert.Equal(0, app.Quit());
+    }
+
+    [Fact]
+    public void AnotherRevisionCannotSilentlyRestoreAuthorNames()
+    {
+        string plan = Sample("wharf.pdf", 3);
+        using (var pdf = PdfDocument.Open(plan))
+        {
+            pdf.Pages[0].AddMarkup(PdfAnnotationKind.Highlight, new TextRange(20, 30), HighlightColor.Green.Color, "A note", "Test Reader");
+            pdf.SaveToFile(plan);
+        }
+        using var app = Open(plan, "Page 1 of 3");
+        app.Settle();
+        app.Choose("EditMenu", "Remove Author Names from Annotations\u2026");
+        app.Named("Remove the author name from 1 highlight or note in this document?");
+        using (var held = new FileStream(plan, FileMode.Append, FileAccess.Write, FileShare.None))
+        {
+            held.Write("\n% another revision\n"u8);
+            held.Flush(flushToDisk: true);
+            app.Answer("Remove Names");
+        }
+        app.Named("Your latest edits were not saved. The version on disk has replaced them.\n\nAuthor names you removed may still be in the PDF. Check them before sharing it.");
+        app.Answer("OK");
+        Assert.Equal(0, app.Quit());
+        using var saved = PdfDocument.Open(plan);
+        Assert.Equal("Test Reader", Assert.Single(saved.ReadHighlights()).Annotation.Author);
     }
 
     [Fact]

@@ -59,6 +59,23 @@ public class ExportTests
         return pdf!;
     }
 
+    [Theory]
+    [InlineData("pages")]
+    [InlineData("continuous")]
+    public void ExportUsesTheFigureThatWasShown(string layout)
+    {
+        string image = In("exhibit.png"), memo = In("exhibit.md"), output = In("copy.pdf");
+        Figure.Write(image, System.Drawing.Color.Red);
+        File.WriteAllText(memo, "# Report\n\n![Exhibit](exhibit.png)\n");
+        using var app = Open(memo, $$"""{ "annotationAuthor": "", "markdownLayout": "{{layout}}" }""");
+        Figure.Write(image, System.Drawing.Color.Blue); // No Markdown save or display refresh.
+        app.Press(VirtualKeyShort.KEY_E, VirtualKeyShort.CONTROL, VirtualKeyShort.SHIFT);
+        app.SaveInPicker(output);
+        using var pdf = WaitForPdf(output);
+        Figure.CheckRed(pdf);
+        Assert.Equal(0, app.Quit());
+    }
+
     /// <summary>In pages, whether or not they are what is on screen, with the headings as bookmarks where the headings are.</summary>
     [Theory]
     [InlineData("pages")]
@@ -98,6 +115,21 @@ public class ExportTests
     }
 
     [Fact]
+    public void ClosingTheLastWindowWaitsForAnAcceptedContinuousExport()
+    {
+        string memo = Memo(), exported = In("copy.pdf");
+        using var app = Open(memo, """{ "annotationAuthor": "", "markdownLayout": "continuous" }""");
+        app.Press(VirtualKeyShort.KEY_E, VirtualKeyShort.CONTROL, VirtualKeyShort.SHIFT);
+        app.SaveInPicker(exported);
+        AppSession.WaitFor("the picker to let go of the window", () => app.Window.IsEnabled ? app : null);
+        Assert.Equal(0, app.Quit()); // deliberately do not wait for the PDF
+        using var pdf = PdfDocument.Open(exported);
+        Assert.True(pdf.PageCount > 2);
+        Assert.Contains("Nothing to report", pdf.Pages[pdf.PageCount - 1].Text.Text);
+        Assert.Equal(headings, Flat(pdf.ReadOutline()));
+    }
+
+    [Fact]
     public void APdfIsExportedAsItIsAndNeverOverItself()
     {
         string path = In("wharf.pdf"), exported = In("exported.pdf");
@@ -132,5 +164,27 @@ public class ExportTests
         Assert.Contains("(Print\u2026)", app.MenuNow());
         app.DismissMenu();
         Assert.Equal(0, app.Quit());
+    }
+}
+
+internal static class Figure
+{
+    public static void Write(string path, System.Drawing.Color color)
+    {
+        using var bitmap = new System.Drawing.Bitmap(160, 160);
+        using (var canvas = System.Drawing.Graphics.FromImage(bitmap)) canvas.Clear(color);
+        bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+    }
+
+    public static void CheckRed(PdfDocument pdf)
+    {
+        byte[] pixels = pdf.Pages[0].Render(new(0, 0, 612, 792), 1, new PdfRenderOptions { ForPrinting = true });
+        int red = 0, blue = 0;
+        for (int i = 0; i + 3 < pixels.Length; i += 4)
+        {
+            if (pixels[i + 2] > 200 && pixels[i] < 50) red++;
+            if (pixels[i] > 200 && pixels[i + 2] < 50) blue++;
+        }
+        Assert.True(red > 1000 && blue < 100, $"Expected the original red image. Red pixels {red}, blue pixels {blue}.");
     }
 }

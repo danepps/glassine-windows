@@ -125,6 +125,21 @@ public class PrintTests
         Assert.Equal(0, app.Quit());
     }
 
+    [PrinterFact]
+    public void PrintingKeepsADeletedFigureFromTheDisplayedContinuousPage()
+    {
+        EmptyPrinter();
+        string image = In("exhibit.png"), memo = In("exhibit.md");
+        Figure.Write(image, System.Drawing.Color.Red);
+        File.WriteAllText(memo, "# Report\n\n![Exhibit](exhibit.png)\n");
+        using var app = Open(memo, """{ "annotationAuthor": "", "markdownLayout": "continuous" }""");
+        File.Delete(image);
+        Ask(app, memo).Print();
+        using var printed = WaitForPrinted();
+        Figure.CheckRed(printed);
+        Assert.Equal(0, app.Quit());
+    }
+
     /// <summary>The window has black paper; the printed page has the colours of the file, and its highlight, at the size of the page.</summary>
     [PrinterFact]
     public void ThePrintedPagesAreThoseOfTheFile()

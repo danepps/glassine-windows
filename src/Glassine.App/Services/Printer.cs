@@ -37,7 +37,7 @@ internal sealed partial class Printer(Window window)
     private readonly HashSet<PrintJob> jobs = [];
 
     /// <summary>Pages are still to go to a printer, and will not if the app ends.</summary>
-    public bool IsPrinting => jobs.Any(job => job.IsPrinting);
+    public bool IsPrinting => busy || jobs.Any(job => job.IsPrinting);
 
     /// <summary>Asks about the printer, and prints. Does nothing while it is asking already.</summary>
     /// <param name="open">Gives a copy of the document for this alone. It is closed here.</param>
@@ -46,7 +46,7 @@ internal sealed partial class Printer(Window window)
     {
         if (busy) return null;
         busy = true;
-        PrintJob? job = null;
+        PrintJob job;
         try
         {
             if (IsElevated()) return Elevated; // it would say that it is shown, and not be
@@ -59,9 +59,20 @@ internal sealed partial class Printer(Window window)
                 manager.PrintTaskRequested += (_, e) => Interlocked.Exchange(ref next, null)?.Begin(e.Request);
             }
             var pdf = await open();
+            try
+            {
+                var sizes = await Task.Run(pdf.ReadPageSizes);
+                job = new PrintJob(pdf, name, window.DispatcherQueue, sizes);
+            }
+            catch
+            {
+                pdf.Dispose();
+                throw;
+            }
             // While the dialog is there the window takes no keys. Of one that broke down nothing more is heard.
-            foreach (var lost in jobs.Where(job => !job.IsPrinting).ToList()) lost.Abandon();
-            jobs.Add(job = next = new PrintJob(pdf, name, window.DispatcherQueue));
+            foreach (var lost in jobs.Where(other => !other.IsPrinting).ToList()) lost.Abandon();
+            jobs.Add(job);
+            next = job;
             Probe.Printing("showing");
             try
             {
@@ -73,10 +84,10 @@ internal sealed partial class Printer(Window window)
             {
                 Probe.Printing($"not shown: {error.GetType().Name} 0x{error.HResult:X8}");
                 job.Abandon();
+                Interlocked.CompareExchange(ref next, null, job);
+                jobs.Remove(job);
                 throw;
             }
-            busy = false; // the rest is the printer's business, and another document can be next
-            return await job.Ended == PrintTaskCompletion.Failed ? Broken : null;
         }
         catch (ObjectDisposedException)
         {
@@ -93,7 +104,17 @@ internal sealed partial class Printer(Window window)
         finally
         {
             busy = false;
-            if (job is not null) jobs.Remove(job);
+        }
+
+        // Finishing an earlier job must never release a later job's dialog.
+        try
+        {
+            return await job.Ended == PrintTaskCompletion.Failed ? job.FailureReason ?? Broken : null;
+        }
+        finally
+        {
+            jobs.Remove(job);
+            Interlocked.CompareExchange(ref next, null, job);
         }
     }
 
@@ -161,7 +182,9 @@ internal sealed class PrintJob
     private readonly IPrintDocumentSource source;
     private readonly TaskCompletionSource<PrintTaskCompletion> ended = new();
     private PrintPaper? paper;
-    private bool fits, adding, failed, isSent;
+    private bool fits, adding, isSent;
+
+    public string? FailureReason { get; private set; }
 
     /// <summary>Set whenever Windows has taken more of the pages.</summary>
     private readonly AutoResetEvent moved = new(false);
@@ -169,10 +192,9 @@ internal sealed class PrintJob
     /// <summary>How many it has taken.</summary>
     private volatile int taken;
 
-    public PrintJob(PdfDocument pdf, string name, DispatcherQueue queue)
+    public PrintJob(PdfDocument pdf, string name, DispatcherQueue queue, IReadOnlyList<(double Width, double Height)> sizes)
     {
-        (this.pdf, this.name, this.queue) = (pdf, name, queue);
-        sizes = pdf.ReadPageSizes();
+        (this.pdf, this.name, this.queue, this.sizes) = (pdf, name, queue, sizes);
         source = pages.DocumentSource;
         pages.Paginate += LayOut;
         pages.GetPreviewPage += Preview;
@@ -187,7 +209,13 @@ internal sealed class PrintJob
     public bool IsPrinting => isSent && !ended.Task.IsCompleted;
 
     /// <summary>The dialog never came, so nothing will be heard of it.</summary>
-    public void Abandon() => ended.TrySetResult(PrintTaskCompletion.Abandoned);
+    public void Abandon() => Finish(PrintTaskCompletion.Abandoned);
+
+    private void Finish(PrintTaskCompletion completion)
+    {
+        moved.Set();
+        ended.TrySetResult(FailureReason is null ? completion : PrintTaskCompletion.Failed);
+    }
 
     private void CloseWhenDone()
     {
@@ -214,7 +242,8 @@ internal sealed class PrintJob
         task.Completed += (_, end) =>
         {
             Probe.Printing($"completed: {end.Completion}");
-            queue.TryEnqueue(() => ended.TrySetResult(failed ? PrintTaskCompletion.Failed : end.Completion));
+            var completion = end.Completion;
+            queue.TryEnqueue(() => Finish(completion));
         };
     }
 
@@ -260,7 +289,7 @@ internal sealed class PrintJob
         bool fitted = fits;
         try
         {
-            var sheet = await DrawAsync(e.PageNumber - 1, wanted, PreviewDots);
+            var sheet = await DrawAsync(e.PageNumber - 1, wanted, preview: true);
             if (wanted == paper && fitted == fits) pages.SetPreviewPage(e.PageNumber, sheet); // or it has been asked for again on other paper
         }
         catch (Exception error) when (error is ObjectDisposedException or COMException)
@@ -273,6 +302,7 @@ internal sealed class PrintJob
     private async void Print(object sender, AddPagesEventArgs e)
     {
         adding = isSent = true;
+        int? drawing = null;
         try
         {
             ReadOptions(e.PrintTaskOptions);
@@ -280,9 +310,13 @@ internal sealed class PrintJob
             foreach (var (count, page) in chosen.Index())
             {
                 // Should it say nothing for a while, go on all the same.
-                while (count - taken >= MostWaiting && await Task.Run(() => moved.WaitOne(5000))) { }
-                var sheet = await DrawAsync(page, paper!, PrintSheet.Finest);
+                while (!Ended.IsCompleted && count - taken >= MostWaiting && await Task.Run(() => moved.WaitOne(5000))) { }
+                if (Ended.IsCompleted) break;
+                drawing = page + 1;
+                var sheet = await DrawAsync(page, paper!);
+                if (Ended.IsCompleted) break;
                 pages.AddPage(sheet);
+                drawing = null;
                 sheet.Children.Clear();
                 if (count % 4 == 3) GC.Collect(); // .NET does not know how large the pictures it holds are
                 Probe.Printing($"page {page + 1}, {taken} taken");
@@ -292,7 +326,9 @@ internal sealed class PrintJob
         {
             Probe.Printing($"stopped: {error.GetType().Name} 0x{error.HResult:X8}");
             // The rest of the pages are lacking, and the reader is told.
-            failed = true;
+            FailureReason = drawing is { } number
+                ? $"Page {number} could not be printed. Some pages may be missing."
+                : "Printing stopped before all pages were sent.";
         }
         finally
         {
@@ -303,16 +339,16 @@ internal sealed class PrintJob
             }
             catch (COMException)
             {
-                ended.TrySetResult(PrintTaskCompletion.Failed);
+                Finish(PrintTaskCompletion.Failed);
             }
             CloseWhenDone();
         }
     }
 
-    /// <summary>A sheet with a page on it, for XAML to print. A page that cannot be drawn is left blank, as it is in the window.</summary>
-    private async Task<Canvas> DrawAsync(int page, PrintPaper on, double dots)
+    /// <summary>A sheet with a page on it. Only the preview may substitute a blank for a damaged page.</summary>
+    private async Task<Canvas> DrawAsync(int page, PrintPaper on, bool preview = false)
     {
-        var place = PrintSheet.Place(sizes[page], on, dots, fits);
+        var place = PrintSheet.Place(sizes[page], on, preview ? PreviewDots : PrintSheet.Finest, fits);
         var sheet = new Canvas { Width = on.Width / Point, Height = on.Height / Point, Background = new SolidColorBrush(Colors.White), UseLayoutRounding = false };
         try
         {
@@ -325,7 +361,7 @@ internal sealed class PrintJob
             Canvas.SetTop(image, place.Top / Point);
             sheet.Children.Add(image);
         }
-        catch (PdfException)
+        catch (PdfException) when (preview)
         {
             // Damaged.
         }

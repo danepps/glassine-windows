@@ -51,6 +51,7 @@ public sealed partial class ReaderView
     {
         savingSoon.Stop();
         canEdit = looked = false;
+        listed = null;
         toSelect = again ? [] : null; // what was selected is not in this version by the same number
         document.Highlights.Changed += pages =>
         {
@@ -139,7 +140,6 @@ public sealed partial class ReaderView
         if (added.Count == 0) return;
         Pages.ClearSelection();
         toSelect = [added[0].Id];
-        ListHighlights();
         // Once the menu it may have been chosen from has closed.
         DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => AskAuthor(document, added));
     });
@@ -230,6 +230,9 @@ public sealed partial class ReaderView
     {
         if (!Model.ShowsHighlights || Pages.Document is not { } document) return;
         int listing = ++listings;
+        // Let the change that requested the list finish choosing what to select.
+        await Task.Yield();
+        if (listing != listings || document != Pages.Document || !Model.ShowsHighlights) return;
         try
         {
             var (rows, status) = await Task.Run(() =>
@@ -252,7 +255,12 @@ public sealed partial class ReaderView
 
     internal async void ExportHighlights()
     {
-        if (Pages.Document is not { CanCopy: true } document) return;
+        if (leaving || Pages.Document is not { CanCopy: true } document || Dialogs.IsOpen) return;
+        await DuringExportAsync(() => ExportHighlightsAsync(document));
+    }
+
+    private async Task ExportHighlightsAsync(ViewerDocument document)
+    {
         using var hold = Hold();
         string markdown;
         try
@@ -266,9 +274,10 @@ public sealed partial class ReaderView
             return; // its tab was closed meanwhile
         }
         if (await PickNewFileAsync(document, HighlightsName(document), "Markdown", ".md") is not { } path) return;
+        string? source = document.Path;
         try
         {
-            await File.WriteAllTextAsync(path, markdown);
+            await Task.Run(() => PdfExport.WriteHighlights(path, source, markdown));
         }
         catch (Exception error) when (DocumentOpener.IsExpected(error))
         {
@@ -315,7 +324,9 @@ public sealed partial class ReaderView
     /// The document cannot be closed yet: it has something unsaved, or is being saved. In the second case
     /// what is written can have been undone since, and then has to be written once more.
     /// </summary>
-    internal bool HoldsUpClosing => Pages.Document is { File: { } file, Highlights: var edits } && (file.IsSaving || edits.IsEdited && edits.Point != letGo);
+    private bool NeedsSave => Pages.Document is { File: { } file, Highlights: var edits } && (file.IsSaving || edits.IsEdited && edits.Point != letGo);
+
+    internal bool HoldsUpClosing => pendingExports.Count != 0 || NeedsSave;
 
     /// <summary>It stays open after all, so what the reader would not have saved is asked about again.</summary>
     internal void Stay() => letGo = null;
@@ -384,7 +395,7 @@ public sealed partial class ReaderView
             await document.File!.SaveAsAsync(document, path);
             if (document == Pages.Document)
             {
-                if (latest is { } opening) latest = opening with { Path = path }; // or a password would open the old file
+                if (latest is { } opening) latest = (path, opening.Look); // or a password would open the old file
                 Model.Renamed();
                 FollowFile(document);
             }
@@ -395,7 +406,10 @@ public sealed partial class ReaderView
         }
         catch (Exception error) when (DocumentOpener.IsExpected(error))
         {
-            await Dialogs.AskAsync($"\u201C{Path.GetFileName(path)}\u201D could not be saved.", DocumentOpener.SaveReason(error), null, null, "OK");
+            string reason = error is FileChangedException
+                ? "Another program changed the original file. Choose another name or folder to save your copy."
+                : DocumentOpener.SaveReason(error);
+            await Dialogs.AskAsync($"\u201C{Path.GetFileName(path)}\u201D could not be saved.", reason, null, null, "OK");
             return false;
         }
     }
@@ -421,8 +435,14 @@ public sealed partial class ReaderView
         leaving = true;
         try
         {
-            while (HoldsUpClosing && Pages.Document is { } document)
+            while (HoldsUpClosing)
             {
+                if (pendingExports.Count != 0)
+                {
+                    await Task.WhenAll(pendingExports);
+                    continue;
+                }
+                if (Pages.Document is not { } document) break;
                 if (await TrySaveAsync(document) is not { } error) continue; // and look again: it can have changed since
                 var (heading, text) = Explain(document, error);
                 switch (await Dialogs.AskAsync(heading, text, "Save As\u2026", "Don\u2019t Save", "Cancel"))
@@ -432,7 +452,7 @@ public sealed partial class ReaderView
                         break; // and look again
                     case ContentDialogResult.Secondary:
                         letGo = document.Highlights.Point;
-                        return true;
+                        break;
                     default:
                         return false;
                 }
