@@ -57,6 +57,7 @@ public sealed partial class MainWindow
         var tab = spare ?? Add();
         tab.BeganAsRecents = tab.Recents is not null;
         var reader = new ReaderView(this, app);
+        reader.Pages.SetContrast(theme.HighContrast);
         reader.Pages.Paper = app.Settings.Current.PaperInUse(SystemIsDark);
         Put(tab, reader, Path.GetFileName(path));
         ToolTipService.SetToolTip(tab.Item, path);

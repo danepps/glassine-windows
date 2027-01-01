@@ -23,6 +23,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
     private readonly AppServices app;
     private readonly ReaderModel nothing = new(); // what the menus go by when no document is in front
     private readonly UISettings system = new();
+    private readonly Microsoft.UI.System.ThemeSettings theme;
 
     internal MainWindow(AppServices app)
     {
@@ -71,9 +72,13 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
             else if (buttons.IsXButton2Pressed) GoForward();
         }), handledEventsToo: true);
 
+        // AccessibilitySettings.HighContrastChanged needs a CoreWindow. WinUI desktop
+        // has an AppWindow, so keep one ThemeSettings subscription for all its tabs.
+        theme = Microsoft.UI.System.ThemeSettings.CreateForWindowId(AppWindow.Id);
         ShowLook();
         app.Settings.Changed += ShowLook;
-        system.ColorValuesChanged += (_, _) => DispatcherQueue.TryEnqueue(ShowLook);
+        system.ColorValuesChanged += OnColorsChanged;
+        theme.Changed += OnColorsChanged;
         Activated += (_, e) =>
         {
             if (e.WindowActivationState == WindowActivationState.Deactivated) return;
@@ -91,6 +96,8 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         Closed += (_, _) =>
         {
             app.Settings.Changed -= ShowLook;
+            system.ColorValuesChanged -= OnColorsChanged;
+            theme.Changed -= OnColorsChanged;
             foreach (var tab in tabs) tab.Reader?.Close();
             KeepWindow();
             app.History.Save();
@@ -113,6 +120,8 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
 
     // How things look
 
+    private void OnColorsChanged(object sender, object args) => DispatcherQueue.TryEnqueue(ShowLook);
+
     private bool SystemIsDark => system.GetColorValue(UIColorType.Background).R < 128;
 
     /// <summary>Has every tab look as the settings say.</summary>
@@ -128,6 +137,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         foreach (var tab in tabs)
         {
             if (tab.Reader is not { } reader) continue;
+            reader.Pages.SetContrast(theme.HighContrast);
             reader.Pages.Paper = paper;
             reader.Restyle(settings.Markdown);
         }

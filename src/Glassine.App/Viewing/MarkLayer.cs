@@ -24,42 +24,22 @@ internal sealed partial class MarkLayer
     private readonly SolidColorBrush ringBrush = new(Amber), matchEdge = new();
     private readonly List<Border> selected = [], matches = [], grounds = [], rings = [], pulses = [];
     private readonly UISettings settings = new();
-    private readonly AccessibilitySettings accessibility = new();
     private Storyboard? pulse;
 
     public FrameworkElement Element => canvas;
     public sealed record Palette(Color Window, Color Text, Color Highlight, Color HighlightText);
     public Palette? Contrast { get; private set; }
-    public event Action? ContrastChanged;
 
-    public MarkLayer()
+    public bool SetContrast(bool highContrast)
     {
-        var queue = canvas.DispatcherQueue;
-        canvas.Loaded += (_, _) =>
-        {
-            accessibility.HighContrastChanged += Changed;
-            settings.ColorValuesChanged += Changed;
-            ReadPalette();
-        };
-        canvas.Unloaded += (_, _) =>
-        {
-            accessibility.HighContrastChanged -= Changed;
-            settings.ColorValuesChanged -= Changed;
-        };
-
-        void Changed(object sender, object args) => queue.TryEnqueue(ReadPalette);
-    }
-
-    private void ReadPalette()
-    {
-        Palette? palette = accessibility.HighContrast ? new(
+        Palette? palette = highContrast ? new(
             settings.UIElementColor(UIElementType.Window), settings.UIElementColor(UIElementType.WindowText),
             settings.UIElementColor(UIElementType.Highlight), settings.UIElementColor(UIElementType.HighlightText)) : null;
-        if (palette == Contrast) return;
+        if (palette == Contrast) return false;
         Contrast = palette;
         foreach (var border in selected) border.BorderThickness = SelectionBorder;
         foreach (var border in matches) border.BorderThickness = MatchBorder;
-        ContrastChanged?.Invoke();
+        return true;
     }
 
     private Thickness SelectionBorder => Contrast is null ? default : new(1);

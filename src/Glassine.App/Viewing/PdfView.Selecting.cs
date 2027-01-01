@@ -84,14 +84,16 @@ internal sealed partial class PdfView
         }
     }
 
+    public void SetContrast(bool highContrast)
+    {
+        if (!marks.SetContrast(highContrast)) return;
+        SetGutter();
+        Remark();
+        if (hint.Visibility == Visibility.Visible) ShowHint();
+    }
+
     private void StartSelecting()
     {
-        marks.ContrastChanged += () =>
-        {
-            SetGutter();
-            Remark();
-            if (hint.Visibility == Visibility.Visible) ShowHint();
-        };
         sheet.PointerPressed += OnPressed;
         sheet.PointerMoved += OnMoved;
         sheet.PointerReleased += (_, e) =>
